@@ -2,6 +2,12 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.20.2]
+
+### Fixed
+
+- **Dashboard card lists no longer spread their rows apart.** In a dashboard card with a fixed height, a short list (for example two people in "Online now") stretched each row to fill the card, so the names sat far apart. Rows now stay together at the top of the card. The fix is in the shared list component, so it applies to every dashboard card.
+
 ## [3.20.1]
 
 ### Fixed
