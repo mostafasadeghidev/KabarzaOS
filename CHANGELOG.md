@@ -2,6 +2,17 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.20.3]
+
+### Fixed
+
+- **Messages that stayed in Persian in other languages are now translated.** Some messages reach the translator through a variable instead of being written inside it, so the translation check never saw them and they showed in Persian in every language. 24 such messages now have translations in all languages, including:
+  - "New password saved; you can log in now." on the login page after a password reset.
+  - The cloud storage connection errors.
+  - The success and error messages for access records, salaries, member accounts, the code library, messages, and settings files.
+  - "The maximum allowed price is …" for bids.
+- **The translation check now finds these cases itself.** It now also reads messages passed as the last argument of a call, messages chosen by a condition, server-side `getT()` calls, and error maps without a name prefix. A message added the same way later fails the test until it is translated.
+
 ## [3.20.2]
 
 ### Fixed

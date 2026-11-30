@@ -10,6 +10,13 @@ import { publicTurnstileSiteKey } from '@/server/settings/turnstile-service';
 export const generateMetadata = pageTitle('ورود به حساب');
 
 /**
+ * ⚠️ پیامِ بالای فرم در نگاشتِ `_MESSAGES` (۳.۲۰.۳) — فرم آن را با `t(notice)` ترجمه
+ * می‌کند و استخراج‌گرِ کلیدها نگاشت را می‌بیند. لفظِ درجا در پراپ دیده نمی‌شد و پس از
+ * «بازنشانیِ رمز» در صفحهٔ انگلیسی فارسی می‌ماند.
+ */
+const LOGIN_MESSAGES = { reset: 'رمزِ تازه ذخیره شد؛ اکنون وارد شوید.' };
+
+/**
  * ⚠️ روی نصبِ تازه، به‌جای فرمِ ورود ویزارد باز می‌شود. بدونِ این، کاربر
  * صفحهٔ ورودی می‌دید که هیچ حسابی برایش وجود ندارد و راهی هم به نصب
  * نداشت — مگر اینکه آدرسِ `/setup` را حدس بزند.
@@ -19,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const [{ reset, next }, brand, turnstileSiteKey] = await Promise.all([searchParams, publicBrand(), publicTurnstileSiteKey()]);
   return (
     <PublicShell brand={brand}>
-      <LoginForm notice={reset === '1' ? 'رمزِ تازه ذخیره شد؛ اکنون وارد شوید.' : undefined} next={safeNextPath(next) === '/' ? undefined : safeNextPath(next)} turnstileSiteKey={turnstileSiteKey} />
+      <LoginForm notice={reset === '1' ? LOGIN_MESSAGES.reset : undefined} next={safeNextPath(next) === '/' ? undefined : safeNextPath(next)} turnstileSiteKey={turnstileSiteKey} />
     </PublicShell>
   );
 }
