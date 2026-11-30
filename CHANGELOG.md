@@ -2,6 +2,12 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.20.4]
+
+### Fixed
+
+- **A dashboard card with a set height grows when you open a section inside it.** In the "Log hours" card, opening "Manual entry" made the card scroll instead of growing, if you had set the card's height in the dashboard layout. The card now grows to fit its content, and the cards below move down. Closing the section returns the card to your height.
+
 ## [3.20.3]
 
 ### Fixed
