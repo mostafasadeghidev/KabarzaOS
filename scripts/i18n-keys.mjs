@@ -75,7 +75,16 @@ export function usedKeys(root = 'src') {
   const keys = new Set();
   // ⚠️ هر دو نوع کوتیشن: کلیدهای پارامتری با تک‌کوتیشن نوشته می‌شوند و با
   // رجکسِ فقط-دوتایی بی‌صدا از شمارش می‌افتادند.
-  const call = /\b(?:t|tr)\(\s*(['"])((?:(?!\1)[^\\]|\\.)*)\1\s*[),]/g;
+  // ⚠️ `(await getT())('…')` هم (۳.۲۰.۳): اکشن‌های سرور مترجم را درجا می‌سازند و این
+  // شکل از الگوی `t(` رد نمی‌شد — «حداکثر قیمت مجاز {cap} است.» در هیچ زبانی نبود.
+  const call = /(?:\b(?:t|tr)|\(await getT\(\)\))\(\s*(['"])((?:(?!\1)[^\\]|\\.)*)\1\s*[),]/g;
+  // ⚠️ پیامِ پیش‌فرضی که **آخرین آرگومان** است (۳.۲۰.۳): `run(fn, 'ثبت نشد.')` و
+  // `useFormAction(action, onDone, 'حقوق متوقف شد.')` — به توست/خطا می‌رسد و ترجمه
+  // می‌شود، ولی نامِ پراپ ندارد تا الگوی برچسب ببیندش.
+  const lastArg = /,\s*(['"])([^'"\n]*[؀-ۿ][^'"\n]*)\1\s*\)/g;
+  // ⚠️ پیامِ شرطی (۳.۲۰.۳): `message: archived ? 'بایگانی شد.' : 'از بایگانی درآمد.'` —
+  // الگوی برچسب فقط مقدارِ لفظیِ مستقیم را می‌دید.
+  const ternary = /\?\s*(['"])([^'"\n]*[؀-ۿ][^'"\n]*)\1\s*:\s*(['"])([^'"\n]*[؀-ۿ][^'"\n]*)\3/g;
   const label = /\b([a-zA-Z]+)\s*:\s*(['"])([^'"\n]*[؀-ۿ][^'"\n]*)\2/g;
   // JSX form of the same props: addLabel="…" uses = not :. Without this
   // the "Add …" button of every catalogue stayed Persian in all locales,
@@ -88,7 +97,8 @@ export function usedKeys(root = 'src') {
   // ⚠️ `HINTS` / `ERRORS` / `MESSAGES` بعداً اضافه شدند (۲.۳۸.۰): راهنمای نوع‌های
   // کتابخانهٔ کد (`KIND_HINTS`) و پیامِ خطاهای سرویس‌ها (`ENTRY_ERRORS`) با `t()`
   // نمایش داده می‌شدند ولی چون نامِ نگاشت این‌ها بود، در هیچ زبانی کلید نداشتند.
-  const map = /\bconst\s+([A-Z][A-Z0-9_]*_(?:LABELS?|NAMES?|TITLES?|HINTS?|ERRORS|MESSAGES))\b[^=]*=\s*\{/g;
+  // ⚠️ پیشوند اختیاری است (۳.۲۰.۳): `const ERRORS = {…}` ِ فضای ابری بی‌پیشوند بود و دیده نمی‌شد.
+  const map = /\bconst\s+((?:[A-Z][A-Z0-9_]*_)?(?:LABELS?|NAMES?|TITLES?|HINTS?|ERRORS|MESSAGES))\b[^=]*=\s*\{/g;
 
   for (const file of walk(root)) {
     const src = readFileSync(file, 'utf8');
@@ -116,6 +126,9 @@ export function usedKeys(root = 'src') {
       if (!PERSIAN.test(m[1])) continue;
       keys.add(m[1]);
     }
+    // فقط جمله (فاصله دارد): `.replace(/ي/g, 'ی')` و `'@همه'` ِ منشن هم آخرین آرگومان‌اند ولی پیام نیستند.
+    while ((m = lastArg.exec(src))) if (/\s/.test(m[2])) keys.add(m[2]);
+    while ((m = ternary.exec(src))) { keys.add(m[2]); keys.add(m[4]); }
     while ((m = map.exec(src))) {
       // ⚠️ نامِ زبان ترجمه نمی‌شود: «فارسی» در رابطِ انگلیسی هم «فارسی»
       // می‌ماند، نه Persian. هر زبان با نام و خطِ خودش دیده می‌شود، وگرنه
