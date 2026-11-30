@@ -168,7 +168,9 @@ export function ExpandableList({
         } : undefined}
         className={cn(
           collapsed || !inPlace ? 'overflow-hidden' : 'overflow-x-hidden overflow-y-auto',
-          fill && 'min-h-0 flex-1',
+          // ⚠️ `content-start`: در حالتِ پر کردن فهرست تا تهِ کارت کش می‌آید و ردیف‌های grid
+          // به‌طورِ پیش‌فرض فضای خالی را بینِ خودشان پخش می‌کنند (دو نامِ «آنلاین اکنون» با فاصلهٔ زیاد).
+          fill && 'min-h-0 flex-1 content-start',
           !fill && 'transition-[max-height] duration-300 ease-out motion-reduce:transition-none',
           // ردیفِ grid به‌طورِ پیش‌فرض از محتوایش کوچک‌تر نمی‌شود و قابِ overflow-hidden لبه‌اش را می‌بُرد.
           '[&>li]:min-w-0',
