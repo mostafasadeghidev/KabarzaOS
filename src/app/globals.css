@@ -633,7 +633,28 @@
  *  · قدِ کم ← تورفتگی و فاصله‌ها کم، برچسب‌های فرعی پنهان؛
  *  · آنچه باز هم جا نشد اسکرولِ باریکِ خودِ بدنه.
  */
-[data-fixed].kz-card { container-type: size; }
+[data-fixed].kz-card { container-type: size; height: var(--kz-card-h); }
+/*
+ * ⚠️ بخشِ بازشونده (۳.۲۰.۴): «ثبتِ دستی» ِ کارتِ ثبتِ ساعت یک `<details>` است. کاربر که بازش کند
+ * کارت تا قدِ محتوا بلند می‌شود (کارت‌های زیرین پایین می‌روند، چون چیدمان قدِ واقعی را می‌سنجد)
+ * و با بستنش به قدِ کاربر برمی‌گردد — پیش از این کارتِ قدِ ثابت اسکرول می‌خورد.
+ * ظرفِ قد (size) باید به inline-size برگردد، وگرنه قدِ خودکارِ ظرف صفر می‌شود.
+ */
+[data-fixed].kz-card:has(details[open]) {
+  container-type: inline-size;
+  height: auto;
+  min-height: var(--kz-card-h);
+  /* ردیفِ `minmax(0,1fr)` ِ قدِ ثابت محتوا را صفر می‌گرفت و کارت از min-height بالاتر نمی‌رفت. */
+  grid-template-rows: auto;
+}
+/* زیرمجموعه‌های «تمام‌قد» (۱۰۰٪ ِ قدِ ثابت) هم به قدِ محتوا برمی‌گردند. */
+[data-fixed].kz-card:has(details[open]) > *,
+[data-fixed].kz-card:has(details[open]) > .kz-tl > div {
+  height: auto;
+}
+[data-fixed].kz-card:has(details[open]) > .kz-tl { grid-template-rows: auto; }
+/* بدنهٔ پنل با `flex: 1 1 0` محتوایش را در قدِ کارت حساب نمی‌کرد. */
+[data-fixed].kz-card:has(details[open]) [data-slot='card'] > div:last-child { flex: none; }
 [data-fixed] > section,
 [data-fixed] > .kz-metric,
 [data-fixed] > .kz-tl,

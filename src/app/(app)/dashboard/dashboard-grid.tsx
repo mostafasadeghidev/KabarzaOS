@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, EyeOff, GripVertical, LayoutGrid, Pencil, Plus, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -680,7 +680,9 @@ export function DashboardGrid({ widgets, userId, scope, defaults }: {
               data-tour={`dash-card-${w.id}`}
               // kz-card: ظرفِ عرضِ کارت (و با قدِ ثابت، ظرفِ قد) — محتوا با اندازهٔ خودِ کارت جور می‌شود، نه صفحه.
               className={cn('kz-card @container/kzcard grid min-w-0', pos && heightOf[w.id] && 'grid-rows-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto [scrollbar-width:thin]', editing && 'pointer-events-none select-none')}
-              style={pos && heightOf[w.id] ? { height: heightOf[w.id] } : undefined}
+              // ⚠️ قد از راهِ متغیر (۳.۲۰.۴)، نه height ِ درجا: globals.css کارتی را که بخشِ
+              // بازشونده‌اش (`<details>`) باز است به قدِ محتوا بلند می‌کند؛ height ِ درجا جلویش را می‌گرفت.
+              style={pos && heightOf[w.id] ? ({ '--kz-card-h': `${heightOf[w.id]}px` } as CSSProperties) : undefined}
             >
               {/* قدِ ثابت: فهرست‌های داخلِ کارت جای باقی‌مانده را پر می‌کنند و بقیه پشتِ «مشاهدهٔ بیشتر». */}
               <ExpandFillProvider fill={!!(pos && heightOf[w.id])}>
