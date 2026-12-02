@@ -107,8 +107,14 @@ describe('amount history (3.22.0)', () => {
   });
   it('an ended contract keeps its past amounts', () => {
     const history = nextHistory(cfg({ end: '2026-11-30' }), '250', '2026-12-02', 'next');
-    expect(history).toEqual([{ before: '9999-12-31', amount: '200' }]);
+    expect(history).toEqual([{ before: '2027-01-01', amount: '200' }]);
     expect(baseFor({ amount: '250', history }, '2026-11-01')).toBe(200);
+  });
+  it('extending an ending contract with a new amount bills the new amount after the old end', () => {
+    const old = cfg({ amount: '100', start: '2026-01-01', end: '2026-12-31' });
+    const history = nextHistory(old, '200', '2026-12-02', 'next');
+    const { periods } = billPeriods({ ...old, amount: '200', end: '2027-12-31', history }, [], '2027-02-10');
+    expect(periods.map((p) => p.base).slice(-3)).toEqual([100, 200, 200]);
   });
   it('nextPeriodStart', () => {
     expect(nextPeriodStart(cfg(), '2026-12-02')).toBe('2027-01-01');

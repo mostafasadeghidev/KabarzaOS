@@ -6,6 +6,18 @@ Versioning follows [SemVer](https://semver.org/).
 
 ### Changed
 - Periodic billing: changing the per-period amount no longer rewrites history. By default the new amount applies from the next period; past periods and the current one keep the old amount (stored in `projects.billing_history`, migration 0087). The contract dialog asks "from when?" and offers "all periods, from the start" to fix a mistake. The contract summary shows an upcoming change ("from 2027-01-01: 250").
+- Once a contract has started, "how often" and "start date" can only be changed with "fix a mistake"; changing them rebuilt every past period.
+
+### Fixed
+- Periodic billing: the "Turn off" button never ran (the confirm reopened in a loop).
+- Extending a fixed-end contract together with a new amount now bills the new amount after the old end.
+- Archived/closed projects no longer accrue new periods every month.
+- Turning billing back on pre-fills the previous contract instead of starting today (which wiped past periods).
+- Saving a contract whose new dates would leave existing work entries outside it is refused.
+- "Today" for billing uses the system time zone instead of UTC.
+- The contract dialog keeps typed values after a validation error and no longer resets on background refreshes; the project meetings form no longer resets mid-typing.
+- Unit suggestions use proper singular words per language ("hour", not "Hours"/"tasks"); clearer English labels for the work log.
+- One failing project no longer stops the daily price sync for the rest.
 
 ## [3.21.0]
 

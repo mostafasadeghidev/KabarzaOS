@@ -7396,7 +7396,6 @@
   "قرارداد ذخیره شد.": "Contrato guardado.",
   "قرارداد هنوز شروع نشده": "O contrato ainda não começou",
   "قراردادِ دوره‌ای": "Contrato periódico",
-  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند؛ هر وقت روشنش کنید برمی‌گردند.": "O preço do projeto fica no total dos períodos até hoje e os registos de trabalho mantêm-se; volte a ativar quando quiser para os recuperar.",
   "مبلغ (اختیاری)": "Valor (opcional)",
   "مبلغ خودکار «تعداد × نرخ» است؛ برای مبلغِ دیگر آن را دستی بنویسید.": "O valor é automaticamente «quantidade × tarifa»; escreva outro valor para o substituir.",
   "مبلغ نامعتبر است.": "O valor é inválido.",
@@ -7433,7 +7432,12 @@
   "از {date}: {amount}": "a partir de {date}: {amount}",
   "از دورهٔ بعد": "A partir do próximo período",
   "از دورهٔ بعد ({date})": "A partir do próximo período ({date})",
-  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Os períodos anteriores e o atual mantêm o valor anterior; escolha «desde o início» apenas se o valor foi inserido por engano.",
-  "مبلغِ تازه از کی حساب شود؟": "A partir de quando o novo valor se aplica?",
-  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Todos os períodos, desde o início (corrigir um erro)"
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Todos os períodos, desde o início (corrigir um erro)",
+  "کارکردِ دوره": "Trabalho do período",
+  "کارکردهای ثبت‌شده": "Trabalho registrado",
+  "تغییرها از کی حساب شوند؟": "A partir de quando as alterações se aplicam?",
+  "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Os períodos anteriores e o atual permanecem como estão. «Com que frequência» e «Data de início» só podem ser alterados com «corrigir um erro».",
+  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "O preço do projeto fica no total dos períodos até hoje e as entradas de trabalho são mantidas. Se reativar, o contrato continua de onde parou.",
+  "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "Todos os períodos são recalculados desde o início do contrato com os novos valores — apenas para corrigir um erro.",
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Uma entrada de trabalho fica fora das novas datas do contrato; altere a data ou exclua-a primeiro."
 }

@@ -7100,7 +7100,6 @@
   "قرارداد ذخیره شد.": "Sözleşme kaydedildi.",
   "قرارداد هنوز شروع نشده": "Sözleşme henüz başlamadı",
   "قراردادِ دوره‌ای": "Dönemsel sözleşme",
-  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند؛ هر وقت روشنش کنید برمی‌گردند.": "Proje fiyatı bugüne kadarki dönemlerin toplamında kalır ve çalışma kayıtları silinmez; yeniden açtığınızda geri gelirler.",
   "مبلغ (اختیاری)": "Tutar (isteğe bağlı)",
   "مبلغ خودکار «تعداد × نرخ» است؛ برای مبلغِ دیگر آن را دستی بنویسید.": "Tutar otomatik olarak «miktar × ücret»tir; farklı bir tutar için elle yazın.",
   "مبلغ نامعتبر است.": "Tutar geçersiz.",
@@ -7137,7 +7136,12 @@
   "از {date}: {amount}": "{date} tarihinden itibaren: {amount}",
   "از دورهٔ بعد": "Sonraki dönemden itibaren",
   "از دورهٔ بعد ({date})": "Sonraki dönemden itibaren ({date})",
-  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Geçmiş dönemler ve geçerli dönem önceki tutarı korur; «baştan itibaren» seçeneğini yalnızca tutar yanlışlıkla girildiyse seçin.",
-  "مبلغِ تازه از کی حساب شود؟": "Yeni tutar ne zamandan itibaren uygulansın?",
-  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Tüm dönemler, baştan itibaren (hatayı düzelt)"
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Tüm dönemler, baştan itibaren (hatayı düzelt)",
+  "کارکردِ دوره": "Dönemdeki çalışma",
+  "کارکردهای ثبت‌شده": "Kaydedilen çalışmalar",
+  "تغییرها از کی حساب شوند؟": "Değişiklikler ne zamandan itibaren uygulansın?",
+  "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Geçmiş dönemler ve geçerli dönem olduğu gibi kalır. «Ne sıklıkla» ve «Başlangıç tarihi» yalnızca «hatayı düzelt» ile değiştirilebilir.",
+  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "Proje fiyatı bugüne kadarki dönemlerin toplamında kalır ve çalışma kayıtları silinmez. Yeniden açarsanız sözleşme kaldığı yerden devam eder.",
+  "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "Tüm dönemler sözleşmenin başından itibaren yeni değerlerle yeniden hesaplanır — yalnızca bir hatayı düzeltmek için.",
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Bir çalışma kaydı yeni sözleşme tarihlerinin dışında kalıyor; önce tarihini değiştirin veya silin."
 }

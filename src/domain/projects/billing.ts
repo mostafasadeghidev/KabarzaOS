@@ -232,8 +232,13 @@ export function nextHistory(
   if (Number(old.amount) === Number(newAmount)) return history;
   // هنوز هیچ دوره‌ای شروع نشده — گذشته‌ای نیست که نگه داریم.
   if (!isIsoDate(old.start) || old.start > today) return history;
-  // قرارداد تمام شده: مبلغِ تازه به هیچ دورهٔ گذشته‌ای نمی‌خورد.
-  const before = nextPeriodStart(old, today) ?? '9999-12-31';
+  /**
+   * ⚠️ مرز بی‌توجه به تاریخِ پایانِ **قدیمی**: تمدیدِ قراردادِ پایان‌دار همراهِ
+   * مبلغِ تازه («تا آخرِ ۲۰۲۷، ماهی ۲۰۰») باید از دورهٔ بعد ۲۰۰ بگیرد؛ با پایانِ
+   * قدیمی دورهٔ بعدی‌ای نبود و مبلغِ تازه هرگز به کار نمی‌آمد.
+   */
+  const before = nextPeriodStart({ ...old, end: null }, today);
+  if (!before) return history;
   if (history.some((h) => h.before >= before)) return history;
   return [...history, { before, amount: String(old.amount) }]
     .sort((a, b) => a.before.localeCompare(b.before));
@@ -261,6 +266,7 @@ export const BILLING_ERRORS = {
   date: 'تاریخ نامعتبر است.',
   itemBeforeStart: 'تاریخِ کارکرد پیش از شروعِ قرارداد است.',
   itemAfterEnd: 'تاریخِ کارکرد پس از پایانِ قرارداد است.',
+  itemsOutside: 'کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.',
 } as const;
 
 /** کارکرد باید داخلِ قرارداد باشد — پیش از شروع یا پس از پایان، به هیچ دوره‌ای نمی‌خورد. */

@@ -8,7 +8,9 @@ import {
   BILLING_ERRORS, BILLING_INTERVALS, billPeriods, isIsoDate, itemAmount, itemDateError, nextHistory,
   type AmountFrom, type BillingConfig, type BillingInterval,
 } from '@/domain/projects/billing';
-import { assertNotFrozen, canViewProject, moneyAudience } from './authority';
+import { localParts } from '@/domain/scheduler/tick';
+import { getSystemConfig } from '@/server/settings/system-service';
+import { assertNotFrozen, canViewProject, isProjectFrozen, moneyAudience } from './authority';
 
 /**
  * پرداختِ دوره‌ای (۳.۲۱.۰) — تنظیمِ قرارداد، کارکردهای قابلِ صورت‌حساب و
@@ -43,8 +45,12 @@ async function audit(actor: Actor, action: string, objectId: number, before?: un
   });
 }
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+/**
+ * «امروز» به منطقهٔ زمانیِ سامانه.
+ * ⚠️ نه UTC: در تهران از ۰۰:۰۰ تا ۰۳:۳۰ ِ روزِ اولِ ماه، دورهٔ تازه هنوز شروع‌نشده حساب می‌شد.
+ */
+async function todayIso(): Promise<string> {
+  return localParts(new Date(), (await getSystemConfig()).timezone || 'UTC').date;
 }
 
 async function projectRow(projectId: number) {
@@ -98,12 +104,18 @@ async function itemsOf(projectId: number) {
  * پروژه، و در تیکِ روزانهٔ زمان‌بند صدا زده می‌شود — تا وقتی ماهِ تازه شروع
  * شد، داشبورد و گزارش‌ها بی‌آنکه کسی صفحه را باز کند بدهیِ تازه را ببینند.
  */
-export async function syncRecurringPrice(projectId: number): Promise<void> {
+export async function syncRecurringPrice(projectId: number, opts: { force?: boolean } = {}): Promise<void> {
   const row = await projectRow(projectId);
   if (!row) return;
   const cfg = configOf(row);
   if (!cfg) return;
-  const { total } = billPeriods(cfg, await itemsOf(projectId), todayIso());
+  /**
+   * ⚠️ پروژهٔ بایگانی/بسته‌شده با گذرِ زمان بدهیِ تازه نمی‌گیرد — قراردادِ بی‌پایانِ
+   * پروژه‌ای که تمام شده ماه‌به‌ماه قیمت و ماندهٔ کارفرما را بالا می‌برد. تغییرِ
+   * صریحِ قرارداد/کارکرد (`force`) هنوز حساب می‌شود.
+   */
+  if (!opts.force && (await isProjectFrozen(projectId))) return;
+  const { total } = billPeriods(cfg, await itemsOf(projectId), await todayIso());
   const next = total.toFixed(4);
   if (Number(next) === Number(row.price)) return;
   await db.update(projects).set({ price: next, updatedAt: new Date() }).where(eq(projects.id, projectId));
@@ -113,7 +125,10 @@ export async function syncRecurringPrice(projectId: number): Promise<void> {
 export async function syncAllRecurringPrices(): Promise<number> {
   const rows = await db.select({ id: projects.id }).from(projects)
     .where(and(eq(projects.billingMode, 'recurring'), isNull(projects.deletedAt)));
-  for (const r of rows) await syncRecurringPrice(r.id);
+  for (const r of rows) {
+    // خطای یک پروژه بقیه را از همگام‌سازیِ امروز محروم نکند.
+    try { await syncRecurringPrice(r.id); } catch (error) { console.error('[billing] sync failed', r.id, error); }
+  }
   return rows.length;
 }
 
@@ -134,10 +149,20 @@ export async function getBilling(actor: Actor, projectId: number, paidIncoming: 
   const currencyCode = row.currencyId
     ? (await db.select({ code: currencies.code }).from(currencies).where(eq(currencies.id, row.currencyId)))[0]?.code ?? null
     : null;
-  if (!cfg) return { enabled: false as const, canEdit, currencyCode };
+  const today = await todayIso();
+  if (!cfg) {
+    /**
+     * ⚠️ قراردادِ خاموش‌شده پیش‌پر می‌شود: بی این، دیالوگ با «شروع = امروز» باز
+     * می‌شد و روشن‌کردنِ دوباره بدهیِ ماه‌های گذشته را پاک می‌کرد.
+     */
+    // فقط برای کسی که می‌تواند روشنش کند — بقیه این را لازم ندارند.
+    const previous: BillingConfig | null = canEdit && row.billingStart
+      ? configOf({ ...row, billingMode: 'recurring' })
+      : null;
+    return { enabled: false as const, canEdit, currencyCode, today, previous };
+  }
 
   const items = await itemsOf(projectId);
-  const today = todayIso();
   const { periods, total, credit } = billPeriods(cfg, items, today, Number(paidIncoming ?? 0));
   return {
     enabled: true as const,
@@ -191,27 +216,41 @@ export async function saveBillingConfig(actor: Actor, projectId: number, input: 
     return;
   }
 
+  const today = await todayIso();
+  const from: AmountFrom = input.amountFrom === 'all' ? 'all' : 'next';
+  /**
+   * ⚠️ قراردادی که دوره‌اش شروع شده: «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ
+   * اشتباه» عوض می‌شوند. این دو کلِ دوره‌های گذشته را از نو می‌چینند (ماهانه→سه‌ماهه
+   * پنج ماهِ گذشته را دو دوره می‌کرد) و تاریخچهٔ مبلغ را بی‌معنا می‌کنند.
+   */
+  const started = !!row.billingStart && row.billingStart <= today;
+  const locked = started && from === 'next';
+  const interval = locked ? row.billingInterval : input.interval;
+  const start = locked ? row.billingStart! : input.start;
   const amount = input.amount.trim() || '0';
   const unitRate = input.unitRate.trim() || '0';
   const unitName = input.unitName.trim();
   if (!MONEY.test(amount)) throw new BillingError(BILLING_ERRORS.amount);
   if (!MONEY.test(unitRate)) throw new BillingError(BILLING_ERRORS.rate);
-  if (!(BILLING_INTERVALS as readonly string[]).includes(input.interval)) throw new BillingError(BILLING_ERRORS.interval);
-  if (!isIsoDate(input.start)) throw new BillingError(BILLING_ERRORS.start);
+  if (!(BILLING_INTERVALS as readonly string[]).includes(interval)) throw new BillingError(BILLING_ERRORS.interval);
+  if (!isIsoDate(start)) throw new BillingError(BILLING_ERRORS.start);
   const end = input.end.trim();
   if (end && !isIsoDate(end)) throw new BillingError(BILLING_ERRORS.end);
-  if (end && end < input.start) throw new BillingError(BILLING_ERRORS.endBeforeStart);
+  if (end && end < start) throw new BillingError(BILLING_ERRORS.endBeforeStart);
   if (unitName.length > 60) throw new BillingError(BILLING_ERRORS.unitName);
   if (Number(amount) <= 0 && Number(unitRate) <= 0) {
     throw new BillingError(BILLING_ERRORS.empty);
   }
+
+  // کارکردی که بیرون از بازهٔ تازه بیفتد بی‌صدا از همهٔ دوره‌ها بیرون می‌رفت.
+  const outside = (await itemsOf(projectId)).some((it) => it.date < start || (end && it.date > end));
+  if (outside) throw new BillingError(BILLING_ERRORS.itemsOutside);
 
   /**
    * ⚠️ مبلغِ تازه دوره‌های گذشته را عوض نمی‌کند (مگر «اصلاحِ اشتباه»):
    * مبلغِ قبلی برای دوره‌های شروع‌شده در تاریخچه می‌ماند. قراردادی که اولین بار
    * روشن می‌شود گذشته‌ای ندارد. خاموش/روشنِ دوباره تاریخچه را نگه می‌دارد.
    */
-  const from: AmountFrom = input.amountFrom === 'all' ? 'all' : 'next';
   const history = row.billingStart
     ? nextHistory({
       amount: row.billingAmount,
@@ -219,15 +258,15 @@ export async function saveBillingConfig(actor: Actor, projectId: number, input: 
       start: row.billingStart,
       end: row.billingEnd,
       history: row.billingHistory ?? [],
-    }, amount, todayIso(), from)
+    }, amount, today, from)
     : [];
 
   const next = {
     billingMode: 'recurring' as const,
     billingHistory: history,
     billingAmount: amount,
-    billingInterval: input.interval as BillingInterval,
-    billingStart: input.start,
+    billingInterval: interval as BillingInterval,
+    billingStart: start,
     billingEnd: end || null,
     billingUnit: unitName,
     billingUnitRate: unitRate,
@@ -242,7 +281,7 @@ export async function saveBillingConfig(actor: Actor, projectId: number, input: 
     start: next.billingStart, end: next.billingEnd, unit: unitName, rate: unitRate,
     history, amountFrom: from,
   });
-  await syncRecurringPrice(projectId);
+  await syncRecurringPrice(projectId, { force: true });
 }
 
 export interface BillingItemInput {
@@ -276,7 +315,7 @@ export async function addBillingItem(actor: Actor, projectId: number, input: Bil
     .values({ projectId, ...values, createdBy: actor.id })
     .returning({ id: projectBillingItems.id });
   await audit(actor, 'project.billing_item_added', projectId, null, { id: created?.id, ...values });
-  await syncRecurringPrice(projectId);
+  await syncRecurringPrice(projectId, { force: true });
 }
 
 async function itemProject(itemId: number): Promise<number> {
@@ -294,7 +333,7 @@ export async function updateBillingItem(actor: Actor, itemId: number, input: Bil
   const [before] = await db.select().from(projectBillingItems).where(eq(projectBillingItems.id, itemId));
   await db.update(projectBillingItems).set({ ...values, updatedAt: new Date() }).where(eq(projectBillingItems.id, itemId));
   await audit(actor, 'project.billing_item_updated', projectId, before ?? null, { id: itemId, ...values });
-  await syncRecurringPrice(projectId);
+  await syncRecurringPrice(projectId, { force: true });
   return projectId;
 }
 
@@ -304,6 +343,6 @@ export async function deleteBillingItem(actor: Actor, itemId: number): Promise<n
   await assertNotFrozen(projectId, actor);
   const [before] = await db.delete(projectBillingItems).where(eq(projectBillingItems.id, itemId)).returning();
   await audit(actor, 'project.billing_item_deleted', projectId, before ?? null, null);
-  await syncRecurringPrice(projectId);
+  await syncRecurringPrice(projectId, { force: true });
   return projectId;
 }

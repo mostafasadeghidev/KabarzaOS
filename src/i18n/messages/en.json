@@ -7401,7 +7401,6 @@
   "قرارداد ذخیره شد.": "Contract saved.",
   "قرارداد هنوز شروع نشده": "The contract hasn't started yet",
   "قراردادِ دوره‌ای": "Periodic contract",
-  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند؛ هر وقت روشنش کنید برمی‌گردند.": "The project price stays at the total of periods to date and work entries are kept; turn it back on any time to restore them.",
   "مبلغ (اختیاری)": "Amount (optional)",
   "مبلغ خودکار «تعداد × نرخ» است؛ برای مبلغِ دیگر آن را دستی بنویسید.": "The amount is automatically “quantity × rate”; type a different amount to override it.",
   "مبلغ نامعتبر است.": "The amount is invalid.",
@@ -7438,7 +7437,12 @@
   "از {date}: {amount}": "from {date}: {amount}",
   "از دورهٔ بعد": "From the next period",
   "از دورهٔ بعد ({date})": "From the next period ({date})",
-  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Past periods and the current period keep the previous amount; choose “from the start” only if the amount was entered by mistake.",
-  "مبلغِ تازه از کی حساب شود؟": "When should the new amount apply?",
-  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "All periods, from the start (fix a mistake)"
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "All periods, from the start (fix a mistake)",
+  "کارکردِ دوره": "Work in period",
+  "کارکردهای ثبت‌شده": "Logged work",
+  "تغییرها از کی حساب شوند؟": "When should the changes apply?",
+  "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Past periods and the current period stay as they are. “How often” and “Start date” can only be changed with “fix a mistake”.",
+  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "The project price stays at the total of periods to date and work entries are kept. If you turn it back on, the contract continues where it left off.",
+  "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "All periods are recalculated from the start of the contract with the new values — only for fixing a mistake.",
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "A work entry falls outside the new contract dates; change its date or delete it first."
 }

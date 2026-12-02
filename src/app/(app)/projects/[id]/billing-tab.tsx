@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/table';
 import { useConfirm } from '@/components/ui/confirm';
 import { useActionToast, useToast } from '@/components/ui/toast';
-import { useT } from '@/i18n/client';
+import { useLocale, useT } from '@/i18n/client';
 
 export interface BillingItemRow {
   id: number;
@@ -43,7 +43,14 @@ export interface BillingItemRow {
 
 /** دادهٔ تب — از `getBilling`؛ `enabled: false` یعنی پروژه هنوز قیمتِ ثابت دارد. */
 export type BillingData =
-  | { enabled: false; canEdit: boolean; currencyCode: string | null }
+  | {
+    enabled: false;
+    canEdit: boolean;
+    currencyCode: string | null;
+    today: string;
+    /** قراردادِ خاموش‌شده — دیالوگ با آن پیش‌پر می‌شود. */
+    previous: BillingConfig | null;
+  }
   | {
     enabled: true;
     canEdit: boolean;
@@ -58,9 +65,22 @@ export type BillingData =
 
 /**
  * واحدهای پیشنهادی — واحدِ دلخواه هم پذیرفته می‌شود.
- * ⚠️ با زبانِ بیننده ذخیره می‌شود (کاربرِ انگلیسی «Hour» می‌نویسد)، پس هنگامِ نمایش ترجمه نمی‌شود.
+ * ⚠️ با زبانِ بیننده ذخیره می‌شود (کاربرِ انگلیسی «hour» می‌نویسد)، پس هنگامِ نمایش ترجمه نمی‌شود.
+ * ⚠️ از `t('ساعت')` استفاده نمی‌شود: آن کلیدها جای دیگر جمع/عنوان‌اند («Hours»، «tasks»)
+ * و وسطِ «{rate} per {unit}» غلط درمی‌آمدند. اینجا اسمِ مفرد و ساده لازم است.
+ * ⚠️ نامِ نگاشت عمداً `*_NAMES`/`*_LABELS` نیست: استخراج‌گرِ i18n مقدارهای آن نگاشت‌ها را کلیدِ ترجمه می‌شمارد.
  */
-const UNIT_LABELS = { hour: 'ساعت', meeting: 'جلسه', task: 'تسک', page: 'صفحه' } as const;
+const UNIT_WORDS: Record<string, [string, string, string, string]> = {
+  fa: ['ساعت', 'جلسه', 'تسک', 'صفحه'],
+  en: ['hour', 'meeting', 'task', 'page'],
+  de: ['Stunde', 'Meeting', 'Aufgabe', 'Seite'],
+  fr: ['heure', 'réunion', 'tâche', 'page'],
+  es: ['hora', 'reunión', 'tarea', 'página'],
+  pt: ['hora', 'reunião', 'tarefa', 'página'],
+  tr: ['saat', 'toplantı', 'görev', 'sayfa'],
+  ar: ['ساعة', 'اجتماع', 'مهمة', 'صفحة'],
+  ckb: ['کاتژمێر', 'کۆبوونەوە', 'ئەرک', 'پەڕە'],
+};
 
 function Submit({ label }: { label: string }) {
   const t = useT();
@@ -76,11 +96,7 @@ function Submit({ label }: { label: string }) {
  * تنظیمِ قرارداد
  * ------------------------------------------------------------------ */
 
-/**
- * دیالوگِ قرارداد — روشن‌کردن، ویرایش و خاموش‌کردنِ پرداختِ دوره‌ای.
- * ⚠️ کلیدِ فرم مقدارِ ذخیره‌شده است (تلهٔ ریستِ فرم): پس از ذخیره فیلدها به
- * مقدارِ تازه می‌نشینند، نه به مقدارِ پیش از ویرایش.
- */
+/** دیالوگِ قرارداد — روشن‌کردن و ویرایشِ پرداختِ دوره‌ای. */
 export function BillingConfigDialog({
   projectId,
   config,
@@ -95,16 +111,37 @@ export function BillingConfigDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const [state, action] = useActionState<BillingActionState, FormData>(saveBillingConfigAction, {});
   useActionToast(state, { success: 'قرارداد ذخیره شد.' });
   useEffect(() => { if (state.ok) onOpenChange(false); }, [state, onOpenChange]);
-  const [unit, setUnit] = useState(config?.unitName ?? '');
-  const savedAmount = config?.amount ? String(Number(config.amount)) : '';
-  const [amount, setAmount] = useState(savedAmount);
-  useEffect(() => { if (open) { setUnit(config?.unitName ?? ''); setAmount(savedAmount); } }, [open, config, savedAmount]);
-  // تغییرِ مبلغِ قراردادی که دوره‌اش شروع شده: «از کی؟» — پیش‌فرض دورهٔ بعد (۳.۲۲.۰).
-  const askFrom = !!config && config.start <= today && Number(amount || 0) !== Number(config.amount);
-  const nextStart = config ? nextPeriodStart(config, today) : null;
+  /**
+   * ⚠️ همهٔ فیلدها کنترل‌شده‌اند: React 19 پس از هر اکشن (حتی با خطا) فرم را ریست
+   * می‌کند و فیلدهای کنترل‌نشده به مقدارِ ذخیره‌شده برمی‌گشتند — کاربر تاریخِ
+   * غلط را می‌دید که پاک شده و مبلغِ تایپ‌شده مانده.
+   * ⚠️ ریست فقط با **بازشدن**: وابستگی به شیءِ `config` با هر رفرشِ صفحه (مثلاً
+   * زنگِ اعلان) فیلدها را وسطِ تایپ برمی‌گرداند.
+   */
+  const initial = () => ({
+    amount: config?.amount && Number(config.amount) > 0 ? String(Number(config.amount)) : '',
+    interval: config?.interval ?? 'month',
+    start: config?.start ?? today,
+    end: config?.end ?? '',
+    unit: config?.unitName ?? '',
+    rate: config?.unitRate && Number(config.unitRate) > 0 ? String(Number(config.unitRate)) : '',
+    from: 'next',
+  });
+  const [f, setF] = useState(initial);
+  const set = (k: keyof ReturnType<typeof initial>) => (v: string) => setF((prev) => ({ ...prev, [k]: v }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) setF(initial()); }, [open]);
+  /**
+   * قراردادی که دوره‌اش شروع شده: تغییرها از دورهٔ بعد اثر می‌کنند (۳.۲۲.۰). «هر چند وقت»
+   * و «تاریخِ شروع» کلِ گذشته را از نو می‌چینند، پس فقط با «اصلاحِ اشتباه» باز می‌شوند.
+   */
+  const started = !!config && config.start <= today;
+  const locked = started && f.from === 'next';
+  const nextStart = config ? nextPeriodStart({ ...config, end: null }, today) : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -115,17 +152,33 @@ export function BillingConfigDialog({
             {t('کارفرما هر دوره دست‌کم «مبلغِ هر دوره» را می‌پردازد؛ اگر کارکردِ آن دوره بیشتر شد، همان حساب می‌شود.')}
           </DialogDescription>
         </DialogHeader>
-        <form key={JSON.stringify(config)} action={action} className="grid gap-3">
+        <form action={action} className="grid gap-3">
           <input type="hidden" name="projectId" value={projectId} />
           <input type="hidden" name="enabled" value="1" />
+          {started && (
+            <Field>
+              <FieldLabel htmlFor="b-from">{t('تغییرها از کی حساب شوند؟')}</FieldLabel>
+              <NativeSelect id="b-from" name="amountFrom" containerClassName="w-full" value={f.from} onChange={(e) => set('from')(e.target.value)}>
+                <NativeSelectOption value="next">
+                  {nextStart ? t('از دورهٔ بعد ({date})', { date: nextStart }) : t('از دورهٔ بعد')}
+                </NativeSelectOption>
+                <NativeSelectOption value="all">{t('همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)')}</NativeSelectOption>
+              </NativeSelect>
+              <FieldDescription>
+                {f.from === 'next'
+                  ? t('دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.')
+                  : t('همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.')}
+              </FieldDescription>
+            </Field>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="b-amount">{t('مبلغِ هر دوره (حداقل)')}</FieldLabel>
-              <Input id="b-amount" name="amount" inputMode="decimal" className="num" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="200" />
+              <Input id="b-amount" name="amount" inputMode="decimal" className="num" value={f.amount} onChange={(e) => set('amount')(e.target.value)} placeholder="200" />
             </Field>
             <Field>
               <FieldLabel htmlFor="b-interval">{t('هر چند وقت')}</FieldLabel>
-              <NativeSelect id="b-interval" name="interval" containerClassName="w-full" defaultValue={config?.interval ?? 'month'}>
+              <NativeSelect id="b-interval" name="interval" containerClassName="w-full" value={f.interval} disabled={locked} onChange={(e) => set('interval')(e.target.value)}>
                 {BILLING_INTERVALS.map((i) => (
                   <NativeSelectOption key={i} value={i}>{t(BILLING_INTERVAL_LABELS[i])}</NativeSelectOption>
                 ))}
@@ -133,36 +186,21 @@ export function BillingConfigDialog({
             </Field>
             <Field>
               <FieldLabel htmlFor="b-start">{t('تاریخِ شروع')}</FieldLabel>
-              <DatePicker id="b-start" name="start" required defaultValue={config?.start ?? new Date().toISOString().slice(0, 10)} />
+              <DatePicker id="b-start" name="start" required value={f.start} disabled={locked} onChange={set('start')} />
             </Field>
             <Field>
               <FieldLabel htmlFor="b-end">{t('تاریخِ پایان (اختیاری)')}</FieldLabel>
-              <DatePicker id="b-end" name="end" defaultValue={config?.end ?? ''} />
+              <DatePicker id="b-end" name="end" value={f.end} onChange={set('end')} />
             </Field>
           </div>
 
-          {askFrom && (
-            <Field>
-              <FieldLabel htmlFor="b-from">{t('مبلغِ تازه از کی حساب شود؟')}</FieldLabel>
-              <NativeSelect id="b-from" name="amountFrom" containerClassName="w-full" defaultValue="next">
-                <NativeSelectOption value="next">
-                  {nextStart ? t('از دورهٔ بعد ({date})', { date: nextStart }) : t('از دورهٔ بعد')}
-                </NativeSelectOption>
-                <NativeSelectOption value="all">{t('همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)')}</NativeSelectOption>
-              </NativeSelect>
-              <FieldDescription>
-                {t('دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.')}
-              </FieldDescription>
-            </Field>
-          )}
-
           <Field>
             <FieldLabel htmlFor="b-unit">{t('واحدِ کارکرد (اختیاری)')}</FieldLabel>
-            <Input id="b-unit" name="unitName" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder={t('مثلاً: ساعت')} maxLength={60} />
+            <Input id="b-unit" name="unitName" value={f.unit} onChange={(e) => set('unit')(e.target.value)} placeholder={t('مثلاً: ساعت')} maxLength={60} />
             <div className="flex flex-wrap gap-1.5">
-              {Object.values(UNIT_LABELS).map((u) => (
-                <Button key={u} type="button" size="xs" variant={unit === t(u) ? 'secondary' : 'outline'} onClick={() => setUnit(t(u))}>
-                  {t(u)}
+              {(UNIT_WORDS[locale] ?? UNIT_WORDS.fa!).map((u) => (
+                <Button key={u} type="button" size="xs" variant={f.unit === u ? 'secondary' : 'outline'} onClick={() => set('unit')(u)}>
+                  {u}
                 </Button>
               ))}
             </div>
@@ -172,7 +210,7 @@ export function BillingConfigDialog({
           </Field>
           <Field>
             <FieldLabel htmlFor="b-rate">{t('نرخِ هر واحد')}</FieldLabel>
-            <Input id="b-rate" name="unitRate" inputMode="decimal" className="num" defaultValue={config?.unitRate && Number(config.unitRate) > 0 ? String(Number(config.unitRate)) : ''} placeholder="10" />
+            <Input id="b-rate" name="unitRate" inputMode="decimal" className="num" value={f.rate} onChange={(e) => set('rate')(e.target.value)} placeholder="10" />
           </Field>
 
           <DialogFooter>
@@ -186,7 +224,7 @@ export function BillingConfigDialog({
 }
 
 /** کارتِ «تبدیل به پرداختِ دوره‌ای» در تبِ مالیِ پروژهٔ قیمت‌ثابت — فقط برای کسی که قرارداد را عوض می‌کند. */
-export function BillingOffer({ projectId }: { projectId: number }) {
+export function BillingOffer({ projectId, previous, today }: { projectId: number; previous: BillingConfig | null; today: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
@@ -199,7 +237,7 @@ export function BillingOffer({ projectId }: { projectId: number }) {
       <p className="text-sm text-muted-foreground">
         {t('با روشن‌شدنش، قیمتِ پروژه خودکار جمعِ دوره‌ها تا امروز می‌شود و تبِ «دوره‌ها» به پروژه اضافه می‌شود.')}
       </p>
-      <BillingConfigDialog projectId={projectId} config={null} today={new Date().toISOString().slice(0, 10)} open={open} onOpenChange={setOpen} />
+      <BillingConfigDialog projectId={projectId} config={previous} today={today} open={open} onOpenChange={setOpen} />
     </Panel>
   );
 }
@@ -294,6 +332,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
   const [editing, setEditing] = useState<BillingItemRow | null>(null);
   const [pending, startTransition] = useTransition();
   const [offState, offAction] = useActionState<BillingActionState, FormData>(saveBillingConfigAction, {});
+  const [offPending, startOff] = useTransition();
   useActionToast(offState, { success: 'پرداختِ دوره‌ای خاموش شد.' });
 
   if (!data.enabled) return null;
@@ -351,21 +390,28 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
               <Settings2 />
               {t('تنظیمِ قرارداد')}
             </Button>
-            <form
-              action={offAction}
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                if (await confirm({
+            {/*
+              ⚠️ تأیید پیش از اکشن، و اکشن مستقیم: الگوی `preventDefault` + `requestSubmit`
+              دوباره همین onSubmit را صدا می‌زد — تأیید بی‌پایان تکرار می‌شد و React با
+              رویدادِ `defaultPrevented` اکشن را هرگز اجرا نمی‌کرد.
+            */}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={offPending}
+              onClick={async () => {
+                if (!(await confirm({
                   title: t('پرداختِ دوره‌ای خاموش شود؟'),
-                  description: t('قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند؛ هر وقت روشنش کنید برمی‌گردند.'),
-                })) form.requestSubmit();
+                  description: t('قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.'),
+                }))) return;
+                const fd = new FormData();
+                fd.set('projectId', String(projectId));
+                fd.set('enabled', '0');
+                startOff(() => offAction(fd));
               }}
             >
-              <input type="hidden" name="projectId" value={projectId} />
-              <input type="hidden" name="enabled" value="0" />
-              <Button type="submit" size="sm" variant="ghost">{t('خاموش‌کردن')}</Button>
-            </form>
+              {t('خاموش‌کردن')}
+            </Button>
           </>
         )}
       >
@@ -388,7 +434,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
             <TableHeader>
               <TableRow>
                 <TableHead>{t('دوره')}</TableHead>
-                {hasUnits && <TableHead numeric>{t('کارکرد')}</TableHead>}
+                {hasUnits && <TableHead numeric>{t('کارکردِ دوره')}</TableHead>}
                 <TableHead numeric>{t('مبلغِ دوره')}</TableHead>
                 <TableHead numeric>{t('پرداخت‌شده')}</TableHead>
                 <TableHead numeric>{t('مانده')}</TableHead>
@@ -405,7 +451,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
                     {p.current && <Badge variant="success" className="ms-2 text-[10px]">{t('دورهٔ جاری')}</Badge>}
                   </TableCell>
                   {hasUnits && (
-                    <TableNumericCell data-label={t('کارکرد')}>
+                    <TableNumericCell data-label={t('کارکردِ دوره')}>
                       {p.itemCount === 0 ? '—' : <><span className="text-muted-foreground">{qty(p.quantity)} · </span>{money(p.usage)}</>}
                     </TableNumericCell>
                   )}
@@ -426,7 +472,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
 
       {(hasUnits || canEdit) && (
         <Section
-          title={t('کارکردها')}
+          title={t('کارکردهای ثبت‌شده')}
           description={config.unitName ? t('هر {unit} که برای کارفرما انجام شده — به دورهٔ همان تاریخ می‌خورد.', { unit }) : t('کارِ اضافه بر مبلغِ ثابتِ دوره — به دورهٔ همان تاریخ می‌خورد.')}
           actions={canEdit && (
             <Button size="sm" onClick={() => { setEditing(null); setItemOpen(true); }}>

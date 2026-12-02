@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useMemo, useState, useTransition } from 'react';
 import { CalendarDays, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { MeetingForm, type MeetingView } from '../../meetings/meeting-form';
 import { deleteMeetingAction } from '../../meetings/_form/actions';
@@ -68,7 +68,10 @@ export function MeetingsTab({
   const withClient = data.meetings.filter((m) => m.withClient).length;
   const upcoming = data.meetings.filter((m) => m.upcoming).length;
   const canCreate = data.canCreate && !isFrozen;
-  const options = { projects: [{ id: projectId, title: projectTitle }], offices: [] };
+  // ⚠️ پایدار با useMemo: فرمِ جلسه با عوض‌شدنِ `options.projects` ریست می‌شود و هر رندرِ
+  // دوباره (مثلاً رفرشِ زنگِ اعلان) وسطِ تایپ فیلدها را پاک می‌کرد.
+  const options = useMemo(() => ({ projects: [{ id: projectId, title: projectTitle }], offices: [] }), [projectId, projectTitle]);
+  const presetProject = useMemo(() => ({ id: projectId, title: projectTitle }), [projectId, projectTitle]);
 
   const openNew = () => { setEditing(null); setFormOpen(true); };
   const remove = async (m: ProjectMeetingRow) => {
@@ -179,7 +182,7 @@ export function MeetingsTab({
           meeting={editing}
           options={options}
           canCreateGeneral={false}
-          presetProject={{ id: projectId, title: projectTitle }}
+          presetProject={presetProject}
         />
       )}
     </div>

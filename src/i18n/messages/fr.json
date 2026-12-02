@@ -7398,7 +7398,6 @@
   "قرارداد ذخیره شد.": "Contrat enregistré.",
   "قرارداد هنوز شروع نشده": "Le contrat n'a pas encore commencé",
   "قراردادِ دوره‌ای": "Contrat périodique",
-  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند؛ هر وقت روشنش کنید برمی‌گردند.": "Le prix du projet reste au total des périodes à ce jour et les prestations sont conservées ; réactivez-le à tout moment pour les retrouver.",
   "مبلغ (اختیاری)": "Montant (facultatif)",
   "مبلغ خودکار «تعداد × نرخ» است؛ برای مبلغِ دیگر آن را دستی بنویسید.": "Le montant est automatiquement « quantité × tarif » ; saisissez un autre montant pour le remplacer.",
   "مبلغ نامعتبر است.": "Le montant est invalide.",
@@ -7435,7 +7434,12 @@
   "از {date}: {amount}": "à partir du {date} : {amount}",
   "از دورهٔ بعد": "À partir de la prochaine période",
   "از دورهٔ بعد ({date})": "À partir de la prochaine période ({date})",
-  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Les périodes passées et la période en cours gardent le montant précédent ; choisissez « depuis le début » uniquement si le montant a été saisi par erreur.",
-  "مبلغِ تازه از کی حساب شود؟": "À partir de quand le nouveau montant s’applique-t-il ?",
-  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Toutes les périodes, depuis le début (corriger une erreur)"
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Toutes les périodes, depuis le début (corriger une erreur)",
+  "کارکردِ دوره": "Travail de la période",
+  "کارکردهای ثبت‌شده": "Travail enregistré",
+  "تغییرها از کی حساب شوند؟": "À partir de quand les modifications s’appliquent-elles ?",
+  "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Les périodes passées et la période en cours restent inchangées. « Fréquence » et « Date de début » ne peuvent être modifiées qu’avec « corriger une erreur ».",
+  "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "Le prix du projet reste au total des périodes à ce jour et les entrées de travail sont conservées. Si vous le réactivez, le contrat reprend là où il s’était arrêté.",
+  "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "Toutes les périodes sont recalculées depuis le début du contrat avec les nouvelles valeurs — uniquement pour corriger une erreur.",
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Une entrée de travail se trouve en dehors des nouvelles dates du contrat ; modifiez sa date ou supprimez-la d’abord."
 }

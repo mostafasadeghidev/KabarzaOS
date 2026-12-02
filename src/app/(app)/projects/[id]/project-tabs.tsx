@@ -346,7 +346,7 @@ export function ProjectTabs({
         <TabPanel>
           {/* پروژهٔ قیمت‌ثابت: راهِ تبدیل به پرداختِ دوره‌ای — فقط برای کسی که قرارداد را عوض می‌کند. */}
           {data.billing && !data.billing.enabled && data.billing.canEdit && !data.isFrozen && (
-            <BillingOffer projectId={data.projectId} />
+            <BillingOffer projectId={data.projectId} previous={data.billing.previous} today={data.billing.today} />
           )}
           {data.canSeePrice && (
             <FinanceTab
