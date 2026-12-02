@@ -22,6 +22,9 @@ import {
 
 import { Button, buttonVariants } from "@/components/ui/button"
 
+/** حرفِ اولِ روزهای هفته به ترتیبِ `getDay()` (۰ = یکشنبه). */
+const FA_WEEKDAYS = ["ی", "د", "س", "چ", "پ", "ج", "ش"]
+
 function Calendar({
   className,
   classNames,
@@ -49,6 +52,13 @@ function Calendar({
       formatters={{
         formatMonthDropdown: (date) =>
           date.toLocaleString("default", { month: "short" }),
+        /*
+         * ⚠️ فارسی: سرِ ستون‌ها «۱ش، ۲ش، ۵ش» ِ پیش‌فرض خوانا نبود — حرفِ اولِ نامِ روز،
+         * همان رسمِ تقویم‌های فارسی (ش ی د س چ پ ج). زبان‌های دیگر دست نمی‌خورند.
+         */
+        ...(props.locale?.code?.startsWith("fa")
+          ? { formatWeekdayName: (date: Date) => FA_WEEKDAYS[date.getDay()]! }
+          : {}),
         ...formatters,
       }}
       classNames={{
