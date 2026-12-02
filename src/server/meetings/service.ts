@@ -645,3 +645,94 @@ export async function getMeetingForCalendar(actor: Actor, meetingId: number) {
 
   return meeting;
 }
+
+/* ------------------------------------------------------------------ *
+ * جلسه‌های یک پروژه (۳.۲۱.۰)
+ * ------------------------------------------------------------------ */
+
+/**
+ * همهٔ جلسه‌های یک پروژه — گذشته و پیشِ‌رو — برای تبِ «جلسه‌ها» ی صفحهٔ پروژه.
+ *
+ * دیدن:
+ *  · مدیرِ همین پروژه (یا مدیرِ سراسری) همهٔ جلسه‌های پروژه را می‌بیند.
+ *  · بقیه (عضو، کارفرما) فقط جلسه‌هایی که دعوتشان کرده‌اند یا خودشان ساخته‌اند —
+ *    همان مرزِ صفحهٔ «جلسه‌ها» (`listMeetings`).
+ *
+ * ⚠️ صدازننده باید پیش‌تر دیدنِ خودِ پروژه را گارد کرده باشد (صفحهٔ پروژه با
+ * `getProjectTabs` این کار را می‌کند)؛ اینجا فقط مرزِ جلسه‌ها اعمال می‌شود.
+ * ⚠️ «با کارفرما» از روی دعوت‌شدگان حساب می‌شود، نه برچسبِ دستی: جلسه‌ای که
+ * کارفرمای همین پروژه در آن دعوت شده جلسهٔ کارفرمایی است.
+ */
+export async function listProjectMeetings(actor: Actor, projectId: number) {
+  const isGlobal = hasGlobal(actor);
+  const manages = isGlobal || await canManageProject(actor, projectId);
+
+  const rows = await db
+    .select({
+      id: meetings.id,
+      title: meetings.title,
+      description: meetings.description,
+      meetAt: meetings.meetAt,
+      location: meetings.location,
+      projectId: meetings.projectId,
+      officeId: meetings.officeId,
+      createdBy: meetings.createdBy,
+    })
+    .from(meetings)
+    .where(and(
+      eq(meetings.projectId, projectId),
+      // جلسهٔ خصوصی فقط برای کسی که scope ِ خصوصی را می‌بیند — مگر دعوت‌شده باشد (پایین).
+      ...(manages ? [inArray(meetings.scope, visibleScopes(actor))] : []),
+    ))
+    .orderBy(sql`${meetings.meetAt} desc`);
+
+  const ids = rows.map((m) => m.id);
+  const locale = await currentLocale();
+  const [attendeeRows, memberRows, clientRows, adminRows] = await Promise.all([
+    ids.length > 0
+      ? db.select({ meetingId: meetingAttendees.meetingId, userId: users.id, name: users.name })
+        .from(meetingAttendees)
+        .innerJoin(users, eq(users.id, meetingAttendees.userId))
+        .where(inArray(meetingAttendees.meetingId, ids))
+      : [],
+    db.select({ userId: projectMembers.userId, roleName: tagName(locale) })
+      .from(projectMembers)
+      .leftJoin(tags, eq(tags.id, projectMembers.roleTagId))
+      .where(eq(projectMembers.projectId, projectId)),
+    db.select({ userId: projectClients.userId })
+      .from(projectClients)
+      .where(eq(projectClients.projectId, projectId)),
+    db.selectDistinct({ userId: userRoles.userId })
+      .from(userRoles).where(inArray(userRoles.role, ['owner', 'admin'])),
+  ]);
+
+  const roleByUser = new Map<number, string | null>();
+  for (const r of memberRows) if (!roleByUser.has(r.userId)) roleByUser.set(r.userId, r.roleName);
+  const clientIds = new Set(clientRows.map((r) => r.userId));
+  const adminIds = new Set(adminRows.map((r) => r.userId));
+  const byMeeting = new Map<number, Array<{ userId: number; name: string }>>();
+  for (const a of attendeeRows) {
+    const list = byMeeting.get(a.meetingId) ?? [];
+    list.push({ userId: a.userId, name: a.name });
+    byMeeting.set(a.meetingId, list);
+  }
+
+  const t = await getT();
+  const viewer = { isOwner: isGlobal, isClient: !isGlobal && clientIds.has(actor.id) };
+  const now = Date.now();
+  const out = [];
+  for (const m of rows) {
+    const raw = byMeeting.get(m.id) ?? [];
+    // ⚠️ غیرمدیر فقط جلسه‌ای را می‌بیند که در آن هست — حتی وجودِ بقیه را نه.
+    if (!manages && m.createdBy !== actor.id && !raw.some((a) => a.userId === actor.id)) continue;
+    const people = raw.map((a) => ({ ...a, ...classifyAttendee(a.userId, { roleByUser, clientIds, adminIds }) }));
+    out.push({
+      ...m,
+      attendees: people.map((p) => ({ userId: p.userId, name: attendeeLabel(p, viewer, t) })),
+      withClient: people.some((p) => p.type === 'client'),
+      upcoming: m.meetAt.getTime() >= now,
+      canEdit: canManageMeeting({ isCreator: m.createdBy === actor.id, hasGlobal: isGlobal, managesProject: manages }),
+    });
+  }
+  return { meetings: out, canCreate: manages };
+}

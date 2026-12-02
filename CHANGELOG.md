@@ -2,6 +2,20 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.21.0]
+
+### Added
+
+- **Meetings tab on the project page.** Every meeting linked to the project is listed there, past and upcoming, with its date, subject, attendees and a "with client" or "team" label. The label comes from the attendees: a meeting the project's client was invited to counts as a client meeting. Counts at the top show the total, client meetings, team meetings and upcoming ones. Project managers can create, edit and delete meetings from the tab; the project is filled in for them. Members and clients see only the meetings they attended, and names stay masked as on the Meetings page. No duration is asked for.
+- **Periodic billing for a project.** A project can now bill its client per period instead of a single fixed price:
+  - A minimum amount per period (monthly, quarterly or yearly), a start date and an optional end date.
+  - An optional work unit (hour, meeting, task, page or any name) with a rate. Work entries are logged with a date and quantity, and the amount is quantity × rate unless typed by hand.
+  - Each period is billed the larger of the minimum and that period's work.
+  - A new "Periods" tab shows each period with its amount, the client payments applied to it (oldest period first), what remains, and any client credit. The client sees it read-only.
+  - The project price becomes the total of the periods that have started, so the project list, dashboards, reports and invoice need no change. It is recalculated after every change, when the project page opens, and once a day by the scheduler.
+  - It is set up from the Finance tab with "Set up periodic billing", by the owner or a global project or finance manager. Turning it off keeps the price and the work entries.
+  - While it is on, the price field in the project form is read-only.
+
 ## [3.20.4]
 
 ### Fixed

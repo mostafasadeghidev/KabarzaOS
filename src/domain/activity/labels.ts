@@ -239,6 +239,12 @@ export const ACTION_LABELS: Record<string, string> = {
   'project.telegram_group_on': 'وصلِ گروهِ تلگرام به پروژه',
   'project.telegram_group_invite': 'دعوتِ اعضا به گروهِ تلگرام',
   'project.telegram_group_off': 'جداکردنِ گروهِ تلگرام از پروژه',
+  // پرداختِ دوره‌ای (۳.۲۱.۰)
+  'project.billing_saved': 'تنظیمِ پرداختِ دوره‌ای',
+  'project.billing_off': 'خاموش‌کردنِ پرداختِ دوره‌ای',
+  'project.billing_item_added': 'ثبتِ کارکردِ کارفرما',
+  'project.billing_item_updated': 'ویرایشِ کارکردِ کارفرما',
+  'project.billing_item_deleted': 'حذفِ کارکردِ کارفرما',
   'project.code': 'تغییرِ کدِ پروژه',
   'telegram.mute': 'خاموش‌کردنِ یادآورِ تلگرام',
   'telegram.prefs': 'تغییرِ تنظیماتِ ربات تلگرام',

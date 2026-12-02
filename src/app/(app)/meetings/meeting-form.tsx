@@ -66,6 +66,7 @@ function MeetingFormBody({
   meeting,
   options,
   canCreateGeneral = true,
+  presetProject = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -74,6 +75,11 @@ function MeetingFormBody({
   options: MeetingFormOptions;
   /** جلسهٔ عمومی فقط برای مالک/مدیرِ بخش و مدیرِ دفتر. */
   canCreateGeneral?: boolean;
+  /**
+   * پروژهٔ ازپیش‌انتخاب‌شده (۳.۲۱.۰) — فرم از تبِ «جلسه‌ها» ی صفحهٔ پروژه باز شده؛
+   * نوع و پروژه قفل‌اند و فقط موضوع، زمان و دعوت‌شدگان پرسیده می‌شوند.
+   */
+  presetProject?: { id: number; title: string } | null;
 }) {
   const tr = useT();
   const t = useT();
@@ -87,12 +93,13 @@ function MeetingFormBody({
   const [kind, setKind] = useState<'project' | 'general'>(
     meeting === null || meeting.projectId ? 'project' : 'general',
   );
-  const [projectId, setProjectId] = useState<string>(meeting?.projectId ? String(meeting.projectId) : '');
+  const initialProjectId = meeting?.projectId ?? (meeting === null ? presetProject?.id ?? null : null);
+  const titleOf = (id: number | null) => (id === null ? ''
+    : options.projects.find((p) => p.id === id)?.title ?? (presetProject?.id === id ? presetProject.title : ''));
+  const [projectId, setProjectId] = useState<string>(initialProjectId ? String(initialProjectId) : '');
   const [project, setProject] = useState<{ id: number | null; label: string }>({
-    id: meeting?.projectId ?? null,
-    label: meeting?.projectId
-      ? (options.projects.find((p) => p.id === meeting.projectId)?.title ?? '')
-      : '',
+    id: initialProjectId,
+    label: titleOf(initialProjectId),
   });
   const [officeId, setOfficeId] = useState<string>(meeting?.officeId ? String(meeting.officeId) : '');
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
@@ -114,18 +121,14 @@ function MeetingFormBody({
     if (!open) return;
     setFormKey((n) => n + 1);
     setKind(meeting === null || meeting.projectId ? 'project' : 'general');
-    setProjectId(meeting?.projectId ? String(meeting.projectId) : '');
+    setProjectId(initialProjectId ? String(initialProjectId) : '');
     // ⚠️ **متنِ** انتخابگر هم ریست می‌شود، نه فقط شناسه: بدونِ این، نامِ
     // پروژهٔ جلسهٔ قبلی در فیلد می‌ماند در حالی که شناسه خالی شده بود.
-    setProject({
-      id: meeting?.projectId ?? null,
-      label: meeting?.projectId
-        ? (options.projects.find((p) => p.id === meeting.projectId)?.title ?? '')
-        : '',
-    });
+    setProject({ id: initialProjectId, label: titleOf(initialProjectId) });
     setOfficeId(meeting?.officeId ? String(meeting.officeId) : '');
     setChecked(new Set(meeting?.attendees.map((a) => a.userId) ?? []));
     setCandidates(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meeting, open, options.projects]);
 
   // فهرستِ دعوت‌شدگان با نوع/پروژه/دفتر عوض می‌شود.
@@ -182,7 +185,7 @@ function MeetingFormBody({
               id="m-kind"
               containerClassName="w-full"
               value={kind}
-              disabled={isEdit}
+              disabled={isEdit || presetProject !== null}
               onChange={(e) => setKind(e.target.value as 'project' | 'general')}
             >
               <NativeSelectOption value="project">{t("مرتبط با پروژه")}</NativeSelectOption>
@@ -222,7 +225,7 @@ function MeetingFormBody({
                   setProjectId(next.id ? String(next.id) : '');
                 }}
                 placeholder={t("نامِ پروژه را تایپ کنید…")}
-                disabled={isEdit}
+                disabled={isEdit || presetProject !== null}
               />
             </Field>
           ) : (

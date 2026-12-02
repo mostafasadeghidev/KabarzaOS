@@ -100,6 +100,8 @@ export async function saveMeetingAction(
   }
 
   revalidatePath('/meetings');
+  // تبِ «جلسه‌ها» ی صفحهٔ پروژه (۳.۲۱.۰) — فرم از همان‌جا هم باز می‌شود.
+  revalidatePath('/projects/[id]', 'page');
   return { ok: true };
 }
 
@@ -114,6 +116,7 @@ export async function deleteMeetingAction(meetingId: number): Promise<SimpleStat
     return { error: 'جلسه حذف نشد.' };
   }
   revalidatePath('/meetings');
+  revalidatePath('/projects/[id]', 'page');
   return { ok: true };
 }
 

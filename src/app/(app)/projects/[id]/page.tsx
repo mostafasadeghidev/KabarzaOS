@@ -49,6 +49,8 @@ import { pageTitle } from '@/i18n/page-title';
 import { Hint } from '@/components/ui/tooltip';
 import { Amount } from '@/components/amount-privacy';
 import { isUnitMember } from '@/domain/projects/pay-type';
+import { listProjectMeetings } from '@/server/meetings/service';
+import { getBilling, syncRecurringPrice } from '@/server/projects/billing';
 
 export const generateMetadata = pageTitle('پروژه‌ها');
 
@@ -83,6 +85,12 @@ export default async function ProjectDetailPage({
 
   let detail;
   try {
+    /**
+     * ⚠️ قیمتِ پروژهٔ دوره‌ای پیش از خواندنِ پروژه هم‌گام می‌شود (۳.۲۱.۰): اگر از
+     * آخرین تیکِ زمان‌بند ماهِ تازه‌ای شروع شده، تبِ مالی همین حالا آن را ببیند.
+     * بی‌گارد است و فقط عددِ مشتق را می‌نویسد؛ گاردِ دیدن همان `getProjectTabs` است.
+     */
+    await syncRecurringPrice(id);
     detail = await getProjectTabs(actor, id);
   } catch (error) {
     if (error instanceof NotFoundError || error instanceof ForbiddenError) {
@@ -226,7 +234,7 @@ export default async function ProjectDetailPage({
    */
   const [
     taskStatuses, taskFormOptions, qaForm, chat, reviews, clientOnly, reviewOptions, chatSystem, telegramInvite,
-    library, clientGuides,
+    library, clientGuides, projectMeetings, billing,
   ] = await Promise.all([
     // پورتِ افزونه: هر شرکت‌کننده وضعیتِ تسک را عوض می‌کند (عضو تسکش را به ریویو می‌فرستد) — نه روی منجمد.
     detail.canInteract && !detail.isFrozen ? taskStatusOptionsFor(actor, project.id) : Promise.resolve([]),
@@ -254,6 +262,9 @@ export default async function ProjectDetailPage({
      */
     projectLibrary(actor, project.id),
     clientGuidesFor(actor, project.id),
+    listProjectMeetings(actor, project.id),
+    // دریافتیِ کارفرما همان جمعِ تبِ مالی است — دوباره حساب نمی‌شود.
+    getBilling(actor, project.id, detail.finance?.incoming ?? null),
   ]);
 
   // فرم‌ها فقط وقتی خوانده می‌شوند که دکمه‌شان هم دیده شود.
@@ -344,6 +355,7 @@ export default async function ProjectDetailPage({
               isUnitBased: project.isUnitBased,
               unitManualAmount: project.unitManualAmount,
               isTender: project.isTender,
+              priceLocked: project.billingMode === 'recurring',
               liveUrl: project.liveUrl,
               testUrl: project.testUrl,
               urlsClientVisible: project.urlsClientVisible,
@@ -526,6 +538,8 @@ export default async function ProjectDetailPage({
           finance: detail.finance,
           team: detail.team,
           payments: detail.payments,
+          meetings: projectMeetings,
+          billing,
         }}
         info={
           <div className="grid grid-cols-1 gap-4">

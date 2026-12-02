@@ -1,6 +1,6 @@
 {
   "name": "kabarza-os",
-  "version": "3.20.4",
+  "version": "3.21.0",
   "private": true,
   "type": "module",
   "scripts": {

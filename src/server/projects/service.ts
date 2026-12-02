@@ -1248,7 +1248,8 @@ export async function updateProject(actor: Actor, id: number, input: CreateProje
     regDate: input.regDate,
     deadline: input.deadline,
     statusTagId: input.statusTagId,
-    price: moneyOk ? input.price : before.price,
+    // ⚠️ پروژهٔ دوره‌ای (۳.۲۱.۰): قیمت مشتق است (`server/projects/billing`) و از فرم عوض نمی‌شود.
+    price: moneyOk && before.billingMode !== 'recurring' ? input.price : before.price,
     currencyId: moneyOk ? await currencyOrDefault(input.currencyId) : before.currencyId,
     officeId: input.officeId,
     parentId,

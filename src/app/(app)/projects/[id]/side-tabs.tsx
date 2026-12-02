@@ -113,9 +113,12 @@ export function FinanceTab({
   canSee,
   projectId,
   currencyCode = null,
+  recurring = false,
 }: {
   price: string;
   finance: FinanceSummary | null;
+  /** پرداختِ دوره‌ای (۳.۲۱.۰) — قیمت جمعِ دوره‌ها تا امروز است، نه عددِ قرارداد. */
+  recurring?: boolean;
   team?: TeamMoney | null;
   payments: PaymentRow[];
   canSee: boolean;
@@ -139,7 +142,7 @@ export function FinanceTab({
    */
   const noPrice = Number(summary.totalDue) <= 0;
   const clientCards = [
-    { label: 'قیمت', value: noPrice ? t('ثبت نشده') : money(summary.price), plain: noPrice },
+    { label: recurring ? 'جمعِ دوره‌ها تا امروز' : 'قیمت', value: noPrice ? t('ثبت نشده') : money(summary.price), plain: noPrice },
     { label: 'هزینه‌های قابلِ صورت‌حساب', value: money(summary.billableExpenses) },
     { label: 'جمعِ بدهی', value: noPrice ? '—' : money(summary.totalDue) },
     { label: 'پرداختی', value: money(summary.paid) },

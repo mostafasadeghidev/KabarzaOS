@@ -75,6 +75,8 @@ export interface TickReport {
   cleaned: boolean;
   /** خبرهای ایمیلِ تازه (۲.۶۳.۰). */
   newMail: number;
+  /** پروژه‌های دوره‌ای که قیمتشان هم‌گام شد (۳.۲۱.۰) — روزی یک بار. */
+  billing: number;
   dailyReport: boolean;
   /** یادآوریِ کارهای آنبوردینگِ عقب‌افتاده — هر کار یک بار. */
   onboarding: number;
@@ -487,7 +489,7 @@ async function runQuietDigests(now: Date): Promise<number> {
 export async function runTick(now = new Date()): Promise<TickReport> {
   const report: TickReport = {
     reminders: 0, meetings: 0, timers: 0, nudges: 0, cleaned: false, dailyReport: false, onboarding: 0, backup: false, briefs: 0,
-    evenings: 0, quietDigests: 0, newMail: 0,
+    evenings: 0, quietDigests: 0, newMail: 0, billing: 0,
   };
   // تیکِ دیگری در جریان است (مثلاً لحظهٔ استقرار) ← هیچ کاری نکن؛ تیکِ بعدی ۵ دقیقهٔ دیگر.
   if (!await claimTick(now)) return { ...report, skipped: true };
@@ -505,6 +507,7 @@ export async function runTick(now = new Date()): Promise<TickReport> {
       ['evenings', () => runEveningReports(now)],
       ['quietDigests', () => runQuietDigests(now)],
       ['newMail', () => runNewMail(now)],
+      ['billing', () => runRecurringBilling(now)],
       ['cleaned', () => runCleanup(now)],
     ];
 
@@ -523,6 +526,20 @@ export async function runTick(now = new Date()): Promise<TickReport> {
   } finally {
     await releaseTick();
   }
+}
+
+/**
+ * پرداختِ دوره‌ای (۳.۲۱.۰) — روزی یک بار قیمتِ پروژه‌های دوره‌ای را با دوره‌هایی که
+ * تا امروز شروع شده‌اند هم‌گام می‌کند؛ ماهِ تازه بی‌آنکه کسی صفحهٔ پروژه را باز کند
+ * در داشبورد و گزارش‌ها دیده می‌شود. ⚠️ مهرِ روز: تیکِ ۵ دقیقه‌ای فقط یک بار کار می‌کند.
+ */
+async function runRecurringBilling(now: Date): Promise<number> {
+  const day = now.toISOString().slice(0, 10);
+  if (await readStamp('billing:sync') === day) return 0;
+  const { syncAllRecurringPrices } = await import('@/server/projects/billing');
+  const count = await syncAllRecurringPrices();
+  await writeStamp('billing:sync', day);
+  return count;
 }
 
 /**
