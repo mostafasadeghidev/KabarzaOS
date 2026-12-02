@@ -412,6 +412,8 @@ export function DeadlinePicker({
   const [value, setValue] = React.useState(initial);
   const [mode, setMode] = React.useState<'single' | 'range'>(defaultStart && defaultEnd ? 'range' : 'single');
   const [first, setFirst] = React.useState('');
+  /** روزِ زیرِ نشانگر پس از کلیکِ اول — پیش‌نمایشِ بازه پیش از کلیکِ دوم. */
+  const [hover, setHover] = React.useState('');
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const year = new Date().getFullYear();
@@ -431,7 +433,7 @@ export function DeadlinePicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultStart, defaultEnd]);
 
-  const close = () => { setFirst(''); setOpen(false); };
+  const close = () => { setFirst(''); setHover(''); setOpen(false); };
   const onDay = (day: Date) => {
     const iso = toIso(day);
     if (mode === 'single') {
@@ -462,7 +464,7 @@ export function DeadlinePicker({
 
   return (
     <div className={cn('relative w-full', className)}>
-      <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) setFirst(''); }}>
+      <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setFirst(''); setHover(''); } }}>
         <PopoverTrigger asChild>
           <Button
             ref={triggerRef}
@@ -515,8 +517,20 @@ export function DeadlinePicker({
           ) : (
             <Calendar
               mode="range"
-              selected={first ? { from: fromIso(first), to: undefined } : { from: fromIso(value.start || value.end), to: fromIso(value.end) }}
+              selected={
+                first
+                  ? hover && hover !== first
+                    ? { from: fromIso(hover < first ? hover : first), to: fromIso(hover < first ? first : hover) }
+                    : { from: fromIso(first), to: undefined }
+                  : { from: fromIso(value.start || value.end), to: fromIso(value.end) }
+              }
               onSelect={(_r, day) => onDay(day)}
+              onDayMouseEnter={(day) => { if (first) setHover(toIso(day)); }}
+              /*
+                روزهای میانِ بازه با رنگِ اصلیِ ملایم — `bg-accent` ِ پیش‌فرض در حالتِ تیره
+                تقریباً دیده نمی‌شد و کاربر نمی‌فهمید کدام روزها در بازه‌اند.
+              */
+              className="[&_[data-range-middle=true]]:!bg-primary/20 [&_[data-range-middle=true]]:!text-foreground"
               {...common}
             />
           )}
