@@ -2,6 +2,15 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.24.0] - 2026-12-03
+
+### Added
+- Project task list: a column header row (Task · Status · Priority · Assignee · Deadline) above the groups on desktop.
+- The deadline cell in the task list is now an inline box like the other columns: it opens the same two-mode calendar ("Deadline only" / "Start & deadline"), saves right away, shows a compact date (current year omitted) and turns red when overdue.
+
+### Fixed
+- Clicking inside a calendar popover in a task row no longer opens the task (React events bubble out of portals).
+
 ## [3.23.0] - 2026-12-02
 
 ### Added

@@ -7,7 +7,7 @@ import { patchTasksAction, setTaskStatusAction } from '../_form/tab-actions';
 import { useToast } from '@/components/ui/toast';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { DatePicker } from '@/components/ui/date-picker';
+import { DatePicker, DeadlinePicker } from '@/components/ui/date-picker';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -110,6 +110,21 @@ function buildGroups(
 }
 
 /** حالتِ ذخیره‌شده در مرورگر — فقط ترجیحِ نمایش؛ نبودِ storage هیچ اشکالی نمی‌سازد. */
+/**
+ * کلیک روی ردیف/کارت تسک را باز کند؟
+ * ⚠️ رویدادِ React از **پورتال** هم بالا می‌آید: کلیک روی روزِ تقویمِ شناورِ ددلاین (که در DOM
+ * بیرونِ ردیف است و `closest('[data-stop]')` نمی‌بیندش) پنجرهٔ تسک را باز می‌کرد.
+ */
+function opensTask(e: React.MouseEvent<HTMLElement>): boolean {
+  const target = e.target as HTMLElement;
+  return e.currentTarget.contains(target) && !target.closest('[data-stop]');
+}
+
+/** تاریخِ محلیِ مرورگر — `yyyy-mm-dd`. ⚠️ نه `toISOString` (UTC). */
+function toLocalIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function usePersisted<T>(key: string, initial: T): [T, (v: T) => void] {
   const [value, setValue] = useState<T>(initial);
   useEffect(() => {
@@ -197,8 +212,25 @@ export function TaskListView({
   });
   const ids = [...selected];
 
+  // ددلاینِ گذشته قرمز — «امروز» ِ مرورگر، مثلِ بقیهٔ نشانه‌های دیرکرد در فهرست.
+  const today = toLocalIso(new Date());
+
   return (
     <div className="grid gap-3 pb-16">
+      {/*
+        سرتیترِ ستون‌ها — یک بار بالای همهٔ گروه‌ها، با همان شبکهٔ ردیف‌ها؛ روی گوشی که
+        کنترل‌ها زیرِ عنوان می‌روند پنهان است. ⚠️ `px-[13px]`: ۱۲ + مرزِ ۱ پیکسلیِ کارتِ گروه.
+      */}
+      {tasks.length > 0 && (
+        <div aria-hidden className="hidden gap-x-3 px-[13px] text-[11px] font-medium text-muted-foreground md:grid grid-cols-[auto_minmax(0,1fr)_9rem_8rem_10rem_9.5rem]">
+          <span className="w-4" />
+          <span>{tr('تسک')}</span>
+          <span>{tr('وضعیت')}</span>
+          <span>{tr('اولویت')}</span>
+          <span>{tr('مسئول')}</span>
+          <span>{tr('ددلاین')}</span>
+        </div>
+      )}
       {groups.map((g) => {
         const isCollapsed = collapsed.includes(g.key);
         const allOn = g.tasks.length > 0 && g.tasks.every((t) => selected.has(t.id));
@@ -234,10 +266,10 @@ export function TaskListView({
                     data-tour="tasks-item"
                     className={cn(
                       'grid cursor-pointer gap-x-3 gap-y-1.5 px-3 py-2 transition-colors hover:bg-muted/40',
-                      'grid-cols-[auto_1fr] md:grid-cols-[auto_minmax(0,1fr)_9rem_8rem_10rem_8.5rem] md:items-center',
+                      'grid-cols-[auto_1fr] md:grid-cols-[auto_minmax(0,1fr)_9rem_8rem_10rem_9.5rem] md:items-center',
                       selected.has(t.id) && 'bg-primary/5',
                     )}
-                    onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-stop]')) onOpen(t.id); }}
+                    onClick={(e) => { if (opensTask(e)) onOpen(t.id); }}
                   >
                     <span data-stop className="row-span-2 flex items-start pt-0.5 md:row-span-1 md:pt-0">
                       {selectable ? (
@@ -287,16 +319,26 @@ export function TaskListView({
                           </NativeSelect>
                         ) : <AssigneeText task={t} short />}
                       </span>
-                      <span>
-                        {/* بازه (۳.۲۳.۰) فقط نمایش داده می‌شود؛ ویرایشش در مودالِ تسک است. */}
-                        {canEdit && !t.startDate ? (
-                          <DatePicker
-                            size="sm" className="h-7 w-full min-w-32 text-xs" aria-label={tr('ددلاین')}
-                            value={t.dueDate ?? ''} disabled={m.pending}
-                            onChange={(v) => m.patch([t.id], { dueDate: v || null })}
+                      <span className="min-w-0">
+                        {/*
+                          ددلاین و بازه (۳.۲۳.۰) درجا — همان تقویمِ دوحالتهٔ فرم، به شکلِ جعبه مثلِ بقیهٔ
+                          ستون‌ها. نمای کوتاه: سالِ جاری نوشته نمی‌شود؛ ددلاینِ گذشته قرمز.
+                        */}
+                        {canEdit ? (
+                          <DeadlinePicker
+                            size="sm" compact className="[&_button]:h-7 [&_button]:text-xs" aria-label={tr('ددلاین')}
+                            defaultStart={t.startDate ?? ''} defaultEnd={t.dueDate ?? ''} disabled={m.pending}
+                            overdue={!!t.dueDate && t.dueDate < today && t.statusGroup !== 'complete'}
+                            labels={{ single: tr('فقط ددلاین'), range: tr('شروع و ددلاین'), pickStart: tr('روزِ شروع را انتخاب کنید'), pickEnd: tr('حالا روزِ ددلاین را انتخاب کنید'), clear: tr('پاک‌کردن') }}
+                            onChange={(v) => m.patch([t.id], { dueDate: v.end || null, startDate: v.start || null })}
                           />
                         ) : t.dueDate ? (
-                          <span className="flex items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3" /><TaskDue start={t.startDate} due={t.dueDate} /></span>
+                          <span className={cn(
+                            'flex items-center gap-1 text-xs text-muted-foreground',
+                            t.dueDate < today && t.statusGroup !== 'complete' && 'text-destructive',
+                          )}>
+                            <CalendarDays className="size-3 shrink-0" /><TaskDue start={t.startDate} due={t.dueDate} compact />
+                          </span>
                         ) : <span className="text-xs text-muted-foreground">—</span>}
                       </span>
                     </span>
@@ -442,7 +484,7 @@ export function TaskBoardView({
                     draggable={canDrag && (groupBy === 'status' || groupBy === 'stage' ? t.canSetStatus !== false : true)}
                     onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(t.id)); e.dataTransfer.effectAllowed = 'move'; setDragging(t.id); }}
                     onDragEnd={() => { setDragging(null); setOver(null); }}
-                    onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-stop]')) onOpen(t.id); }}
+                    onClick={(e) => { if (opensTask(e)) onOpen(t.id); }}
                     className={cn(
                       'grid cursor-pointer gap-1 rounded-lg border bg-card p-2 text-[13px] shadow-xs transition-colors hover:border-primary/40',
                       canDrag && 'active:cursor-grabbing',
