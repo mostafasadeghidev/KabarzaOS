@@ -476,24 +476,36 @@ export function DeadlinePicker({
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto overflow-hidden p-0" align="start">
-          <div className="flex items-center gap-1 border-b p-2">
-            {(['single', 'range'] as const).map((m) => (
-              <Button
-                key={m}
-                type="button"
-                size="sm"
-                variant={mode === m ? 'secondary' : 'ghost'}
-                className="h-7 px-2.5 text-xs"
-                onClick={() => {
-                  setMode(m);
-                  setFirst('');
-                  // «فقط ددلاین» شروع را برمی‌دارد و پایان را نگه می‌دارد.
-                  if (m === 'single') setValue((v) => ({ start: '', end: v.end }));
-                }}
-              >
-                {m === 'single' ? labels.single : labels.range}
-              </Button>
-            ))}
+          {/*
+            کلیدِ دوحالته (segmented): ظرفِ خاکستری و گزینهٔ فعال روی سطحِ سفید با سایه —
+            دو متنِ ساده کنارِ هم دکمه به نظر نمی‌رسیدند.
+          */}
+          <div className="border-b p-2">
+            <div role="radiogroup" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              {(['single', 'range'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  className={cn(
+                    'h-7 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors',
+                    'focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+                    mode === m
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                  )}
+                  onClick={() => {
+                    setMode(m);
+                    setFirst('');
+                    // «فقط ددلاین» شروع را برمی‌دارد و پایان را نگه می‌دارد.
+                    if (m === 'single') setValue((v) => ({ start: '', end: v.end }));
+                  }}
+                >
+                  {m === 'single' ? labels.single : labels.range}
+                </button>
+              ))}
+            </div>
           </div>
           {mode === 'range' && (
             <p className="px-3 pt-2 text-xs text-muted-foreground">{first ? labels.pickEnd : labels.pickStart}</p>
