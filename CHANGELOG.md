@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.24.1] - 2026-12-03
+
+### Fixed
+- Periodic billing: the four built-in units (hour, meeting, task, page) are shown in the viewer's language, whatever language they were saved in. An English viewer now sees "10 EUR per hour" and "25 hours" instead of the Persian word. Plurals are used after numbers in English, German, French, Spanish and Portuguese. Custom units and stored data are unchanged.
+
 ## [3.24.0] - 2026-12-03
 
 ### Added

@@ -10,6 +10,7 @@ import {
   BILLING_INTERVAL_LABELS, BILLING_INTERVALS, baseFor, itemAmount, nextPeriodStart, type BillingConfig, type BillingPeriod,
 } from '@/domain/projects/billing';
 import { formatIn } from '@/domain/money/money';
+import { localizeUnit, UNIT_WORDS } from '@/domain/projects/billing-units';
 import { Amount } from '@/components/amount-privacy';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -62,25 +63,6 @@ export type BillingData =
     total: number;
     credit: number;
   };
-
-/**
- * واحدهای پیشنهادی — واحدِ دلخواه هم پذیرفته می‌شود.
- * ⚠️ با زبانِ بیننده ذخیره می‌شود (کاربرِ انگلیسی «hour» می‌نویسد)، پس هنگامِ نمایش ترجمه نمی‌شود.
- * ⚠️ از `t('ساعت')` استفاده نمی‌شود: آن کلیدها جای دیگر جمع/عنوان‌اند («Hours»، «tasks»)
- * و وسطِ «{rate} per {unit}» غلط درمی‌آمدند. اینجا اسمِ مفرد و ساده لازم است.
- * ⚠️ نامِ نگاشت عمداً `*_NAMES`/`*_LABELS` نیست: استخراج‌گرِ i18n مقدارهای آن نگاشت‌ها را کلیدِ ترجمه می‌شمارد.
- */
-const UNIT_WORDS: Record<string, [string, string, string, string]> = {
-  fa: ['ساعت', 'جلسه', 'تسک', 'صفحه'],
-  en: ['hour', 'meeting', 'task', 'page'],
-  de: ['Stunde', 'Meeting', 'Aufgabe', 'Seite'],
-  fr: ['heure', 'réunion', 'tâche', 'page'],
-  es: ['hora', 'reunión', 'tarea', 'página'],
-  pt: ['hora', 'reunião', 'tarefa', 'página'],
-  tr: ['saat', 'toplantı', 'görev', 'sayfa'],
-  ar: ['ساعة', 'اجتماع', 'مهمة', 'صفحة'],
-  ckb: ['کاتژمێر', 'کۆبوونەوە', 'ئەرک', 'پەڕە'],
-};
 
 function Submit({ label }: { label: string }) {
   const t = useT();
@@ -262,6 +244,7 @@ function ItemDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const [state, action] = useActionState<BillingActionState, FormData>(saveBillingItemAction, {});
   useActionToast(state, { success: 'کارکرد ثبت شد.' });
   useEffect(() => { if (state.ok) onOpenChange(false); }, [state, onOpenChange]);
@@ -271,7 +254,7 @@ function ItemDialog({
   const suggested = hasRate && Number(quantity) > 0 ? itemAmount(quantity, config.unitRate) : '';
   const manualDefault = item && (!hasRate || Number(item.amount) !== Number(itemAmount(item.quantity, config.unitRate)))
     ? String(Number(item.amount)) : '';
-  const unit = config.unitName || t('واحد');
+  const unit = config.unitName ? localizeUnit(config.unitName, locale) : t('واحد');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -325,6 +308,7 @@ function ItemDialog({
  */
 export function BillingTab({ projectId, data, isFrozen }: { projectId: number; data: BillingData; isFrozen: boolean }) {
   const t = useT();
+  const locale = useLocale();
   const confirm = useConfirm();
   const { show } = useToast();
   const [configOpen, setConfigOpen] = useState(false);
@@ -339,11 +323,13 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
   const { config, periods, items, currencyCode } = data;
   const canEdit = data.canEdit && !isFrozen;
   const money = (v: string | number) => <Amount>{`${formatIn(String(v), currencyCode)}${currencyCode ? ` ${currencyCode}` : ''}`}</Amount>;
-  const unit = config.unitName;
+  const unit = localizeUnit(config.unitName, locale);
   const hasUnits = Boolean(config.unitName) || items.length > 0;
   const paid = periods.reduce((s, p) => s + p.paid, 0) + data.credit;
   const remaining = periods.reduce((s, p) => s + p.remaining, 0);
-  const qtyText = (n: number | string) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ''}`;
+  // واحد پس از عدد — جمع در زبان‌هایی که لازم دارند («25 hours»).
+  const unitFor = (n: number | string) => (config.unitName ? localizeUnit(config.unitName, locale, Number(n)) : '');
+  const qtyText = (n: number | string) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unitFor(n) ? ` ${unitFor(n)}` : ''}`;
   /**
    * «۲۵ ساعت» — ⚠️ عدد و واحد در جهتِ متن (راست‌به‌چپ) کنارِ هم؛ داخلِ سلولِ عددی
    * (چپ‌به‌راست) «ساعت 25» می‌شد.
@@ -351,7 +337,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
   const qty = (n: number | string) => (
     <bdi dir="auto" className="whitespace-nowrap">
       <span className="num">{Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
-      {unit ? ` ${unit}` : ''}
+      {unitFor(n) ? ` ${unitFor(n)}` : ''}
     </bdi>
   );
 
