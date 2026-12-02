@@ -7434,5 +7434,11 @@
   "ثبتِ کارکردِ کارفرما": "Client work entry logged",
   "حذفِ کارکردِ کارفرما": "Client work entry deleted",
   "خاموش‌کردنِ پرداختِ دوره‌ای": "Periodic billing turned off",
-  "ویرایشِ کارکردِ کارفرما": "Client work entry edited"
+  "ویرایشِ کارکردِ کارفرما": "Client work entry edited",
+  "از {date}: {amount}": "from {date}: {amount}",
+  "از دورهٔ بعد": "From the next period",
+  "از دورهٔ بعد ({date})": "From the next period ({date})",
+  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Past periods and the current period keep the previous amount; choose “from the start” only if the amount was entered by mistake.",
+  "مبلغِ تازه از کی حساب شود؟": "When should the new amount apply?",
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "All periods, from the start (fix a mistake)"
 }

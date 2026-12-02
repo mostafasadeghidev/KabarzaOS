@@ -88,6 +88,8 @@ export const projects = pgTable('projects', {
   /** نامِ واحدِ کارکرد («ساعت»، «جلسه»، «صفحه»…) — خالی یعنی فقط مبلغِ ثابتِ دوره. */
   billingUnit: text('billing_unit').notNull().default(''),
   billingUnitRate: money('billing_unit_rate').notNull().default('0'),
+  /** مبلغ‌های قبلیِ دوره (۳.۲۲.۰) — تغییرِ مبلغ گذشته را بازنویسی نمی‌کند. */
+  billingHistory: jsonb('billing_history').notNull().default([]).$type<Array<{ before: string; amount: string }>>(),
   ...stamps,
   ...softDelete,
 }, (t) => [

@@ -44,6 +44,7 @@ export async function saveBillingConfigAction(_prev: BillingActionState, fd: For
       end: str(fd, 'end'),
       unitName: str(fd, 'unitName'),
       unitRate: str(fd, 'unitRate'),
+      amountFrom: str(fd, 'amountFrom'),
     });
   } catch (error) {
     return { error: message(error) };

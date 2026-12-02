@@ -7407,5 +7407,11 @@
   "ثبتِ کارکردِ کارفرما": "Kundenleistung erfasst",
   "حذفِ کارکردِ کارفرما": "Kundenleistung gelöscht",
   "خاموش‌کردنِ پرداختِ دوره‌ای": "Periodische Abrechnung ausgeschaltet",
-  "ویرایشِ کارکردِ کارفرما": "Kundenleistung bearbeitet"
+  "ویرایشِ کارکردِ کارفرما": "Kundenleistung bearbeitet",
+  "از {date}: {amount}": "ab {date}: {amount}",
+  "از دورهٔ بعد": "Ab dem nächsten Zeitraum",
+  "از دورهٔ بعد ({date})": "Ab dem nächsten Zeitraum ({date})",
+  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Vergangene und der aktuelle Zeitraum behalten den bisherigen Betrag; wählen Sie „von Anfang an“ nur, wenn der Betrag versehentlich falsch eingegeben wurde.",
+  "مبلغِ تازه از کی حساب شود؟": "Ab wann gilt der neue Betrag?",
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Alle Zeiträume, von Anfang an (Fehler korrigieren)"
 }

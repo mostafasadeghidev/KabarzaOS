@@ -35,6 +35,17 @@ export interface BillingConfig {
   unitName: string;
   /** نرخِ هر واحد. */
   unitRate: string;
+  /**
+   * مبلغ‌های قبلیِ دوره (۳.۲۲.۰) — هر ردیف یعنی «دوره‌هایی که پیش از `before`
+   * شروع شده‌اند `amount` بوده‌اند». `amount` ِ بالا مبلغِ امروز است.
+   */
+  history?: AmountChange[];
+}
+
+/** یک مبلغِ قدیمی: برای دوره‌هایی که پیش از `before` شروع شده‌اند. */
+export interface AmountChange {
+  before: string;
+  amount: string;
 }
 
 export interface BillingItem {
@@ -148,9 +159,9 @@ export function itemAmount(quantity: string, unitRate: string, manual?: string |
  * پرداخت‌نشده اول پر می‌شود. اضافه‌اش «بستانکاری» است و جدا برمی‌گردد.
  */
 export function billPeriods(cfg: BillingConfig, items: BillingItem[], today: string, paidTotal = 0) {
-  const base = Math.max(0, Number(cfg.amount) || 0);
   let pool = Math.max(0, paidTotal);
   const periods: BillingPeriod[] = periodRanges(cfg, today).map((r) => {
+    const base = baseFor(cfg, r.start);
     const inside = items.filter((it) => it.date >= r.start && it.date <= r.end);
     const usage = cents(inside.reduce((s, it) => s + Number(it.amount), 0));
     const quantity = inside.reduce((s, it) => s + Number(it.quantity), 0);
@@ -174,8 +185,62 @@ export function billPeriods(cfg: BillingConfig, items: BillingItem[], today: str
   return { periods, total, credit: pool };
 }
 
+/** حداقلِ دوره‌ای که در `periodStart` شروع می‌شود — مبلغِ قدیمی اگر پیش از تغییر بوده. */
+export function baseFor(cfg: Pick<BillingConfig, 'amount' | 'history'>, periodStart: string): number {
+  const old = [...(cfg.history ?? [])]
+    .sort((a, b) => a.before.localeCompare(b.before))
+    .find((h) => periodStart < h.before);
+  return Math.max(0, Number(old ? old.amount : cfg.amount) || 0);
+}
+
 /**
- * پیام‌های خطای قرارداد — کلیدِ ترجمه‌اند و در توستِ فرم با `t()` نشان داده می‌شوند.
+ * روزِ اولِ دورهٔ بعد از امروز — مبلغِ تازه از همین روز اثر می‌کند.
+ * `null` یعنی دورهٔ بعدی نیست (قرارداد پیش از آن تمام می‌شود).
+ */
+export function nextPeriodStart(cfg: Pick<BillingConfig, 'interval' | 'start' | 'end'>, today: string): string | null {
+  if (!isIsoDate(cfg.start)) return null;
+  const step = MONTHS_OF[cfg.interval] ?? 1;
+  for (let i = 0; i < MAX_PERIODS; i++) {
+    const start = addMonths(cfg.start, i * step);
+    if (cfg.end && start > cfg.end) return null;
+    if (start > today) return start;
+  }
+  return null;
+}
+
+/** «از کی؟» برای تغییرِ مبلغ: از دورهٔ بعد، یا اصلاحِ اشتباه روی همهٔ دوره‌ها. */
+export const AMOUNT_FROM = ['next', 'all'] as const;
+export type AmountFrom = (typeof AMOUNT_FROM)[number];
+
+/**
+ * تاریخچهٔ مبلغ پس از ذخیرهٔ مبلغِ تازه.
+ *
+ * · `all` (اصلاحِ اشتباه): تاریخچه پاک می‌شود و همهٔ دوره‌ها مبلغِ تازه را می‌گیرند.
+ * · `next`: دوره‌های شروع‌شده (دورهٔ جاری هم) مبلغِ قبلی را نگه می‌دارند.
+ *
+ * ⚠️ دو تغییر در یک دوره: مبلغِ گذشته همان **اولی** است، نه مبلغِ میانی که
+ * هیچ دوره‌ای با آن بسته نشد — پس اگر برای این مرز ردیفی هست، چیزی اضافه نمی‌شود.
+ */
+export function nextHistory(
+  old: Pick<BillingConfig, 'amount' | 'interval' | 'start' | 'end' | 'history'>,
+  newAmount: string,
+  today: string,
+  from: AmountFrom,
+): AmountChange[] {
+  const history = old.history ?? [];
+  if (from === 'all') return [];
+  if (Number(old.amount) === Number(newAmount)) return history;
+  // هنوز هیچ دوره‌ای شروع نشده — گذشته‌ای نیست که نگه داریم.
+  if (!isIsoDate(old.start) || old.start > today) return history;
+  // قرارداد تمام شده: مبلغِ تازه به هیچ دورهٔ گذشته‌ای نمی‌خورد.
+  const before = nextPeriodStart(old, today) ?? '9999-12-31';
+  if (history.some((h) => h.before >= before)) return history;
+  return [...history, { before, amount: String(old.amount) }]
+    .sort((a, b) => a.before.localeCompare(b.before));
+}
+
+/**
+ * پیام‌های خطای قرارداد —کلیدِ ترجمه‌اند و در توستِ فرم با `t()` نشان داده می‌شوند.
  * ⚠️ نگاشتِ ثابت تا استخراج‌گرِ کلیدها ببیندشان؛ `new BillingError('…')` ِ خام دیده نمی‌شد.
  */
 export const BILLING_ERRORS = {

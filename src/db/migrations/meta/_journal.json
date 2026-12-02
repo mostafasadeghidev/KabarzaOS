@@ -610,6 +610,13 @@
       "when": 1789698000057,
       "tag": "0086_project_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1789698000058,
+      "tag": "0087_billing_amount_history",
+      "breakpoints": true
     }
   ]
 }

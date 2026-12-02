@@ -7,7 +7,7 @@ import {
   deleteBillingItemAction, saveBillingConfigAction, saveBillingItemAction, type BillingActionState,
 } from '../_form/billing-actions';
 import {
-  BILLING_INTERVAL_LABELS, BILLING_INTERVALS, itemAmount, type BillingConfig, type BillingPeriod,
+  BILLING_INTERVAL_LABELS, BILLING_INTERVALS, baseFor, itemAmount, nextPeriodStart, type BillingConfig, type BillingPeriod,
 } from '@/domain/projects/billing';
 import { formatIn } from '@/domain/money/money';
 import { Amount } from '@/components/amount-privacy';
@@ -84,11 +84,13 @@ function Submit({ label }: { label: string }) {
 export function BillingConfigDialog({
   projectId,
   config,
+  today,
   open,
   onOpenChange,
 }: {
   projectId: number;
   config: BillingConfig | null;
+  today: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -97,7 +99,12 @@ export function BillingConfigDialog({
   useActionToast(state, { success: 'قرارداد ذخیره شد.' });
   useEffect(() => { if (state.ok) onOpenChange(false); }, [state, onOpenChange]);
   const [unit, setUnit] = useState(config?.unitName ?? '');
-  useEffect(() => { if (open) setUnit(config?.unitName ?? ''); }, [open, config]);
+  const savedAmount = config?.amount ? String(Number(config.amount)) : '';
+  const [amount, setAmount] = useState(savedAmount);
+  useEffect(() => { if (open) { setUnit(config?.unitName ?? ''); setAmount(savedAmount); } }, [open, config, savedAmount]);
+  // تغییرِ مبلغِ قراردادی که دوره‌اش شروع شده: «از کی؟» — پیش‌فرض دورهٔ بعد (۳.۲۲.۰).
+  const askFrom = !!config && config.start <= today && Number(amount || 0) !== Number(config.amount);
+  const nextStart = config ? nextPeriodStart(config, today) : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -114,7 +121,7 @@ export function BillingConfigDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="b-amount">{t('مبلغِ هر دوره (حداقل)')}</FieldLabel>
-              <Input id="b-amount" name="amount" inputMode="decimal" className="num" defaultValue={config?.amount ? String(Number(config.amount)) : ''} placeholder="200" />
+              <Input id="b-amount" name="amount" inputMode="decimal" className="num" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="200" />
             </Field>
             <Field>
               <FieldLabel htmlFor="b-interval">{t('هر چند وقت')}</FieldLabel>
@@ -133,6 +140,21 @@ export function BillingConfigDialog({
               <DatePicker id="b-end" name="end" defaultValue={config?.end ?? ''} />
             </Field>
           </div>
+
+          {askFrom && (
+            <Field>
+              <FieldLabel htmlFor="b-from">{t('مبلغِ تازه از کی حساب شود؟')}</FieldLabel>
+              <NativeSelect id="b-from" name="amountFrom" containerClassName="w-full" defaultValue="next">
+                <NativeSelectOption value="next">
+                  {nextStart ? t('از دورهٔ بعد ({date})', { date: nextStart }) : t('از دورهٔ بعد')}
+                </NativeSelectOption>
+                <NativeSelectOption value="all">{t('همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)')}</NativeSelectOption>
+              </NativeSelect>
+              <FieldDescription>
+                {t('دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.')}
+              </FieldDescription>
+            </Field>
+          )}
 
           <Field>
             <FieldLabel htmlFor="b-unit">{t('واحدِ کارکرد (اختیاری)')}</FieldLabel>
@@ -177,7 +199,7 @@ export function BillingOffer({ projectId }: { projectId: number }) {
       <p className="text-sm text-muted-foreground">
         {t('با روشن‌شدنش، قیمتِ پروژه خودکار جمعِ دوره‌ها تا امروز می‌شود و تبِ «دوره‌ها» به پروژه اضافه می‌شود.')}
       </p>
-      <BillingConfigDialog projectId={projectId} config={null} open={open} onOpenChange={setOpen} />
+      <BillingConfigDialog projectId={projectId} config={null} today={new Date().toISOString().slice(0, 10)} open={open} onOpenChange={setOpen} />
     </Panel>
   );
 }
@@ -306,8 +328,12 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
   // ⚠️ هر مبلغ و تاریخ در جزیرهٔ چپ‌به‌راست (LRI…PDI): وسطِ جملهٔ فارسی «EUR 200.00» می‌شد.
   const ltr = (v: string) => `⁦${v}⁩`;
   const withCode = (v: string) => ltr(`${formatIn(v, currencyCode)}${currencyCode ? ` ${currencyCode}` : ''}`);
+  // مبلغِ امروز ممکن است با مبلغِ ذخیره‌شده فرق کند: افزایش از دورهٔ بعد اثر می‌کند.
+  const currentBase = baseFor(config, data.today);
+  const pendingRaise = (config.history ?? []).find((h) => h.before > data.today && h.before !== '9999-12-31');
   const summary = [
-    Number(config.amount) > 0 ? `${t(BILLING_INTERVAL_LABELS[config.interval])}: ${withCode(config.amount)}` : t(BILLING_INTERVAL_LABELS[config.interval]),
+    currentBase > 0 ? `${t(BILLING_INTERVAL_LABELS[config.interval])}: ${withCode(String(currentBase))}` : t(BILLING_INTERVAL_LABELS[config.interval]),
+    pendingRaise ? t('از {date}: {amount}', { date: ltr(pendingRaise.before), amount: withCode(config.amount) }) : null,
     config.unitName && Number(config.unitRate) > 0 ? t('هر {unit} {rate}', { unit, rate: withCode(config.unitRate) }) : null,
     config.end
       ? t('از {start} تا {end}', { start: ltr(config.start), end: ltr(config.end) })
@@ -449,7 +475,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
 
       {canEdit && (
         <>
-          <BillingConfigDialog projectId={projectId} config={config} open={configOpen} onOpenChange={setConfigOpen} />
+          <BillingConfigDialog projectId={projectId} config={config} today={data.today} open={configOpen} onOpenChange={setConfigOpen} />
           <ItemDialog projectId={projectId} config={config} item={editing} today={data.today} open={itemOpen} onOpenChange={setItemOpen} />
         </>
       )}

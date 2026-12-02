@@ -7446,5 +7446,11 @@
   "ثبتِ کارکردِ کارفرما": "Trabajo del cliente registrado",
   "حذفِ کارکردِ کارفرما": "Trabajo del cliente eliminado",
   "خاموش‌کردنِ پرداختِ دوره‌ای": "Facturación periódica desactivada",
-  "ویرایشِ کارکردِ کارفرما": "Trabajo del cliente editado"
+  "ویرایشِ کارکردِ کارفرما": "Trabajo del cliente editado",
+  "از {date}: {amount}": "desde {date}: {amount}",
+  "از دورهٔ بعد": "Desde el próximo periodo",
+  "از دورهٔ بعد ({date})": "Desde el próximo periodo ({date})",
+  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Los periodos pasados y el actual conservan el importe anterior; elige «desde el inicio» solo si el importe se introdujo por error.",
+  "مبلغِ تازه از کی حساب شود؟": "¿Desde cuándo se aplica el nuevo importe?",
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Todos los periodos, desde el inicio (corregir un error)"
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, billPeriods, itemAmount, itemDateError, periodRanges, type BillingConfig } from './billing';
+import { addMonths, baseFor, billPeriods, itemAmount, itemDateError, nextHistory, nextPeriodStart, periodRanges, type BillingConfig } from './billing';
 
 const cfg = (over: Partial<BillingConfig> = {}): BillingConfig => ({
   amount: '200', interval: 'month', start: '2026-10-01', end: null, unitName: 'ساعت', unitRate: '10', ...over,
@@ -76,5 +76,43 @@ describe('itemAmount / itemDateError', () => {
     expect(itemDateError(cfg({ end: '2026-12-31' }), '2027-01-01')).not.toBeNull();
     expect(itemDateError(cfg(), '2026-10-01')).toBeNull();
     expect(itemDateError(cfg(), '2026-02-30')).not.toBeNull();
+  });
+});
+
+describe('amount history (3.22.0)', () => {
+  it('a raise applies only from the next period', () => {
+    const history = nextHistory(cfg(), '250', '2026-12-02', 'next');
+    expect(history).toEqual([{ before: '2027-01-01', amount: '200' }]);
+    const { periods, total } = billPeriods(cfg({ amount: '250', history }), [], '2027-01-05');
+    expect(periods.map((p) => p.base)).toEqual([200, 200, 200, 250]);
+    expect(total).toBe(850);
+  });
+  it('keeps the first old amount when changed twice in one period', () => {
+    const first = nextHistory(cfg(), '250', '2026-12-02', 'next');
+    const second = nextHistory(cfg({ amount: '250', history: first }), '300', '2026-12-20', 'next');
+    expect(second).toEqual([{ before: '2027-01-01', amount: '200' }]);
+  });
+  it('stacks changes across periods', () => {
+    const first = nextHistory(cfg(), '250', '2026-11-10', 'next');
+    const second = nextHistory(cfg({ amount: '250', history: first }), '300', '2026-12-10', 'next');
+    const { periods } = billPeriods(cfg({ amount: '300', history: second }), [], '2027-01-05');
+    expect(periods.map((p) => p.base)).toEqual([200, 200, 250, 300]);
+  });
+  it('a correction rewrites every period', () => {
+    expect(nextHistory(cfg({ history: [{ before: '2026-12-01', amount: '100' }] }), '250', '2026-12-02', 'all')).toEqual([]);
+  });
+  it('no history before the contract starts or when the amount is unchanged', () => {
+    expect(nextHistory(cfg({ start: '2027-01-01' }), '250', '2026-12-02', 'next')).toEqual([]);
+    expect(nextHistory(cfg(), '200.00', '2026-12-02', 'next')).toEqual([]);
+  });
+  it('an ended contract keeps its past amounts', () => {
+    const history = nextHistory(cfg({ end: '2026-11-30' }), '250', '2026-12-02', 'next');
+    expect(history).toEqual([{ before: '9999-12-31', amount: '200' }]);
+    expect(baseFor({ amount: '250', history }, '2026-11-01')).toBe(200);
+  });
+  it('nextPeriodStart', () => {
+    expect(nextPeriodStart(cfg(), '2026-12-02')).toBe('2027-01-01');
+    expect(nextPeriodStart(cfg({ interval: 'quarter' }), '2026-12-02')).toBe('2027-01-01');
+    expect(nextPeriodStart(cfg({ end: '2026-12-31' }), '2026-12-02')).toBeNull();
   });
 });

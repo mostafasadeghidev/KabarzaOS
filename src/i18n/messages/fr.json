@@ -7431,5 +7431,11 @@
   "ثبتِ کارکردِ کارفرما": "Prestation client enregistrée",
   "حذفِ کارکردِ کارفرما": "Prestation client supprimée",
   "خاموش‌کردنِ پرداختِ دوره‌ای": "Facturation périodique désactivée",
-  "ویرایشِ کارکردِ کارفرما": "Prestation client modifiée"
+  "ویرایشِ کارکردِ کارفرما": "Prestation client modifiée",
+  "از {date}: {amount}": "à partir du {date} : {amount}",
+  "از دورهٔ بعد": "À partir de la prochaine période",
+  "از دورهٔ بعد ({date})": "À partir de la prochaine période ({date})",
+  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Les périodes passées et la période en cours gardent le montant précédent ; choisissez « depuis le début » uniquement si le montant a été saisi par erreur.",
+  "مبلغِ تازه از کی حساب شود؟": "À partir de quand le nouveau montant s’applique-t-il ?",
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Toutes les périodes, depuis le début (corriger une erreur)"
 }

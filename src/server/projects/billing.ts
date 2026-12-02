@@ -5,8 +5,8 @@ import { canManageSection, type Actor } from '@/domain/access/permissions';
 import { ForbiddenError } from '@/domain/access/guard';
 import { canSeeProjectPrice } from '@/domain/access/project-money';
 import {
-  BILLING_ERRORS, BILLING_INTERVALS, billPeriods, isIsoDate, itemAmount, itemDateError,
-  type BillingConfig, type BillingInterval,
+  BILLING_ERRORS, BILLING_INTERVALS, billPeriods, isIsoDate, itemAmount, itemDateError, nextHistory,
+  type AmountFrom, type BillingConfig, type BillingInterval,
 } from '@/domain/projects/billing';
 import { assertNotFrozen, canViewProject, moneyAudience } from './authority';
 
@@ -59,6 +59,7 @@ async function projectRow(projectId: number) {
     billingEnd: projects.billingEnd,
     billingUnit: projects.billingUnit,
     billingUnitRate: projects.billingUnitRate,
+    billingHistory: projects.billingHistory,
   }).from(projects).where(and(eq(projects.id, projectId), isNull(projects.deletedAt)));
   return row ?? null;
 }
@@ -74,6 +75,7 @@ function configOf(row: ProjectRow): BillingConfig | null {
     end: row.billingEnd,
     unitName: row.billingUnit,
     unitRate: row.billingUnitRate,
+    history: row.billingHistory ?? [],
   };
 }
 
@@ -159,6 +161,8 @@ export interface BillingConfigInput {
   end: string;
   unitName: string;
   unitRate: string;
+  /** تغییرِ مبلغ از کی اثر کند — پیش‌فرض «از دورهٔ بعد». */
+  amountFrom?: string;
 }
 
 const MONEY = /^\d{1,14}(\.\d{1,4})?$/;
@@ -202,8 +206,25 @@ export async function saveBillingConfig(actor: Actor, projectId: number, input: 
     throw new BillingError(BILLING_ERRORS.empty);
   }
 
+  /**
+   * ⚠️ مبلغِ تازه دوره‌های گذشته را عوض نمی‌کند (مگر «اصلاحِ اشتباه»):
+   * مبلغِ قبلی برای دوره‌های شروع‌شده در تاریخچه می‌ماند. قراردادی که اولین بار
+   * روشن می‌شود گذشته‌ای ندارد. خاموش/روشنِ دوباره تاریخچه را نگه می‌دارد.
+   */
+  const from: AmountFrom = input.amountFrom === 'all' ? 'all' : 'next';
+  const history = row.billingStart
+    ? nextHistory({
+      amount: row.billingAmount,
+      interval: row.billingInterval,
+      start: row.billingStart,
+      end: row.billingEnd,
+      history: row.billingHistory ?? [],
+    }, amount, todayIso(), from)
+    : [];
+
   const next = {
     billingMode: 'recurring' as const,
+    billingHistory: history,
     billingAmount: amount,
     billingInterval: input.interval as BillingInterval,
     billingStart: input.start,
@@ -215,9 +236,11 @@ export async function saveBillingConfig(actor: Actor, projectId: number, input: 
   await audit(actor, 'project.billing_saved', projectId, {
     mode: row.billingMode, amount: row.billingAmount, interval: row.billingInterval,
     start: row.billingStart, end: row.billingEnd, unit: row.billingUnit, rate: row.billingUnitRate,
+    history: row.billingHistory,
   }, {
     mode: next.billingMode, amount, interval: next.billingInterval,
     start: next.billingStart, end: next.billingEnd, unit: unitName, rate: unitRate,
+    history, amountFrom: from,
   });
   await syncRecurringPrice(projectId);
 }

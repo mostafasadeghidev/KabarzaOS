@@ -7133,5 +7133,11 @@
   "ثبتِ کارکردِ کارفرما": "Müşteri çalışması kaydedildi",
   "حذفِ کارکردِ کارفرما": "Müşteri çalışması silindi",
   "خاموش‌کردنِ پرداختِ دوره‌ای": "Dönemsel faturalama kapatıldı",
-  "ویرایشِ کارکردِ کارفرما": "Müşteri çalışması düzenlendi"
+  "ویرایشِ کارکردِ کارفرما": "Müşteri çalışması düzenlendi",
+  "از {date}: {amount}": "{date} tarihinden itibaren: {amount}",
+  "از دورهٔ بعد": "Sonraki dönemden itibaren",
+  "از دورهٔ بعد ({date})": "Sonraki dönemden itibaren ({date})",
+  "دوره‌های گذشته و دورهٔ جاری با همان مبلغِ قبلی می‌مانند؛ فقط اگر مبلغ را اشتباه وارد کرده بودید «از اول» را بزنید.": "Geçmiş dönemler ve geçerli dönem önceki tutarı korur; «baştan itibaren» seçeneğini yalnızca tutar yanlışlıkla girildiyse seçin.",
+  "مبلغِ تازه از کی حساب شود؟": "Yeni tutar ne zamandan itibaren uygulansın?",
+  "همهٔ دوره‌ها، از اول (اصلاحِ اشتباه)": "Tüm dönemler, baştan itibaren (hatayı düzelt)"
 }

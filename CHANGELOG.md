@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.22.0] - 2026-12-02
+
+### Changed
+- Periodic billing: changing the per-period amount no longer rewrites history. By default the new amount applies from the next period; past periods and the current one keep the old amount (stored in `projects.billing_history`, migration 0087). The contract dialog asks "from when?" and offers "all periods, from the start" to fix a mistake. The contract summary shows an upcoming change ("from 2027-01-01: 250").
+
 ## [3.21.0]
 
 ### Added
