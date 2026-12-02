@@ -395,15 +395,31 @@ export function DeadlinePicker({
   defaultStart = '',
   defaultEnd = '',
   labels,
+  onChange,
+  size = 'default',
+  compact = false,
+  overdue = false,
+  disabled,
+  'aria-label': ariaLabel,
   className,
 }: {
   id?: string;
-  startName: string;
-  endName: string;
+  /** بی نام = بیرون از فرم (ویرایشِ درجا با `onChange`). */
+  startName?: string;
+  endName?: string;
   defaultStart?: string;
   defaultEnd?: string;
   /** متن‌ها ترجمه‌شده از بیرون می‌آیند تا این جزءِ پایه به i18n وابسته نباشد. */
   labels: { single: string; range: string; pickStart: string; pickEnd: string; clear: string };
+  /** هر انتخابِ کامل (تک‌روز، بازه یا پاک‌کردن) — برای ذخیرهٔ درجا در فهرست. */
+  onChange?: (value: { start: string; end: string }) => void;
+  size?: 'sm' | 'default';
+  /** نمای کوتاه برای ستونِ باریک: سالِ جاری نوشته نمی‌شود. */
+  compact?: boolean;
+  /** ددلاینِ گذشته — متن قرمز می‌شود. */
+  overdue?: boolean;
+  disabled?: boolean;
+  'aria-label'?: string;
   className?: string;
 }) {
   const locale = useLocale();
@@ -434,20 +450,27 @@ export function DeadlinePicker({
   }, [defaultStart, defaultEnd]);
 
   const close = () => { setFirst(''); setHover(''); setOpen(false); };
+  const commit = (next: { start: string; end: string }) => {
+    setValue(next);
+    if (next.start !== value.start || next.end !== value.end) onChange?.(next);
+  };
   const onDay = (day: Date) => {
     const iso = toIso(day);
     if (mode === 'single') {
-      setValue({ start: '', end: iso });
+      commit({ start: '', end: iso });
       close();
       return;
     }
     if (first === '') { setFirst(iso); return; }
     // دو کلیک روی یک روز = همان یک روز، بی شروعِ جدا.
-    if (iso === first) setValue({ start: '', end: iso });
-    else setValue(iso < first ? { start: iso, end: first } : { start: first, end: iso });
+    if (iso === first) commit({ start: '', end: iso });
+    else commit(iso < first ? { start: iso, end: first } : { start: first, end: iso });
     close();
   };
 
+  /** نمای کوتاه: تاریخِ سالِ جاری بی سال («12-18»)؛ سالِ دیگر کامل. */
+  const thisYear = String(year);
+  const short = (iso: string) => (compact && iso.startsWith(`${thisYear}-`) ? iso.slice(5) : iso);
   const label = value.end ? (value.start ? `${value.start} – ${value.end}` : value.end) : '';
   const lang = DAY_PICKER_LOCALES[locale as keyof typeof DAY_PICKER_LOCALES] ?? enUS;
   const common = {
@@ -471,10 +494,24 @@ export function DeadlinePicker({
             id={id}
             type="button"
             variant="outline"
-            className={cn('w-full justify-between border-input font-normal', !label && 'text-muted-foreground')}
+            size={size}
+            disabled={disabled}
+            aria-label={ariaLabel ? (label ? `${ariaLabel}: ${label}` : ariaLabel) : undefined}
+            title={label || undefined}
+            className={cn(
+              'w-full justify-between border-input font-normal',
+              !label && 'text-muted-foreground',
+              overdue && label && 'text-destructive',
+            )}
           >
-            <span className={cn('truncate', label && 'num')}>{label || '—'}</span>
-            <CalendarIcon className="opacity-60" />
+            {/* ⚠️ دو span در جهتِ متن، نه رشتهٔ «a – b»: در RTL ترتیبِ دو تاریخ برعکس دیده می‌شد. */}
+            {value.end ? (
+              <bdi className="flex min-w-0 items-center gap-1 truncate">
+                {value.start && <><span className="num">{short(value.start)}</span><span className="opacity-50">–</span></>}
+                <span className="num">{short(value.end)}</span>
+              </bdi>
+            ) : <span>—</span>}
+            <CalendarIcon className="shrink-0 opacity-60" />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-auto overflow-hidden p-0" align="start">
@@ -501,7 +538,7 @@ export function DeadlinePicker({
                     setMode(m);
                     setFirst('');
                     // «فقط ددلاین» شروع را برمی‌دارد و پایان را نگه می‌دارد.
-                    if (m === 'single') setValue((v) => ({ start: '', end: v.end }));
+                    if (m === 'single' && value.start) commit({ start: '', end: value.end });
                   }}
                 >
                   {m === 'single' ? labels.single : labels.range}
@@ -536,15 +573,15 @@ export function DeadlinePicker({
           )}
           {value.end && (
             <div className="flex justify-end border-t p-2">
-              <Button type="button" size="sm" variant="ghost" className="h-7 px-2.5 text-xs" onClick={() => { setValue({ start: '', end: '' }); close(); }}>
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2.5 text-xs" onClick={() => { commit({ start: '', end: '' }); close(); }}>
                 {labels.clear}
               </Button>
             </div>
           )}
         </PopoverContent>
       </Popover>
-      <input type="hidden" name={startName} value={value.start} />
-      <input type="hidden" name={endName} value={value.end} />
+      {startName && <input type="hidden" name={startName} value={value.start} />}
+      {endName && <input type="hidden" name={endName} value={value.end} />}
     </div>
   );
 }

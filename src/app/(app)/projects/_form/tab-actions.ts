@@ -37,11 +37,14 @@ export interface TabActionState {
  */
 export async function patchTasksAction(
   taskIds: number[],
-  patch: { priorityTagId?: number | null; assignedTo?: number | null; dueDate?: string | null },
+  patch: { priorityTagId?: number | null; assignedTo?: number | null; dueDate?: string | null; startDate?: string | null },
 ): Promise<TabActionState & { failed?: number }> {
   const ids = [...new Set(taskIds.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 200);
   if (ids.length === 0) return { ok: true };
   if (patch.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.dueDate)) return { error: 'تاریخ نامعتبر است.' };
+  if (patch.startDate && !/^\d{4}-\d{2}-\d{2}$/.test(patch.startDate)) return { error: 'تاریخ نامعتبر است.' };
+  // شروعِ بعد از ددلاین در فرم خطاست؛ اینجا هم — انتخابگر همیشه مرتب می‌فرستد، پس فقط درخواستِ دستی.
+  if (patch.startDate && patch.dueDate && patch.startDate > patch.dueDate) return { error: 'شروع باید پیش از ددلاین باشد.' };
   let actor;
   try { actor = await requireActor(); } catch { return { error: 'اجازهٔ ویرایشِ تسک ندارید.' }; }
   const projects = new Set<number>();

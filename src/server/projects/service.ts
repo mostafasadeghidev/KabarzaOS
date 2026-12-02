@@ -2920,7 +2920,7 @@ export async function updateTask(
 export async function patchTask(
   actor: Actor,
   taskId: number,
-  patch: { priorityTagId?: number | null; assignedTo?: number | null; dueDate?: string | null },
+  patch: { priorityTagId?: number | null; assignedTo?: number | null; dueDate?: string | null; startDate?: string | null },
 ): Promise<number> {
   const before = await repo.getTask(taskId);
   if (!before) throw new NotFoundError();
@@ -2934,6 +2934,8 @@ export async function patchTask(
     priorityTagId: patch.priorityTagId !== undefined ? patch.priorityTagId : before.priorityTagId,
     assignedTo,
     dueDate: patch.dueDate !== undefined ? (patch.dueDate || null) : before.dueDate,
+    // بی `startDate` در وصله، شروعِ قبلی می‌ماند (و اگر بعد از ددلاینِ تازه افتاد پاک می‌شود).
+    startDate: patch.startDate !== undefined ? (patch.startDate || null) : before.startDate,
     isPrivate: before.isPrivate,
     dependsOn: before.dependsOn,
     roleTagIds: patch.assignedTo !== undefined && assignedTo !== null ? [] : roleTagIds,
