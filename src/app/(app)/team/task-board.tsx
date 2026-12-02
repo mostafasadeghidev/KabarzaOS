@@ -1,5 +1,6 @@
 'use client';
 
+import { TaskDue } from '@/components/task-due';
 import { TaskNumber } from '@/components/task-number';
 import { projectCodeOf } from '@/domain/projects/task-ref';
 import { UserName, avatarFor } from '@/components/user-avatar';
@@ -28,6 +29,8 @@ export interface BoardTask {
   projectId: number;
   projectTitle: string | null;
   dueDate: string | null;
+  /** شروعِ اختیاری (۳.۲۳.۰). */
+  startDate?: string | null;
   /** مسئولِ مستقیم — برای آواتار. */
   assigneeId?: number | null;
   assigneeName: string | null;
@@ -253,7 +256,7 @@ export function TaskBoard({ board, options }: { board: TaskBoardData; options: T
                 <TableCell data-label={tr('اولویت')}>
                   {task.priorityName ? <TagChip color={task.priorityColor}>{task.priorityName}</TagChip> : '—'}
                 </TableCell>
-                <TableDateCell data-label={tr('ددلاین')}>{task.dueDate ?? '—'}</TableDateCell>
+                <TableDateCell data-label={tr('ددلاین')}>{task.dueDate ? <TaskDue start={task.startDate} due={task.dueDate} /> : '—'}</TableDateCell>
                 <TableCell data-label={tr('وضعیت')}>
                   {task.statusName ? <TagChip color={task.statusColor}>{task.statusName}</TagChip> : '—'}
                 </TableCell>

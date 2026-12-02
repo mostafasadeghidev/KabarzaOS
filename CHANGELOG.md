@@ -2,6 +2,42 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.23.0] - 2026-12-02
+
+### Added
+- Tasks can have an optional start date, so the deadline becomes a range. The deadline picker has two modes in one calendar: "Deadline only" (one click) or "Start & deadline" (two clicks). Ranges show as "start – deadline" on task cards, lists, the task dialog and the team/task tables; overdue still counts from the deadline. A start without a deadline, or on/after it, is dropped (`tasks.start_date`, migration 0088). The MCP project read also returns `startDate`.
+
+## [3.22.0] - 2026-12-02
+
+### Changed
+- Periodic billing: changing the per-period amount no longer rewrites history. By default the new amount applies from the next period; past periods and the current one keep the old amount (stored in `projects.billing_history`, migration 0087). The contract dialog asks "from when?" and offers "all periods, from the start" to fix a mistake. The contract summary shows an upcoming change ("from 2027-01-01: 250").
+- Once a contract has started, "how often" and "start date" can only be changed with "fix a mistake"; changing them rebuilt every past period.
+
+### Fixed
+- Periodic billing: the "Turn off" button never ran (the confirm reopened in a loop).
+- Extending a fixed-end contract together with a new amount now bills the new amount after the old end.
+- Archived/closed projects no longer accrue new periods every month.
+- Turning billing back on pre-fills the previous contract instead of starting today (which wiped past periods).
+- Saving a contract whose new dates would leave existing work entries outside it is refused.
+- "Today" for billing uses the system time zone instead of UTC.
+- The contract dialog keeps typed values after a validation error and no longer resets on background refreshes; the project meetings form no longer resets mid-typing.
+- Unit suggestions use proper singular words per language ("hour", not "Hours"/"tasks"); clearer English labels for the work log.
+- One failing project no longer stops the daily price sync for the rest.
+
+## [3.21.0]
+
+### Added
+
+- **Meetings tab on the project page.** Every meeting linked to the project is listed there, past and upcoming, with its date, subject, attendees and a "with client" or "team" label. The label comes from the attendees: a meeting the project's client was invited to counts as a client meeting. Counts at the top show the total, client meetings, team meetings and upcoming ones. Project managers can create, edit and delete meetings from the tab; the project is filled in for them. Members and clients see only the meetings they attended, and names stay masked as on the Meetings page. No duration is asked for.
+- **Periodic billing for a project.** A project can now bill its client per period instead of a single fixed price:
+  - A minimum amount per period (monthly, quarterly or yearly), a start date and an optional end date.
+  - An optional work unit (hour, meeting, task, page or any name) with a rate. Work entries are logged with a date and quantity, and the amount is quantity × rate unless typed by hand.
+  - Each period is billed the larger of the minimum and that period's work.
+  - A new "Periods" tab shows each period with its amount, the client payments applied to it (oldest period first), what remains, and any client credit. The client sees it read-only.
+  - The project price becomes the total of the periods that have started, so the project list, dashboards, reports and invoice need no change. It is recalculated after every change, when the project page opens, and once a day by the scheduler.
+  - It is set up from the Finance tab with "Set up periodic billing", by the owner or a global project or finance manager. Turning it off keeps the price and the work entries.
+  - While it is on, the price field in the project form is read-only.
+
 ## [3.20.4]
 
 ### Fixed

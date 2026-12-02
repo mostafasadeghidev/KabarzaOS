@@ -71,6 +71,11 @@ export interface ProjectDefaults {
   isUnitBased: boolean;
   unitManualAmount: boolean;
   isTender: boolean;
+  /**
+   * پرداختِ دوره‌ای (۳.۲۱.۰) — قیمت جمعِ دوره‌هاست و از تبِ «دوره‌ها» عوض می‌شود؛
+   * اینجا فقط‌خواندنی است و سرور هم مقدارِ فرستاده را نادیده می‌گیرد.
+   */
+  priceLocked?: boolean;
   /** لینک‌های سایت (۲.۱۹.۰) — خالی = ثبت نشده. */
   liveUrl: string;
   testUrl: string;
@@ -327,9 +332,14 @@ function ProjectDialogBody({
             </LabeledField>
 
             {canEditMoney && (
-              <LabeledField label={tr("مبلغ پروژه")} name="price" error={fe.price}>
+              <LabeledField
+                label={tr("مبلغ پروژه")}
+                name="price"
+                error={fe.price}
+                hint={project?.priceLocked ? tr('پرداختِ دوره‌ای روشن است؛ مبلغ جمعِ دوره‌ها تا امروز است و از تبِ «دوره‌ها» تنظیم می‌شود.') : undefined}
+              >
                 {(id) => (
-                  <Input id={id} name="price" inputMode="decimal" defaultValue={keep('price', '0')} className="num" />
+                  <Input id={id} name="price" inputMode="decimal" defaultValue={keep('price', '0')} className="num" readOnly={project?.priceLocked} />
                 )}
               </LabeledField>
             )}

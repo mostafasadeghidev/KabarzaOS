@@ -378,3 +378,173 @@ export function DateRangePicker({
     </Popover>
   );
 }
+
+/**
+ * ددلاین با شروعِ اختیاری (۳.۲۳.۰) — یک فیلد، دو حالت در همان تقویم:
+ *  · «فقط ددلاین»: یک کلیک = پایان، مثلِ DatePicker.
+ *  · «شروع و پایان»: کلیکِ اول شروع، کلیکِ دوم پایان (ترتیب مهم نیست).
+ *
+ * ⚠️ دو input ِ پنهان (`startName`/`endName`) — قراردادِ فرم همان `yyyy-mm-dd` است.
+ * شروعِ بی‌پایان معنا ندارد: «فقط ددلاین» شروع را پاک می‌کند.
+ * ⚠️ مثلِ DatePicker با `reset` ِ فرم (React 19 پس از اکشنِ موفق) به مقدارِ آغازین برمی‌گردد.
+ */
+export function DeadlinePicker({
+  id,
+  startName,
+  endName,
+  defaultStart = '',
+  defaultEnd = '',
+  labels,
+  className,
+}: {
+  id?: string;
+  startName: string;
+  endName: string;
+  defaultStart?: string;
+  defaultEnd?: string;
+  /** متن‌ها ترجمه‌شده از بیرون می‌آیند تا این جزءِ پایه به i18n وابسته نباشد. */
+  labels: { single: string; range: string; pickStart: string; pickEnd: string; clear: string };
+  className?: string;
+}) {
+  const locale = useLocale();
+  const dir = useDirection();
+  const initial = () => ({ start: defaultEnd ? defaultStart : '', end: defaultEnd });
+  const [value, setValue] = React.useState(initial);
+  const [mode, setMode] = React.useState<'single' | 'range'>(defaultStart && defaultEnd ? 'range' : 'single');
+  const [first, setFirst] = React.useState('');
+  /** روزِ زیرِ نشانگر پس از کلیکِ اول — پیش‌نمایشِ بازه پیش از کلیکِ دوم. */
+  const [hover, setHover] = React.useState('');
+  const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const year = new Date().getFullYear();
+
+  React.useEffect(() => {
+    setValue(initial());
+    setMode(defaultStart && defaultEnd ? 'range' : 'single');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultStart, defaultEnd]);
+
+  React.useEffect(() => {
+    const form = triggerRef.current?.form;
+    if (!form) return;
+    const onReset = () => { setValue(initial()); setMode(defaultStart && defaultEnd ? 'range' : 'single'); };
+    form.addEventListener('reset', onReset);
+    return () => form.removeEventListener('reset', onReset);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultStart, defaultEnd]);
+
+  const close = () => { setFirst(''); setHover(''); setOpen(false); };
+  const onDay = (day: Date) => {
+    const iso = toIso(day);
+    if (mode === 'single') {
+      setValue({ start: '', end: iso });
+      close();
+      return;
+    }
+    if (first === '') { setFirst(iso); return; }
+    // دو کلیک روی یک روز = همان یک روز، بی شروعِ جدا.
+    if (iso === first) setValue({ start: '', end: iso });
+    else setValue(iso < first ? { start: iso, end: first } : { start: first, end: iso });
+    close();
+  };
+
+  const label = value.end ? (value.start ? `${value.start} – ${value.end}` : value.end) : '';
+  const lang = DAY_PICKER_LOCALES[locale as keyof typeof DAY_PICKER_LOCALES] ?? enUS;
+  const common = {
+    captionLayout: 'dropdown' as const,
+    startMonth: new Date(year - 10, 0),
+    endMonth: new Date(year + 5, 11),
+    dir,
+    locale: lang,
+    defaultMonth: fromIso(value.end) ?? fromIso(value.start),
+    formatters: {
+      formatMonthDropdown: (d: Date) => d.toLocaleString(LOCALE_TAGS[locale] ?? 'en-US-u-ca-gregory', { month: 'short' }),
+    },
+  };
+
+  return (
+    <div className={cn('relative w-full', className)}>
+      <Popover open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setFirst(''); setHover(''); } }}>
+        <PopoverTrigger asChild>
+          <Button
+            ref={triggerRef}
+            id={id}
+            type="button"
+            variant="outline"
+            className={cn('w-full justify-between border-input font-normal', !label && 'text-muted-foreground')}
+          >
+            <span className={cn('truncate', label && 'num')}>{label || '—'}</span>
+            <CalendarIcon className="opacity-60" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto overflow-hidden p-0" align="start">
+          {/*
+            کلیدِ دوحالته (segmented): ظرفِ خاکستری و گزینهٔ فعال روی سطحِ سفید با سایه —
+            دو متنِ ساده کنارِ هم دکمه به نظر نمی‌رسیدند.
+          */}
+          <div className="border-b p-2">
+            <div role="radiogroup" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+              {(['single', 'range'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  className={cn(
+                    'h-7 cursor-pointer rounded-md px-3 text-xs font-medium transition-colors',
+                    'focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none',
+                    mode === m
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-background/60 hover:text-foreground',
+                  )}
+                  onClick={() => {
+                    setMode(m);
+                    setFirst('');
+                    // «فقط ددلاین» شروع را برمی‌دارد و پایان را نگه می‌دارد.
+                    if (m === 'single') setValue((v) => ({ start: '', end: v.end }));
+                  }}
+                >
+                  {m === 'single' ? labels.single : labels.range}
+                </button>
+              ))}
+            </div>
+          </div>
+          {mode === 'range' && (
+            <p className="px-3 pt-2 text-xs text-muted-foreground">{first ? labels.pickEnd : labels.pickStart}</p>
+          )}
+          {mode === 'single' ? (
+            <Calendar mode="single" selected={fromIso(value.end)} onSelect={(_d, day) => onDay(day)} {...common} />
+          ) : (
+            <Calendar
+              mode="range"
+              selected={
+                first
+                  ? hover && hover !== first
+                    ? { from: fromIso(hover < first ? hover : first), to: fromIso(hover < first ? first : hover) }
+                    : { from: fromIso(first), to: undefined }
+                  : { from: fromIso(value.start || value.end), to: fromIso(value.end) }
+              }
+              onSelect={(_r, day) => onDay(day)}
+              onDayMouseEnter={(day) => { if (first) setHover(toIso(day)); }}
+              /*
+                روزهای میانِ بازه با رنگِ اصلیِ ملایم — `bg-accent` ِ پیش‌فرض در حالتِ تیره
+                تقریباً دیده نمی‌شد و کاربر نمی‌فهمید کدام روزها در بازه‌اند.
+              */
+              className="[&_[data-range-middle=true]]:!bg-primary/20 [&_[data-range-middle=true]]:!text-foreground"
+              {...common}
+            />
+          )}
+          {value.end && (
+            <div className="flex justify-end border-t p-2">
+              <Button type="button" size="sm" variant="ghost" className="h-7 px-2.5 text-xs" onClick={() => { setValue({ start: '', end: '' }); close(); }}>
+                {labels.clear}
+              </Button>
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+      <input type="hidden" name={startName} value={value.start} />
+      <input type="hidden" name={endName} value={value.end} />
+    </div>
+  );
+}

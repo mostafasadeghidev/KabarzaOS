@@ -43,6 +43,8 @@ export interface TaskItem {
   statusColor?: string | null;
   isReview: boolean | null;
   dueDate: string | null;
+  /** شروعِ اختیاری (۳.۲۳.۰). */
+  startDate?: string | null;
   isPrivate: boolean;
   assignedTo: number | null;
   assigneeName: string | null;
@@ -113,7 +115,10 @@ function ClaimButton({
       <Button
         type="button"
         size="sm"
-        variant="outline"
+        variant="secondary"
+        // ⚠️ رنگِ اصلیِ ملایم: «برمی‌دارم» دعوت به اقدام است و میانِ چیپ‌های خاکستری گم می‌شد.
+        // `secondary` نه `outline`: لایهٔ تصویری (visual-layer.css) پس‌زمینه و مرزِ outline را بازنویسی می‌کند.
+        className="border border-primary/40 bg-primary/10 font-medium text-primary hover:bg-primary/20 dark:bg-primary/15 dark:hover:bg-primary/25"
         disabled={pending}
         onClick={() => startTransition(async () => {
           const result = await claimTaskAction(task.id, projectId);

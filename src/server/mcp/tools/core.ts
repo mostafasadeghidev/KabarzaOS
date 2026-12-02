@@ -106,7 +106,7 @@ export function registerCore(kit: Kit) {
       clients: d.clients.map((c) => c.name),
       tasks: d.tasks.map((t) => ({
         id: t.id, title: t.title, status: t.statusName, assignee: t.assigneeName,
-        dueDate: t.dueDate, private: t.isPrivate, waitingFor: t.blockedBy,
+        dueDate: t.dueDate, startDate: t.startDate ?? null, private: t.isPrivate, waitingFor: t.blockedBy,
       })),
     };
   }));

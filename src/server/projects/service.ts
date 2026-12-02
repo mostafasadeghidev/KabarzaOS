@@ -1,3 +1,4 @@
+import { taskStart } from '@/domain/projects/task-dates';
 import { assertNotBurst, assertTextLength, BURST_WINDOW_SECONDS } from '@/domain/access/text-limit';
 import { tagName } from '@/db/tag-name';
 import { alias } from 'drizzle-orm/pg-core';
@@ -1248,7 +1249,8 @@ export async function updateProject(actor: Actor, id: number, input: CreateProje
     regDate: input.regDate,
     deadline: input.deadline,
     statusTagId: input.statusTagId,
-    price: moneyOk ? input.price : before.price,
+    // ⚠️ پروژهٔ دوره‌ای (۳.۲۱.۰): قیمت مشتق است (`server/projects/billing`) و از فرم عوض نمی‌شود.
+    price: moneyOk && before.billingMode !== 'recurring' ? input.price : before.price,
     currencyId: moneyOk ? await currencyOrDefault(input.currencyId) : before.currencyId,
     officeId: input.officeId,
     parentId,
@@ -2331,6 +2333,11 @@ export interface TaskInput {
   priorityTagId: number | null;
   assignedTo: number | null;
   dueDate: string | null;
+  /**
+   * شروعِ اختیاری (۳.۲۳.۰) — `undefined` یعنی فرم این فیلد را نداشت و مقدارِ قبلی
+   * می‌ماند (افزودنِ سریع، ویرایشِ تک‌فیلدی).
+   */
+  startDate?: string | null;
   isPrivate: boolean;
   /** «وابسته به» — تسکِ دیگری از همین پروژه (پورتِ `depends_on`). */
   dependsOn?: number | null;
@@ -2558,6 +2565,7 @@ export async function createTask(
     priorityTagId: input.priorityTagId,
     assignedTo: assignment.assignedTo,
     dueDate: input.dueDate,
+    startDate: taskStart(input.startDate, input.dueDate),
     dependsOn,
     /**
      * ⚠️ «خصوصی» فقط از مدیر پذیرفته می‌شود. `canSeePrivateRecord` به مجوزِ
@@ -2823,6 +2831,7 @@ export async function updateTask(
      */
     assignedTo: canManage ? assignment.assignedTo : before.assignedTo,
     dueDate: input.dueDate,
+    startDate: taskStart(input.startDate !== undefined ? input.startDate : before.startDate, input.dueDate),
     dependsOn: nextDependsOn,
     isPrivate: canManage ? input.isPrivate : before.isPrivate,
     clientHidden: canManage && input.clientHidden !== undefined ? input.clientHidden : before.clientHidden,

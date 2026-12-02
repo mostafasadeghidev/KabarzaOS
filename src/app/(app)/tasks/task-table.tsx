@@ -1,5 +1,6 @@
 'use client';
 
+import { TaskDue } from '@/components/task-due';
 import { UserName } from '@/components/user-avatar';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -143,7 +144,7 @@ export function TaskTable({
                   {task.dueDate && (
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                       <CalendarDays className="size-3" aria-label={t('ددلاین')} />
-                      <span className="num">{task.dueDate}</span>
+                      <TaskDue start={task.startDate} due={task.dueDate} />
                     </span>
                   )}
                 </div>
@@ -256,7 +257,7 @@ export function TaskTable({
                     {task.projectTitle}
                   </Link>
                 </TableCell>
-                <TableDateCell className="text-muted-foreground">{task.dueDate ?? '—'}</TableDateCell>
+                <TableDateCell className="text-muted-foreground">{task.dueDate ? <TaskDue start={task.startDate} due={task.dueDate} /> : '—'}</TableDateCell>
 
                 <TableActionsCell onClick={(e) => e.stopPropagation()}>
                   {task.claimable && <span data-tour="tasks-inbox-claim"><ClaimTaskButton taskId={task.id} projectId={task.projectId} /></span>}

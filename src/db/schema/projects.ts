@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, text, date, pgTable, jsonb, check, uniqueIndex, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { bigint, boolean, index, integer, numeric, text, date, pgTable, jsonb, check, uniqueIndex, primaryKey, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { pk, fk, money, ts, stamps, softDelete, scope } from './_shared';
 import { currencies, offices, tags } from './base';
@@ -73,9 +73,28 @@ export const projects = pgTable('projects', {
   testUrl: text('test_url').notNull().default(''),
   /** کارفرما هر دو لینک را ببیند؟ پیش‌فرض نه — نشان‌دادنش تصمیمِ تیم است. */
   urlsClientVisible: boolean('urls_client_visible').notNull().default(false),
+  /**
+   * پرداختِ دوره‌ای (۳.۲۱.۰) — `recurring` یعنی قیمتِ پروژه **مشتق** است: جمعِ
+   * دوره‌هایی که تا امروز شروع شده‌اند (`domain/projects/billing`). سرویس آن را
+   * در `price` می‌نویسد تا بقیهٔ برنامه بی‌تغییر درست بماند.
+   */
+  billingMode: text('billing_mode').notNull().default('fixed').$type<'fixed' | 'recurring'>(),
+  /** حداقلِ هر دوره. */
+  billingAmount: money('billing_amount').notNull().default('0'),
+  billingInterval: text('billing_interval').notNull().default('month').$type<'month' | 'quarter' | 'year'>(),
+  billingStart: date('billing_start', { mode: 'string' }),
+  /** آخرین روزِ قرارداد (شامل)؛ خالی = بی‌پایان. */
+  billingEnd: date('billing_end', { mode: 'string' }),
+  /** نامِ واحدِ کارکرد («ساعت»، «جلسه»، «صفحه»…) — خالی یعنی فقط مبلغِ ثابتِ دوره. */
+  billingUnit: text('billing_unit').notNull().default(''),
+  billingUnitRate: money('billing_unit_rate').notNull().default('0'),
+  /** مبلغ‌های قبلیِ دوره (۳.۲۲.۰) — تغییرِ مبلغ گذشته را بازنویسی نمی‌کند. */
+  billingHistory: jsonb('billing_history').notNull().default([]).$type<Array<{ before: string; amount: string }>>(),
   ...stamps,
   ...softDelete,
 }, (t) => [
+  check('projects_billing_mode_ck', sql`${t.billingMode} in ('fixed','recurring')`),
+  check('projects_billing_interval_ck', sql`${t.billingInterval} in ('month','quarter','year')`),
   check('projects_scope_ck', sql`${t.scope} in ('company','private')`),
   check('projects_parent_not_self_ck', sql`${t.parentId} is null or ${t.parentId} <> ${t.id}`),
   index('projects_status_ix').on(t.statusTagId),
@@ -140,6 +159,8 @@ export const tasks = pgTable('tasks', {
   priorityTagId: fk('priority_tag_id').references(() => tags.id),
   dependsOn: fk('depends_on'),
   dueDate: date('due_date', { mode: 'string' }),
+  /** شروعِ اختیاری (۳.۲۳.۰) — فقط همراهِ ددلاین و نه بعد از آن؛ دیرکرد همچنان از ددلاین. */
+  startDate: date('start_date', { mode: 'string' }),
   /**
    * آیتمِ کتابخانهٔ QA که این تسک را ساخته — پورتِ نقشهٔ `META_TASKS`.
    * ⚠️ مبنای «قبلاً اعمال شده» است؛ حذفِ نرمِ تسک یعنی همان آیتم دوباره
@@ -281,6 +302,24 @@ export const attachments = pgTable('attachments', {
   index('attachments_review_ix').on(t.reviewId).where(sql`${t.reviewId} is not null`),
   index('attachments_onboarding_item_ix').on(t.onboardingItemId).where(sql`${t.onboardingItemId} is not null`),
   index('attachments_library_entry_ix').on(t.libraryEntryId).where(sql`${t.libraryEntryId} is not null`),
+]);
+
+/**
+ * کارکردِ قابلِ صورت‌حساب برای کارفرما (۳.۲۱.۰) — ساعت، جلسه، صفحه… در پروژهٔ دوره‌ای.
+ * ⚠️ این با `unit_entries` فرق دارد: آن دستمزدِ **عضو** است، این بدهیِ **کارفرما**.
+ * مبلغ هنگامِ ثبت ذخیره می‌شود تا عوض‌شدنِ نرخ ماه‌های گذشته را تغییر ندهد.
+ */
+export const projectBillingItems = pgTable('project_billing_items', {
+  id: pk(),
+  projectId: fk('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  itemDate: date('item_date', { mode: 'string' }).notNull(),
+  quantity: numeric('quantity', { precision: 12, scale: 2, mode: 'string' }).notNull().default('1'),
+  amount: money('amount').notNull().default('0'),
+  description: text('description').notNull().default(''),
+  createdBy: fk('created_by').references(() => users.id, { onDelete: 'set null' }),
+  ...stamps,
+}, (t) => [
+  index('project_billing_items_project_ix').on(t.projectId, t.itemDate),
 ]);
 
 export const timelogs = pgTable('timelogs', {

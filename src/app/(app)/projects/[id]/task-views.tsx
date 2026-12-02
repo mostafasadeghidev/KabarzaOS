@@ -1,5 +1,6 @@
 'use client';
 
+import { TaskDue } from '@/components/task-due';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { CalendarDays, ChevronDown, Lock, MessageSquare, MoreHorizontal, Paperclip, X } from 'lucide-react';
 import { patchTasksAction, setTaskStatusAction } from '../_form/tab-actions';
@@ -287,14 +288,15 @@ export function TaskListView({
                         ) : <AssigneeText task={t} short />}
                       </span>
                       <span>
-                        {canEdit ? (
+                        {/* بازه (۳.۲۳.۰) فقط نمایش داده می‌شود؛ ویرایشش در مودالِ تسک است. */}
+                        {canEdit && !t.startDate ? (
                           <DatePicker
                             size="sm" className="h-7 w-full min-w-32 text-xs" aria-label={tr('ددلاین')}
                             value={t.dueDate ?? ''} disabled={m.pending}
                             onChange={(v) => m.patch([t.id], { dueDate: v || null })}
                           />
                         ) : t.dueDate ? (
-                          <span className="num flex items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3" />{t.dueDate}</span>
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground"><CalendarDays className="size-3" /><TaskDue start={t.startDate} due={t.dueDate} /></span>
                         ) : <span className="text-xs text-muted-foreground">—</span>}
                       </span>
                     </span>
@@ -458,7 +460,7 @@ export function TaskBoardView({
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
                       {groupBy !== 'priority' && t.priorityName && <TagChip color={t.priorityColor}>{t.priorityName}</TagChip>}
                       {groupBy !== 'status' && groupBy !== 'stage' && t.statusName && <TagChip color={t.statusColor}>{t.statusName}</TagChip>}
-                      {t.dueDate && <span className="num flex items-center gap-0.5"><CalendarDays className="size-3" />{t.dueDate}</span>}
+                      {t.dueDate && <span className="flex items-center gap-0.5"><CalendarDays className="size-3" /><TaskDue start={t.startDate} due={t.dueDate} /></span>}
                       {(t.notesCount ?? 0) > 0 && <span className="flex items-center gap-0.5"><MessageSquare className="size-3" /><span className="num">{t.notesCount}</span></span>}
                       {(t.mediaCount ?? 0) > 0 && <span className="flex items-center gap-0.5"><Paperclip className="size-3" /><span className="num">{t.mediaCount}</span></span>}
                     </div>

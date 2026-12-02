@@ -25,6 +25,8 @@ import { useT } from '@/i18n/client';
 import { OverflowTabs } from '@/components/ui/overflow-tabs';
 import { SectionHeader, TabPanel } from '@/components/page-shell';
 import { Separator } from '@/components/ui/separator';
+import { MeetingsTab, type ProjectMeetingsData } from './meetings-tab';
+import { BillingOffer, BillingTab, type BillingData } from './billing-tab';
 
 /**
  * هشت تبِ صفحهٔ پروژه — همان تب‌های مودالِ ویرایشِ نسخهٔ قبلی و به همان ترتیب:
@@ -109,6 +111,10 @@ export interface ProjectTabsData {
   finance: FinanceSummary | null;
   team: TeamMoney | null;
   payments: PaymentRow[];
+  /** جلسه‌های پروژه (۳.۲۱.۰) — سرویس مرزِ دیدن را اعمال کرده. */
+  meetings: ProjectMeetingsData;
+  /** پرداختِ دوره‌ای (۳.۲۱.۰) — `null` برای کسی که قیمت را نمی‌بیند. */
+  billing: BillingData | null;
 }
 
 export function ProjectTabs({
@@ -156,6 +162,11 @@ export function ProjectTabs({
         ? [{ key: 'library', label: 'راهنماها', badge: data.clientGuides.length }]
         : []),
     { key: 'comments', label: 'کامنت‌ها', badge: data.comments.length },
+    // جلسه‌ها (۳.۲۱.۰) — وقتی جلسه‌ای هست یا بیننده می‌تواند بسازد.
+    ...(data.meetings.meetings.length > 0 || (data.meetings.canCreate && !data.isFrozen)
+      ? [{ key: 'meetings', label: 'جلسه‌ها', badge: data.meetings.meetings.length }] : []),
+    // دوره‌ها (۳.۲۱.۰) — فقط پروژهٔ دوره‌ای و فقط برای بینندهٔ قیمت (کارفرما هم).
+    ...(data.billing?.enabled ? [{ key: 'billing', label: 'دوره‌ها' }] : []),
     /**
      * ⚠️ **یک** تبِ مالی، نه دو تا — همان کاری که نسخهٔ قبلی می‌کند
      * (`finance_section()`: پولِ پروژه برای مدیر/کارفرما، پولِ خودِ عضو برای
@@ -318,8 +329,25 @@ export function ProjectTabs({
         /></TabPanel>
       )}
 
+      {tab === 'meetings' && (
+        <TabPanel><MeetingsTab
+          projectId={data.projectId}
+          projectTitle={data.title}
+          data={data.meetings}
+          isFrozen={data.isFrozen}
+        /></TabPanel>
+      )}
+
+      {tab === 'billing' && data.billing?.enabled && (
+        <TabPanel><BillingTab projectId={data.projectId} data={data.billing} isFrozen={data.isFrozen} /></TabPanel>
+      )}
+
       {tab === 'finance' && (
         <TabPanel>
+          {/* پروژهٔ قیمت‌ثابت: راهِ تبدیل به پرداختِ دوره‌ای — فقط برای کسی که قرارداد را عوض می‌کند. */}
+          {data.billing && !data.billing.enabled && data.billing.canEdit && !data.isFrozen && (
+            <BillingOffer projectId={data.projectId} previous={data.billing.previous} today={data.billing.today} />
+          )}
           {data.canSeePrice && (
             <FinanceTab
               price={data.price}
@@ -329,6 +357,7 @@ export function ProjectTabs({
               canSee={data.canSeeFinance}
               projectId={data.projectId}
               currencyCode={data.currencyCode}
+              recurring={data.billing?.enabled === true}
             />
           )}
           {data.myMoney && (
