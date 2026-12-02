@@ -9,9 +9,9 @@ export function TaskDue({ start, due, compact = false }: { start?: string | null
   // نمای کوتاه: تاریخِ سالِ جاری بی سال («12-18»).
   const year = `${new Date().getFullYear()}-`;
   const show = (iso: string) => (compact && iso.startsWith(year) ? iso.slice(5) : iso);
-  if (!start) return <span className="num" title={due}>{show(due)}</span>;
+  if (!start) return <span className="num">{show(due)}</span>;
   return (
-    <bdi className="whitespace-nowrap" title={`${start} – ${due}`}>
+    <bdi className="whitespace-nowrap">
       <span className="num">{show(start)}</span>
       <span className="mx-0.5 opacity-60">–</span>
       <span className="num">{show(due)}</span>

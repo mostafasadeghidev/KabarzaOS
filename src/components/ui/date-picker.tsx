@@ -497,7 +497,6 @@ export function DeadlinePicker({
             size={size}
             disabled={disabled}
             aria-label={ariaLabel ? (label ? `${ariaLabel}: ${label}` : ariaLabel) : undefined}
-            title={label || undefined}
             className={cn(
               'w-full justify-between border-input font-normal',
               !label && 'text-muted-foreground',
