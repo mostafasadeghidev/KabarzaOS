@@ -43,6 +43,8 @@ export interface TaskItem {
   statusColor?: string | null;
   isReview: boolean | null;
   dueDate: string | null;
+  /** شروعِ اختیاری (۳.۲۳.۰). */
+  startDate?: string | null;
   isPrivate: boolean;
   assignedTo: number | null;
   assigneeName: string | null;

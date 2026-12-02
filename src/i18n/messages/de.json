@@ -7417,5 +7417,11 @@
   "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Vergangene Zeiträume und der aktuelle Zeitraum bleiben unverändert. „Wie oft“ und „Startdatum“ lassen sich nur mit „Fehler korrigieren“ ändern.",
   "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "Der Projektpreis bleibt bei der Summe der bisherigen Zeiträume und die Leistungseinträge bleiben erhalten. Wenn Sie es wieder einschalten, läuft der Vertrag dort weiter, wo er aufgehört hat.",
   "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "Alle Zeiträume werden ab Vertragsbeginn mit den neuen Werten neu berechnet – nur zum Korrigieren eines Fehlers.",
-  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Ein Leistungseintrag liegt außerhalb der neuen Vertragsdaten; ändern Sie zuerst sein Datum oder löschen Sie ihn."
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Ein Leistungseintrag liegt außerhalb der neuen Vertragsdaten; ändern Sie zuerst sein Datum oder löschen Sie ihn.",
+  "{start} تا ددلاین {date}": "{start} – fällig {date}",
+  "حالا روزِ ددلاین را انتخاب کنید": "Jetzt die Frist wählen",
+  "روزِ شروع را انتخاب کنید": "Starttag wählen",
+  "شروع باید پیش از ددلاین باشد.": "Der Start muss vor der Frist liegen.",
+  "شروع و ددلاین": "Start & Frist",
+  "فقط ددلاین": "Nur Frist"
 }

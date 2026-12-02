@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.23.0] - 2026-12-02
+
+### Added
+- Tasks can have an optional start date, so the deadline becomes a range. The deadline picker has two modes in one calendar: "Deadline only" (one click) or "Start & deadline" (two clicks). Ranges show as "start – deadline" on task cards, lists, the task dialog and the team/task tables; overdue still counts from the deadline. A start without a deadline, or on/after it, is dropped (`tasks.start_date`, migration 0088). The MCP project read also returns `startDate`.
+
 ## [3.22.0] - 2026-12-02
 
 ### Changed

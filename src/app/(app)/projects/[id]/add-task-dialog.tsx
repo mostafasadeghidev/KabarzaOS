@@ -21,7 +21,7 @@ import { useActionToast } from '@/components/ui/toast';
 import { useT } from '@/i18n/client';
 import { defaultTaskStatusId } from '@/domain/projects/defaults';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { DatePicker } from '@/components/ui/date-picker';
+import { DeadlinePicker } from '@/components/ui/date-picker';
 import { FormFileDrop } from '@/components/media/form-file-drop';
 
 /** گزینه‌های فرمِ تسک — از سرور می‌آیند (همان `getTaskFormOptions`). */
@@ -225,7 +225,7 @@ function AddTaskDialogBody({
           <div className="grid gap-3 sm:grid-cols-2">
               <Field data-tour="task-create-due">
                 <FieldLabel htmlFor="nt-due">{t("ددلاین")}</FieldLabel>
-                <DatePicker id="nt-due" name="dueDate" defaultValue={keep('dueDate')} />
+                <DeadlinePicker id="nt-due" startName="startDate" endName="dueDate" defaultStart={keep('startDate')} defaultEnd={keep('dueDate')} labels={{ single: t("فقط ددلاین"), range: t("شروع و ددلاین"), pickStart: t("روزِ شروع را انتخاب کنید"), pickEnd: t("حالا روزِ ددلاین را انتخاب کنید"), clear: t("پاک‌کردن") }} />
                 {state.fieldErrors?.dueDate && (
                   <FieldError>{tr(state.fieldErrors.dueDate)}</FieldError>
                 )}

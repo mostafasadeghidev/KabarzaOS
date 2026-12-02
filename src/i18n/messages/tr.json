@@ -7143,5 +7143,11 @@
   "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Geçmiş dönemler ve geçerli dönem olduğu gibi kalır. «Ne sıklıkla» ve «Başlangıç tarihi» yalnızca «hatayı düzelt» ile değiştirilebilir.",
   "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "Proje fiyatı bugüne kadarki dönemlerin toplamında kalır ve çalışma kayıtları silinmez. Yeniden açarsanız sözleşme kaldığı yerden devam eder.",
   "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "Tüm dönemler sözleşmenin başından itibaren yeni değerlerle yeniden hesaplanır — yalnızca bir hatayı düzeltmek için.",
-  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Bir çalışma kaydı yeni sözleşme tarihlerinin dışında kalıyor; önce tarihini değiştirin veya silin."
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Bir çalışma kaydı yeni sözleşme tarihlerinin dışında kalıyor; önce tarihini değiştirin veya silin.",
+  "{start} تا ددلاین {date}": "{start} – son tarih {date}",
+  "حالا روزِ ددلاین را انتخاب کنید": "Şimdi son tarihi seçin",
+  "روزِ شروع را انتخاب کنید": "Başlangıç gününü seçin",
+  "شروع باید پیش از ددلاین باشد.": "Başlangıç son tarihten önce olmalı.",
+  "شروع و ددلاین": "Başlangıç ve son tarih",
+  "فقط ددلاین": "Yalnızca son tarih"
 }

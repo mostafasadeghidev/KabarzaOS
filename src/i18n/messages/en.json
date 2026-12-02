@@ -7444,5 +7444,11 @@
   "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Past periods and the current period stay as they are. “How often” and “Start date” can only be changed with “fix a mistake”.",
   "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "The project price stays at the total of periods to date and work entries are kept. If you turn it back on, the contract continues where it left off.",
   "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "All periods are recalculated from the start of the contract with the new values — only for fixing a mistake.",
-  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "A work entry falls outside the new contract dates; change its date or delete it first."
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "A work entry falls outside the new contract dates; change its date or delete it first.",
+  "{start} تا ددلاین {date}": "{start} – due {date}",
+  "حالا روزِ ددلاین را انتخاب کنید": "Now pick the deadline",
+  "روزِ شروع را انتخاب کنید": "Pick the start day",
+  "شروع باید پیش از ددلاین باشد.": "The start must be before the deadline.",
+  "شروع و ددلاین": "Start & deadline",
+  "فقط ددلاین": "Deadline only"
 }

@@ -400,6 +400,8 @@ export interface TaskRow {
   /** پیوندِ «وابسته به» — شناسهٔ تسکی که این یکی پشتش در صف است. */
   dependsOn: number | null;
   dueDate: string | null;
+  /** شروعِ اختیاری (۳.۲۳.۰). */
+  startDate: string | null;
   isPrivate: boolean;
   createdBy: number | null;
   assignedTo: number | null;
@@ -444,6 +446,7 @@ export async function listTasks(projectId: number): Promise<TaskRow[]> {
       /** R-PROJ-13 — «نیاز به ریویو» پرچمِ خودِ تگ است، نه نامش. */
       isReview: tags.isReview,
       dueDate: tasks.dueDate,
+      startDate: tasks.startDate,
       isPrivate: tasks.isPrivate,
       createdBy: tasks.createdBy,
       assignedTo: tasks.assignedTo,
@@ -1218,7 +1221,7 @@ export async function getTask(id: number) {
       // عنوان برای متنِ اعلانِ ریویو و برگشت از ریویو لازم است.
       title: tasks.title,
       // حالتِ قبلِ «ویرایشِ تسک» در لاگ — بدونِ این‌ها جزئیاتِ رویداد «ثبت نشده» می‌گفت.
-      description: tasks.description, dueDate: tasks.dueDate,
+      description: tasks.description, dueDate: tasks.dueDate, startDate: tasks.startDate,
       priorityTagId: tasks.priorityTagId, dependsOn: tasks.dependsOn,
       // پنهان از کارفرما و پیوندِ بازبینی — گاردِ دیدن و حالتِ قبلِ ویرایش.
       clientHidden: tasks.clientHidden, reviewId: tasks.reviewId,
@@ -1313,6 +1316,7 @@ export async function getTaskFull(id: number) {
       priorityName: tagName(await currentLocale(), priority),
       priorityColor: priority.color,
       dueDate: tasks.dueDate,
+      startDate: tasks.startDate,
       isPrivate: tasks.isPrivate,
       createdBy: tasks.createdBy,
       assignedTo: tasks.assignedTo,
@@ -1483,6 +1487,7 @@ export async function openTasksForUser(userId: number, scopes: Array<'company' |
       number: tasks.number,
       projectCode: projects.code,
       dueDate: tasks.dueDate,
+      startDate: tasks.startDate,
       statusName: tagName(await currentLocale()),
       statusColor: tags.color,
       isReview: tags.isReview,
@@ -1580,6 +1585,7 @@ export async function reviewTasksForProjects(
       number: tasks.number,
       projectCode: projects.code,
       dueDate: tasks.dueDate,
+      startDate: tasks.startDate,
       statusName: tagName(await currentLocale()),
       statusColor: tags.color,
       isReview: tags.isReview,

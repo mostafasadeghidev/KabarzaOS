@@ -7441,5 +7441,11 @@
   "دوره‌های گذشته و دورهٔ جاری همان‌طور می‌مانند. «هر چند وقت» و «تاریخِ شروع» فقط با «اصلاحِ اشتباه» عوض می‌شوند.": "Les périodes passées et la période en cours restent inchangées. « Fréquence » et « Date de début » ne peuvent être modifiées qu’avec « corriger une erreur ».",
   "قیمتِ پروژه روی جمعِ دوره‌ها تا امروز می‌ماند و کارکردها پاک نمی‌شوند. اگر دوباره روشنش کنید، قرارداد از همان‌جا ادامه می‌یابد.": "Le prix du projet reste au total des périodes à ce jour et les entrées de travail sont conservées. Si vous le réactivez, le contrat reprend là où il s’était arrêté.",
   "همهٔ دوره‌ها از اولِ قرارداد با مقدارهای تازه دوباره حساب می‌شوند — فقط برای اصلاحِ اشتباه.": "Toutes les périodes sont recalculées depuis le début du contrat avec les nouvelles valeurs — uniquement pour corriger une erreur.",
-  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Une entrée de travail se trouve en dehors des nouvelles dates du contrat ; modifiez sa date ou supprimez-la d’abord."
+  "کارکردی بیرون از بازهٔ تازهٔ قرارداد ثبت شده؛ اول تاریخش را درست یا حذفش کنید.": "Une entrée de travail se trouve en dehors des nouvelles dates du contrat ; modifiez sa date ou supprimez-la d’abord.",
+  "{start} تا ددلاین {date}": "{start} – échéance {date}",
+  "حالا روزِ ددلاین را انتخاب کنید": "Choisissez maintenant l’échéance",
+  "روزِ شروع را انتخاب کنید": "Choisissez le jour de début",
+  "شروع باید پیش از ددلاین باشد.": "Le début doit précéder l’échéance.",
+  "شروع و ددلاین": "Début et échéance",
+  "فقط ددلاین": "Échéance seule"
 }

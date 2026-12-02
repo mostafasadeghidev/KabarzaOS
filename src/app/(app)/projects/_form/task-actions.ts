@@ -47,6 +47,11 @@ const taskSchema = z.object({
    * می‌تواند به نقش بدهد، یعنی تسکی بی‌مسئول و بی‌نقش.
    */
   roleTagIds: z.array(z.number().int().positive()).default([]),
+  // شروعِ اختیاری (۳.۲۳.۰) — `undefined` وقتی فرم فیلدِ شروع ندارد (مقدارِ قبلی می‌ماند).
+  startDate: day.optional(),
+}).refine((v) => !v.startDate || (v.dueDate !== null && v.startDate <= v.dueDate), {
+  message: 'شروع باید پیش از ددلاین باشد.',
+  path: ['dueDate'],
 });
 
 export interface TaskFormState {
@@ -56,7 +61,7 @@ export interface TaskFormState {
   ok?: boolean;
 }
 
-const RAW_FIELDS = ['title', 'description', 'statusTagId', 'priorityTagId', 'assignedTo', 'dueDate', 'dependsOn', 'area'] as const;
+const RAW_FIELDS = ['title', 'description', 'statusTagId', 'priorityTagId', 'assignedTo', 'dueDate', 'startDate', 'dependsOn', 'area'] as const;
 
 function parse(formData: FormData) {
   const checked = (name: string) => formData.get(name) !== null;
@@ -71,6 +76,7 @@ function parse(formData: FormData) {
     priorityTagId: formData.get('priorityTagId') ?? '',
     assignedTo: formData.get('assignedTo') ?? '',
     dueDate: formData.get('dueDate') ?? '',
+    startDate: formData.has('startDate') ? String(formData.get('startDate') ?? '') : undefined,
     dependsOn: formData.get('dependsOn') ?? '',
     isPrivate: checked('isPrivate'),
     roleTagIds: formData.getAll('roleTagIds')

@@ -31,7 +31,7 @@ import { ClaimTaskButton } from '@/app/(app)/tasks/inbox-claim';
 import { GROUP_LABEL, TaskStatusPicker } from './task-status-picker';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { DatePicker } from '@/components/ui/date-picker';
+import { DeadlinePicker } from '@/components/ui/date-picker';
 import { TagChip } from '@/components/ui/tag-chip';
 import { RichText } from '@/components/media/rich-text';
 import { MediaGallery } from '@/components/media/media-gallery';
@@ -211,7 +211,11 @@ function TaskDialogBody({
                 </span>
               )}
               {task.dueDate && (
-                <span className="text-xs text-muted-foreground tabular-nums">{tr('ددلاین {date}', { date: ltr(task.dueDate) })}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {task.startDate
+                    ? tr('{start} تا ددلاین {date}', { start: ltr(task.startDate), date: ltr(task.dueDate) })
+                    : tr('ددلاین {date}', { date: ltr(task.dueDate) })}
+                </span>
               )}
             </div>
 
@@ -497,10 +501,13 @@ function TaskDialogBody({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field>
                     <FieldLabel htmlFor="t-due">{t("ددلاین")}</FieldLabel>
-                    <DatePicker
+                    <DeadlinePicker
                       id="t-due"
-                      name="dueDate"
-                      defaultValue={task.dueDate ?? ''}
+                      startName="startDate"
+                      endName="dueDate"
+                      defaultStart={task.startDate ?? ''}
+                      defaultEnd={task.dueDate ?? ''}
+                      labels={{ single: t("فقط ددلاین"), range: t("شروع و ددلاین"), pickStart: t("روزِ شروع را انتخاب کنید"), pickEnd: t("حالا روزِ ددلاین را انتخاب کنید"), clear: t("پاک‌کردن") }}
                     />
                   </Field>
                   <Field>

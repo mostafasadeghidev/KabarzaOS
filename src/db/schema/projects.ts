@@ -159,6 +159,8 @@ export const tasks = pgTable('tasks', {
   priorityTagId: fk('priority_tag_id').references(() => tags.id),
   dependsOn: fk('depends_on'),
   dueDate: date('due_date', { mode: 'string' }),
+  /** شروعِ اختیاری (۳.۲۳.۰) — فقط همراهِ ددلاین و نه بعد از آن؛ دیرکرد همچنان از ددلاین. */
+  startDate: date('start_date', { mode: 'string' }),
   /**
    * آیتمِ کتابخانهٔ QA که این تسک را ساخته — پورتِ نقشهٔ `META_TASKS`.
    * ⚠️ مبنای «قبلاً اعمال شده» است؛ حذفِ نرمِ تسک یعنی همان آیتم دوباره
