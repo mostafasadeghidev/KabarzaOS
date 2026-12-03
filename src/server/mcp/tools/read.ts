@@ -139,10 +139,11 @@ export function registerRead(kit: Kit) {
 
   server.registerTool('read_thread', {
     title: 'Read a conversation',
-    description: 'Open one conversation and its messages (marks it read, like opening it in the app).',
+    description: 'Read one conversation and its messages. Does not mark it read: the user still sees it as unread in the app.',
     inputSchema: { thread_id: ID },
     annotations: RO,
-  }, async ({ thread_id }) => j(() => openThread(actor, thread_id)));
+    // بی اثرِ جانبی — ابزارِ «فقط‌خواندنی» نباید رسیدِ خواندن بزند.
+  }, async ({ thread_id }) => j(() => openThread(actor, thread_id, { markRead: false })));
 
   server.registerTool('list_notifications', {
     title: 'My notifications',

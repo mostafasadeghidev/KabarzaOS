@@ -307,11 +307,17 @@ function snippetOf(body: string): string {
   return plain.length > SNIPPET ? `${plain.slice(0, SNIPPET)}…` : plain;
 }
 
-export async function openThread(actor: Actor, threadId: number) {
+/**
+ * `markRead: false` (MCP و دستیارِ تلگرام): فقط خواندن، بی هیچ اثرِ جانبی — نه رسیدِ
+ * خواندن، نه خواندنِ اعلان‌ها، نه ردیفِ رسیدِ گروه. پیش از این ابزارِ `read_thread`
+ * گفتگو را «خوانده» می‌کرد و کاربر پیامی را که خودش ندیده بود در برنامه نخوانده نمی‌دید.
+ */
+export async function openThread(actor: Actor, threadId: number, opts: { markRead?: boolean } = {}) {
+  const markRead = opts.markRead !== false;
   const access = await accessThread(actor, threadId);
   if (!access.readable) throw new ThreadNotFoundError();
   const { thread, group } = access;
-  if (group) await ensureReadRows(actor.id, [threadId]);
+  if (group && markRead) await ensureReadRows(actor.id, [threadId]);
 
   const [rows, states] = await Promise.all([
     db.select(MESSAGE_FIELDS)
@@ -325,12 +331,12 @@ export async function openThread(actor: Actor, threadId: number) {
   // رسیدِ خواندن تا آخرین پیام جلو می‌رود.
   const lastId = rows.at(-1)?.id;
   // ⚠️ مالکی که به‌جای عضو می‌بیند (۲.۵۳.۰) رسیدِ خواندن و اعلان‌های او را دست نمی‌زند.
-  if (lastId && !actor.viewOnly) {
+  if (lastId && markRead && !actor.viewOnly) {
     await db.update(threadUsers)
       .set({ lastReadMessageId: lastId, updatedAt: new Date() })
       .where(and(eq(threadUsers.threadId, threadId), eq(threadUsers.userId, actor.id)));
   }
-  if (!actor.viewOnly) await markReadForTarget(actor, '/messages', threadId);
+  if (markRead && !actor.viewOnly) await markReadForTarget(actor, '/messages', threadId);
 
   const t = await getT();
   const members = access.members ?? [];
