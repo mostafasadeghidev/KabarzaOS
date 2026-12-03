@@ -8,8 +8,15 @@ import * as schema from './schema';
  * استخرِ اتصال به اشتراک گذاشته می‌شود، نه دادهٔ کاربر.
  */
 
+/*
+ * ⚠️ KZ_RUNTIME_DATABASE_URL را `server/db-role.ts` هنگامِ بوت (پس از مهاجرت) ست می‌کند،
+ * فقط اگر نقشِ کم‌اختیار (DB_APP_USER) آماده و آزموده شده باشد؛ وگرنه همان DATABASE_URL.
+ * این ماژول پس از instrumentation بارگذاری می‌شود، پس مقدارِ تازه را می‌بیند.
+ */
 const connectionString =
-  process.env.DATABASE_URL ?? 'postgres://kabarza:kabarza@localhost:6432/kabarza';
+  process.env.KZ_RUNTIME_DATABASE_URL
+  ?? process.env.DATABASE_URL
+  ?? 'postgres://kabarza:kabarza@localhost:6432/kabarza';
 
 declare global {
   // eslint-disable-next-line no-var
