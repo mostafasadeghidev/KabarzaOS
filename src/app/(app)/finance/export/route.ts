@@ -1,4 +1,4 @@
-import { currentActor } from '@/server/auth';
+import { routeActor } from '@/server/auth';
 import { getT } from '@/i18n/server';
 import { getLedger } from '@/server/finance/service';
 import { ForbiddenError } from '@/domain/access/guard';
@@ -15,7 +15,8 @@ import { csvDocument } from '@/domain/access/office-scope';
  * نه ۵۰ ردیفِ صفحهٔ جاری.
  */
 export async function GET(request: Request) {
-  const actor = await currentActor();
+  // ⚠️ routeActor: عضوِ سابقِ «فقط مالی» دفترِ حسابداری را بیرون نمی‌برد (مثلِ بقیهٔ مسیرها).
+  const actor = await routeActor();
   const t = await getT();
   if (!actor) return new Response(null, { status: 403 });
 

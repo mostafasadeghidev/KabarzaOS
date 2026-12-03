@@ -1,4 +1,4 @@
-import { currentActor } from '@/server/auth';
+import { routeActor } from '@/server/auth';
 import { markOffline, presenceSettings, touch } from '@/server/people/presence-service';
 import { livePresence } from '@/server/availability/service';
 
@@ -11,7 +11,8 @@ import { livePresence } from '@/server/availability/service';
  * زده می‌شود و پیش از این هر ضربان دو بار سراغِ ردیفِ تنظیمات می‌رفت.
  */
 export async function POST(request: Request) {
-  const actor = await currentActor();
+  // ⚠️ routeActor: عضوِ سابقِ «فقط مالی» «آنلاین» نشان داده نمی‌شود و حضورِ دیگران را نمی‌خواند.
+  const actor = await routeActor();
   // مالکی که به‌جای عضو می‌بیند (۲.۵۳.۰) او را «آنلاین» نشان نمی‌دهد.
   if (!actor || actor.viewOnly) return new Response(null, { status: 204 });
 
@@ -38,7 +39,7 @@ const MAX_IDS = 300;
  * فقط شناسه‌هایی که بیننده در دامنه‌اش دارد برمی‌گردند (`livePresence`).
  */
 export async function GET(request: Request) {
-  const actor = await currentActor();
+  const actor = await routeActor();
   if (!actor) return Response.json({}, { status: 401 });
 
   const raw = new URL(request.url).searchParams.get('ids') ?? '';
