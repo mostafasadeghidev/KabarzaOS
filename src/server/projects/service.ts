@@ -3550,15 +3550,28 @@ export async function claimTask(actor: Actor, taskId: number) {
    * برداشته و `assignedTo` ست می‌شد: تسکِ چندنقشه یک‌نفره می‌شد و صاحبانِ
    * نقش‌های دیگر تسک و اعلانش را از دست می‌دادند.
    */
-  await db.transaction(async (tx) => {
-    await tx.update(taskRoles).set({ claimedBy: actor.id, updatedAt: new Date() })
-      .where(and(eq(taskRoles.taskId, taskId), inArray(taskRoles.roleTagId, roleTagIds)));
+  /*
+   * ⚠️ مسابقه (ممیزیِ ۲۰۲۶-۱۲): دو نفر هم‌زمان «برداشتن» می‌زدند، هر دو نقش را باز می‌دیدند و دومی
+   * برداشتنِ اولی را بی‌صدا رونویسی می‌کرد. حالا فقط ردیفی که **هنوز** برداشته نشده نوشته می‌شود و
+   * اگر هیچ ردیفی نماند، «قابلِ برداشتن نیست».
+   */
+  const claimed = await db.transaction(async (tx) => {
+    const rows = await tx.update(taskRoles).set({ claimedBy: actor.id, updatedAt: new Date() })
+      .where(and(
+        eq(taskRoles.taskId, taskId),
+        inArray(taskRoles.roleTagId, roleTagIds),
+        isNull(taskRoles.claimedBy),
+      ))
+      .returning({ roleTagId: taskRoles.roleTagId });
+    if (rows.length === 0) return [];
     await tx.update(tasks).set({ updatedAt: new Date(), updatedBy: actor.id })
       .where(eq(tasks.id, taskId));
+    return rows.map((r) => r.roleTagId);
   });
+  if (claimed.length === 0) throw new ForbiddenError('task.not_claimable');
 
-  await audit(actor, 'task.claim', taskId, null, { roleTagIds });
-  return roleTagIds[0]!;
+  await audit(actor, 'task.claim', taskId, null, { roleTagIds: claimed });
+  return claimed[0]!;
 }
 
 /* ------------------------------------------------------------------ *
