@@ -1,0 +1,22 @@
+{
+  "تأییدِ پیشنهاد (و ثبتِ مبلغِ آن) با مدیرِ مالی یا مدیرِ کلِ پروژه‌هاست.": {
+    "en": "Approving a bid (and recording its amount) is up to the finance manager or the global projects manager.",
+    "ar": "اعتماد العرض (وتسجيل مبلغه) من صلاحية المدير المالي أو مدير المشاريع العام.",
+    "ckb": "پەسەندکردنی پێشنیار (و تۆمارکردنی بڕەکەی) لە دەستی بەڕێوەبەری دارایی یان بەڕێوەبەری گشتیی پڕۆژەکانە.",
+    "de": "Ein Angebot freigeben (und seinen Betrag erfassen) darf nur die Finanzleitung oder die globale Projektleitung.",
+    "es": "Aprobar una oferta (y registrar su importe) corresponde al responsable de finanzas o al gestor general de proyectos.",
+    "fr": "Approuver une offre (et enregistrer son montant) revient au responsable financier ou au gestionnaire général des projets.",
+    "pt": "Aprovar uma proposta (e registrar o valor) cabe ao gestor financeiro ou ao gestor geral de projetos.",
+    "tr": "Teklifi onaylamak (ve tutarını kaydetmek) finans yöneticisine veya genel proje yöneticisine aittir."
+  },
+  "سقفِ حجمِ آپلودِ روزانهٔ شما پر شده است؛ فردا دوباره تلاش کنید.": {
+    "en": "You have reached your daily upload limit; please try again tomorrow.",
+    "ar": "لقد بلغت الحد اليومي لحجم الرفع؛ حاول مرة أخرى غدًا.",
+    "ckb": "سنووری قەبارەی بارکردنی ڕۆژانەت پڕ بووە؛ سبەینێ دووبارە هەوڵ بدەرەوە.",
+    "de": "Ihr tägliches Upload-Limit ist erreicht; bitte versuchen Sie es morgen erneut.",
+    "es": "Has alcanzado tu límite diario de subida; inténtalo de nuevo mañana.",
+    "fr": "Vous avez atteint votre limite quotidienne d'envoi ; réessayez demain.",
+    "pt": "Você atingiu seu limite diário de envio; tente novamente amanhã.",
+    "tr": "Günlük yükleme sınırınıza ulaştınız; lütfen yarın tekrar deneyin."
+  }
+}
