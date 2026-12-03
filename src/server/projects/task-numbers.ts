@@ -17,14 +17,21 @@ import { getTaskDetail } from '@/server/projects/service';
  * پروژه فقط کارفرماست اصلاً با شماره چیزی پیدا نمی‌کند — شماره را نمی‌بیند.
  */
 
-/** کدِ آزادِ پیشنهادی برای پروژهٔ تازه — اگر گرفته شده بود، + شناسه. */
-export async function assignDefaultProjectCode(projectId: number, title: string): Promise<string> {
+/**
+ * کدِ آزادِ پیشنهادی برای پروژهٔ تازه — اگر گرفته شده بود، + شناسه.
+ * ⚠️ `exec`: درونِ تراکنشِ ساختِ پروژه صدا زده می‌شود (ممیزیِ ۲۰۲۶-۱۲) تا پروژهٔ بی‌کد نماند.
+ */
+export async function assignDefaultProjectCode(
+  projectId: number,
+  title: string,
+  exec: Pick<typeof db, 'select' | 'update'> = db,
+): Promise<string> {
   const wanted = suggestProjectCode(title, projectId);
   for (const code of [wanted, `${wanted.slice(0, 3)}${projectId}`, `P${projectId}`]) {
-    const [taken] = await db.select({ id: projects.id }).from(projects)
+    const [taken] = await exec.select({ id: projects.id }).from(projects)
       .where(and(sql`upper(${projects.code}) = ${code}`, ne(projects.id, projectId)));
     if (!taken) {
-      await db.update(projects).set({ code }).where(eq(projects.id, projectId));
+      await exec.update(projects).set({ code }).where(eq(projects.id, projectId));
       return code;
     }
   }

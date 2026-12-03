@@ -459,20 +459,29 @@ export async function setMembers(actor: Actor, projectId: number, desired: Membe
       .filter((r): r is typeof r & { roleTagId: number } => r.roleTagId !== null)
       .map((r) => ({ taskId: r.taskId, roleTagId: r.roleTagId, claimedBy: r.claimedBy, assignedTo: r.assignedTo }));
 
-    for (const member of diff.toInsert) {
-      const taskIds = tasksToAutoAssign(roleRows, member, holderCount);
-      if (taskIds.length === 0) continue;
-      await db.update(tasks)
-        .set({ assignedTo: member.userId, updatedAt: new Date() })
-        .where(inArray(tasks.id, taskIds));
-      await db.update(taskRoles)
-        .set({ claimedBy: member.userId, updatedAt: new Date() })
-        .where(and(
-          inArray(taskRoles.taskId, taskIds),
-          eq(taskRoles.roleTagId, member.roleTagId!),
-        ));
-      await audit(actor, 'task.auto_assign', projectId, null, { userId: member.userId, taskIds });
-    }
+    /*
+     * ⚠️ یک تراکنش (ممیزیِ ۲۰۲۶-۱۲): مسئولِ تسک و ادعای نقش با هم نوشته می‌شوند؛ پیش از این خطای
+     * دومی تسک را به عضو می‌داد ولی نقش «بی‌صاحب» می‌ماند (یا برعکس).
+     */
+    const assigned = await db.transaction(async (tx) => {
+      const out: Array<{ userId: number; taskIds: number[] }> = [];
+      for (const member of diff.toInsert) {
+        const taskIds = tasksToAutoAssign(roleRows, member, holderCount);
+        if (taskIds.length === 0) continue;
+        await tx.update(tasks)
+          .set({ assignedTo: member.userId, updatedAt: new Date() })
+          .where(inArray(tasks.id, taskIds));
+        await tx.update(taskRoles)
+          .set({ claimedBy: member.userId, updatedAt: new Date() })
+          .where(and(
+            inArray(taskRoles.taskId, taskIds),
+            eq(taskRoles.roleTagId, member.roleTagId!),
+          ));
+        out.push({ userId: member.userId, taskIds });
+      }
+      return out;
+    });
+    for (const a of assigned) await audit(actor, 'task.auto_assign', projectId, null, a);
   }
 
   /**
@@ -532,66 +541,75 @@ export async function setProjectAccess(
   await getProject(actor, projectId); // گاردِ scope
   await assertCanManageProject(actor, projectId);
 
-  const [memberResult, clientResult] = await Promise.all([
-    db.update(projectMembers)
-      .set({ accessBlocked: blocked, updatedAt: new Date() })
-      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
-      .returning({ id: projectMembers.id }),
-    db.update(projectClients)
-      .set({ accessBlocked: blocked, updatedAt: new Date() })
-      .where(and(eq(projectClients.projectId, projectId), eq(projectClients.userId, userId)))
-      .returning({ id: projectClients.id }),
-  ]);
-
-  const touched = memberResult.length + clientResult.length;
-  if (touched === 0) throw new NotFoundError();
-
-  /**
-   * ⚠️ کارِ نیمه‌تمامِ کسی که دسترسی‌اش قطع شد نباید بی‌صاحب بماند: اگر
-   * دقیقاً یک هم‌نقشِ دیگر هست، به او منتقل می‌شود؛ وگرنه به همان نقش
-   * برمی‌گردد تا هر که می‌تواند برش دارد. تسکِ تمام‌شده دست نمی‌خورد —
-   * تاریخ است (`handoverPlan`).
+  /*
+   * ⚠️ یک تراکنش (ممیزیِ ۲۰۲۶-۱۲): قطعِ دسترسی و تحویلِ کارهای بازِ آن فرد با هم؛ پیش از این خطای
+   * وسطِ تحویل، دسترسی را قطع و نیمی از تسک‌ها را بی‌صاحب می‌گذاشت.
    */
-  if (blocked && memberResult.length > 0) {
-    const [openRows, holders] = await Promise.all([
-      repo.openTasksWithRoles(projectId),
-      repo.roleHoldersFor([projectId]),
+  const { memberResult, clientResult, handover } = await db.transaction(async (tx) => {
+    const [memberResult, clientResult] = await Promise.all([
+      tx.update(projectMembers)
+        .set({ accessBlocked: blocked, updatedAt: new Date() })
+        .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
+        .returning({ id: projectMembers.id }),
+      tx.update(projectClients)
+        .set({ accessBlocked: blocked, updatedAt: new Date() })
+        .where(and(eq(projectClients.projectId, projectId), eq(projectClients.userId, userId)))
+        .returning({ id: projectClients.id }),
     ]);
-    const mine = openRows.filter((r) => r.assignedTo === userId);
-    if (mine.length > 0) {
-      const rolesOfTask = new Map<number, number[]>();
-      for (const r of openRows) {
-        if (r.roleTagId === null) continue;
-        rolesOfTask.set(r.taskId, [...(rolesOfTask.get(r.taskId) ?? []), r.roleTagId]);
-      }
-      const holdersByRole = new Map<number, number[]>();
-      const leavingRoles: number[] = [];
-      for (const h of holders) {
-        if (h.roleTagId === null) continue;
-        if (h.userId === userId) leavingRoles.push(h.roleTagId);
-        holdersByRole.set(h.roleTagId, [...(holdersByRole.get(h.roleTagId) ?? []), h.userId]);
-      }
 
-      const plan = handoverPlan(
-        [...new Set(mine.map((r) => r.taskId))].map((taskId) => ({
-          taskId, roleTagIds: rolesOfTask.get(taskId) ?? [],
-        })),
-        { userId, roleTagIds: leavingRoles },
-        holdersByRole,
-      );
+    if (memberResult.length + clientResult.length === 0) throw new NotFoundError();
 
-      for (const step of plan) {
-        await db.update(tasks)
-          .set({ assignedTo: step.toUserId, updatedAt: new Date() })
-          .where(eq(tasks.id, step.taskId));
-        // تسکی که به نقش برمی‌گردد، ادعایش هم آزاد می‌شود.
-        await db.update(taskRoles)
-          .set({ claimedBy: step.toUserId, updatedAt: new Date() })
-          .where(and(eq(taskRoles.taskId, step.taskId), eq(taskRoles.claimedBy, userId)));
+    /**
+     * ⚠️ کارِ نیمه‌تمامِ کسی که دسترسی‌اش قطع شد نباید بی‌صاحب بماند: اگر
+     * دقیقاً یک هم‌نقشِ دیگر هست، به او منتقل می‌شود؛ وگرنه به همان نقش
+     * برمی‌گردد تا هر که می‌تواند برش دارد. تسکِ تمام‌شده دست نمی‌خورد —
+     * تاریخ است (`handoverPlan`).
+     */
+    let handover: ReturnType<typeof handoverPlan> | null = null;
+    if (blocked && memberResult.length > 0) {
+      const [openRows, holders] = await Promise.all([
+        repo.openTasksWithRoles(projectId),
+        repo.roleHoldersFor([projectId]),
+      ]);
+      const mine = openRows.filter((r) => r.assignedTo === userId);
+      if (mine.length > 0) {
+        const rolesOfTask = new Map<number, number[]>();
+        for (const r of openRows) {
+          if (r.roleTagId === null) continue;
+          rolesOfTask.set(r.taskId, [...(rolesOfTask.get(r.taskId) ?? []), r.roleTagId]);
+        }
+        const holdersByRole = new Map<number, number[]>();
+        const leavingRoles: number[] = [];
+        for (const h of holders) {
+          if (h.roleTagId === null) continue;
+          if (h.userId === userId) leavingRoles.push(h.roleTagId);
+          holdersByRole.set(h.roleTagId, [...(holdersByRole.get(h.roleTagId) ?? []), h.userId]);
+        }
+
+        const plan = handoverPlan(
+          [...new Set(mine.map((r) => r.taskId))].map((taskId) => ({
+            taskId, roleTagIds: rolesOfTask.get(taskId) ?? [],
+          })),
+          { userId, roleTagIds: leavingRoles },
+          holdersByRole,
+        );
+
+        for (const step of plan) {
+          await tx.update(tasks)
+            .set({ assignedTo: step.toUserId, updatedAt: new Date() })
+            .where(eq(tasks.id, step.taskId));
+          // تسکی که به نقش برمی‌گردد، ادعایش هم آزاد می‌شود.
+          await tx.update(taskRoles)
+            .set({ claimedBy: step.toUserId, updatedAt: new Date() })
+            .where(and(eq(taskRoles.taskId, step.taskId), eq(taskRoles.claimedBy, userId)));
+        }
+        handover = plan;
       }
-      await audit(actor, 'task.handover', projectId, { from: userId }, { plan });
     }
-  }
+    return { memberResult, clientResult, handover };
+  });
+  const touched = memberResult.length + clientResult.length;
+  if (handover) await audit(actor, 'task.handover', projectId, { from: userId }, { plan: handover });
 
   await audit(
     actor,
@@ -928,15 +946,29 @@ async function saveTenderRoles(
   projectId: number,
   input: { checked: boolean; rows: TenderRoleRow[]; previouslyAnnounced: number[] },
 ): Promise<boolean> {
-  const plan = planTenderRoles(input);
+  const plan = await writeTenderRoles(db, projectId, input);
+  await announceTender(actor, projectId, plan);
+  return plan.isTender;
+}
 
-  await db.update(projects).set({
+/** نوشتنِ نقش‌های مناقصه — بی‌اعلان، تا درونِ تراکنش هم صدا زده شود. */
+async function writeTenderRoles(
+  exec: Pick<typeof db, 'update'>,
+  projectId: number,
+  input: { checked: boolean; rows: TenderRoleRow[]; previouslyAnnounced: number[] },
+) {
+  const plan = planTenderRoles(input);
+  await exec.update(projects).set({
     isTender: plan.isTender,
     tenderRoles: plan.isTender ? plan.roles : null,
     tenderAnnounced: plan.announced.length > 0 ? plan.announced : null,
     updatedAt: new Date(),
   }).where(eq(projects.id, projectId));
+  return plan;
+}
 
+/** خبرِ نقش‌های تازه‌اعلام‌شدهٔ مناقصه — پس از نوشتن (و پس از commit ِ تراکنش). */
+async function announceTender(actor: Actor, projectId: number, plan: ReturnType<typeof planTenderRoles>) {
   if (plan.newlyAnnounced.length > 0) {
     // فقط دارندگانِ نقش‌های تازه خبر می‌شوند — **یک پیام به‌ازای هر نقش** با نامِ
     // همان نقش (پورتِ `tender_new()`): کسی که دو نقشِ بازشده دارد دو خبرِ روشن می‌گیرد.
@@ -963,8 +995,6 @@ async function saveTenderRoles(
     }
     await audit(actor, 'tender.announce', projectId, null, plan.newlyAnnounced);
   }
-
-  return plan.isTender;
 }
 
 /**
@@ -1044,40 +1074,50 @@ export async function createProject(actor: Actor, input: CreateProjectData): Pro
   // وضعیتِ پیش‌فرض — مناقصه «احتمالِ عقد قرارداد»، وگرنه «شروع نشده» (`default_status_id`).
   // پیش از این پروژهٔ بی‌وضعیت در هیچ تبِ پایپ‌لاین نبود و مناقصه بسته حساب می‌شد.
   const statusTagId = input.statusTagId ?? defaultProjectStatusId(await repo.statusTags(), moneyOk && input.isTender);
-  const rows = await db.insert(projects).values({
-    title: input.title,
-    description: input.description,
-    regDate: input.regDate,
-    deadline: input.deadline,
-    statusTagId,
-    price: moneyOk ? input.price : '0',
-    currencyId: await currencyOrDefault(moneyOk ? input.currencyId : null),
-    officeId: input.officeId,
-    parentId: input.parentId,
-    isUnitBased: input.isUnitBased,
-    // از ۲.۵۱.۰ پروژهٔ قراردادی هم ممکن است عضوِ تعدادی داشته باشد.
-    unitManualAmount: input.unitManualAmount ?? false,
-    // ⚠️ پرچمِ نهایی را `saveTenderRoles` تعیین می‌کند (تیک بدونِ نقش، مناقصه نیست).
-    isTender: false,
-    scope: input.scope,
-    liveUrl: input.liveUrl ?? '',
-    testUrl: input.testUrl ?? '',
-    urlsClientVisible: input.urlsClientVisible ?? false,
-  }).returning({ id: projects.id });
-
-  const id = rows[0]!.id;
-  // کدِ کوتاهِ پروژه (۲.۱۶.۰) — پیشنهاد از عنوان؛ مدیر در تبِ مدیریت عوضش می‌کند.
+  await assertProjectStatusTag(statusTagId);
+  /*
+   * ⚠️ یک تراکنش (ممیزیِ ۲۰۲۶-۱۲): پروژه + کدِ کوتاه + نقش‌های مناقصه. پیش از این اگر گامِ دوم یا سوم
+   * خطا می‌داد، پروژهٔ نیمه‌کاره (بی‌کد یا مناقصهٔ بی‌نقش) می‌ماند. اعلانِ مناقصه بعد از commit.
+   */
   const { assignDefaultProjectCode } = await import('@/server/projects/task-numbers');
-  await assignDefaultProjectCode(id, input.title);
+  const currencyId = await currencyOrDefault(moneyOk ? input.currencyId : null);
+  const { id, tender } = await db.transaction(async (tx) => {
+    const rows = await tx.insert(projects).values({
+      title: input.title,
+      description: input.description,
+      regDate: input.regDate,
+      deadline: input.deadline,
+      statusTagId,
+      price: moneyOk ? input.price : '0',
+      currencyId,
+      officeId: input.officeId,
+      parentId: input.parentId,
+      isUnitBased: input.isUnitBased,
+      // از ۲.۵۱.۰ پروژهٔ قراردادی هم ممکن است عضوِ تعدادی داشته باشد.
+      unitManualAmount: input.unitManualAmount ?? false,
+      // ⚠️ پرچمِ نهایی را `saveTenderRoles` تعیین می‌کند (تیک بدونِ نقش، مناقصه نیست).
+      isTender: false,
+      scope: input.scope,
+      liveUrl: input.liveUrl ?? '',
+      testUrl: input.testUrl ?? '',
+      urlsClientVisible: input.urlsClientVisible ?? false,
+    }).returning({ id: projects.id });
 
-  if (moneyOk) {
-    await saveTenderRoles(actor, id, {
-      checked: input.isTender,
-      rows: input.tenderRoles ?? [],
-      previouslyAnnounced: [],
-    });
-  }
+    const newId = rows[0]!.id;
+    // کدِ کوتاهِ پروژه (۲.۱۶.۰) — پیشنهاد از عنوان؛ مدیر در تبِ مدیریت عوضش می‌کند.
+    await assignDefaultProjectCode(newId, input.title, tx);
 
+    const plan = moneyOk
+      ? await writeTenderRoles(tx, newId, {
+        checked: input.isTender,
+        rows: input.tenderRoles ?? [],
+        previouslyAnnounced: [],
+      })
+      : null;
+    return { id: newId, tender: plan };
+  });
+
+  if (tender) await announceTender(actor, id, tender);
   await audit(actor, 'project.create', id, null, input);
   return id;
 }
@@ -1251,6 +1291,8 @@ export async function updateProject(actor: Actor, id: number, input: CreateProje
     const authority = await createAuthority(actor);
     if (!canCreateProject({ ...authority, officeId: input.officeId })) throw new OfficeRequiredError();
   }
+  // همان گاردِ `setProjectStatus` — فقط وقتی وضعیت عوض شده (وضعیتِ قبلی هرچه بود می‌ماند).
+  if (input.statusTagId !== before.statusTagId) await assertProjectStatusTag(input.statusTagId);
 
   await db.update(projects).set({
     title: input.title,
@@ -1288,6 +1330,17 @@ export async function updateProject(actor: Actor, id: number, input: CreateProje
 }
 
 /**
+ * وضعیتِ پروژه باید واقعاً تگِ `project_status` باشد؛ `null` (بی‌وضعیت) مجاز است.
+ * ⚠️ یک گاردِ مشترک برای ساخت، ویرایش و تغییرِ وضعیت از کارت (ممیزیِ ۲۰۲۶-۱۲) — پیش از این فقط
+ * مسیرِ کارت می‌سنجید و فرمِ ساخت/ویرایش هر شناسهٔ تگی (مثلاً یک نقشِ عضو) را می‌پذیرفت.
+ */
+async function assertProjectStatusTag(statusTagId: number | null): Promise<void> {
+  if (statusTagId === null) return;
+  const tag = await repo.getTag(statusTagId);
+  if (!tag || tag.type !== 'project_status') throw new NotFoundError();
+}
+
+/**
  * تغییرِ وضعیت از خودِ کارت.
  *
  * ⚠️ تگ باید واقعاً از نوعِ `project_status` باشد. بدونِ این گارد، هر شناسهٔ
@@ -1297,11 +1350,7 @@ export async function updateProject(actor: Actor, id: number, input: CreateProje
 export async function setProjectStatus(actor: Actor, projectId: number, statusTagId: number | null) {
   const before = await getProject(actor, projectId); // گاردِ scope
   await assertCanManageProject(actor, projectId);
-
-  if (statusTagId !== null) {
-    const tag = await repo.getTag(statusTagId);
-    if (!tag || tag.type !== 'project_status') throw new NotFoundError();
-  }
+  await assertProjectStatusTag(statusTagId);
 
   await db.update(projects)
     .set({ statusTagId, updatedAt: new Date() })
@@ -1470,6 +1519,10 @@ export async function addProjectClient(actor: Actor, projectId: number, userId: 
 
   const existing = await repo.listClientIds(projectId);
   if (existing.has(userId)) return;
+  // ⚠️ فقط کاربرِ فعالِ با نقشِ کارفرما — همان استخرِ `setClients` (ممیزیِ ۲۰۲۶-۱۲). پیش از این
+  // افزودنِ سریع هر شناسه‌ای (حتی عضوِ تیم یا کاربرِ غیرفعال) را کارفرمای پروژه می‌کرد.
+  const allowed = new Set((await repo.clientCandidates()).map((c) => c.id));
+  if (!allowed.has(userId)) throw new ForbiddenError('client.invalid');
 
   await db.insert(projectClients).values({ projectId, userId });
   await audit(actor, 'client.add', projectId, null, { userId });
@@ -2684,7 +2737,8 @@ export async function referTask(
   if (!task) throw new NotFoundError();
   const project = await getProject(actor, task.projectId);
   await assertCanManageProject(actor, task.projectId);
-  await assertNotFrozen(task.projectId);
+  // ⚠️ با `actor` — مدیرِ بخشِ پروژه‌ها مثلِ بقیهٔ نوشتن‌ها معاف است (ممیزیِ ۲۰۲۶-۱۲).
+  await assertNotFrozen(task.projectId, actor);
 
   // گیرنده باید عضو/کارفرمای همین پروژه یا یکی از مدیران باشد.
   const [members, clientIds, admins] = await Promise.all([
@@ -2702,25 +2756,31 @@ export async function referTask(
   const before = task.assignedTo;
   if (before === toUserId) return task.projectId;
 
-  await db.update(tasks)
-    .set({ assignedTo: toUserId, updatedAt: new Date() })
-    .where(eq(tasks.id, taskId));
-  // ادعای نقشِ صاحبِ قبلی آزاد می‌شود؛ صاحبِ تسک حالا شخصِ تازه است.
-  if (before !== null) {
-    await db.update(taskRoles)
-      .set({ claimedBy: null, updatedAt: new Date() })
-      .where(and(eq(taskRoles.taskId, taskId), eq(taskRoles.claimedBy, before)));
-  }
-
-  // ردِ ارجاع در گفتگوی خودِ تسک می‌ماند، نه فقط در لاگِ ادمین.
+  /*
+   * ⚠️ یک تراکنش (ممیزیِ ۲۰۲۶-۱۲): مسئولِ تازه، آزادشدنِ ادعای نقشِ قبلی و یادداشتِ ارجاع با هم؛
+   * پیش از این خطای گامِ دوم تسک را ارجاع‌شده ولی بی‌ردِ ارجاع می‌گذاشت. `updatedBy` هم مهر می‌خورد
+   * («آخرین ویرایش توسط» کهنه نماند).
+   */
   const trimmed = note.trim();
-  await db.insert(comments).values({
-    projectId: task.projectId,
-    taskId,
-    userId: actor.id,
-    type: 'task_note',
-    status: OPEN_STATUS,
-    body: trimmed === '' ? 'ارجاع شد.' : trimmed,
+  await db.transaction(async (tx) => {
+    await tx.update(tasks)
+      .set({ assignedTo: toUserId, updatedAt: new Date(), updatedBy: actor.id })
+      .where(eq(tasks.id, taskId));
+    // ادعای نقشِ صاحبِ قبلی آزاد می‌شود؛ صاحبِ تسک حالا شخصِ تازه است.
+    if (before !== null) {
+      await tx.update(taskRoles)
+        .set({ claimedBy: null, updatedAt: new Date() })
+        .where(and(eq(taskRoles.taskId, taskId), eq(taskRoles.claimedBy, before)));
+    }
+    // ردِ ارجاع در گفتگوی خودِ تسک می‌ماند، نه فقط در لاگِ ادمین.
+    await tx.insert(comments).values({
+      projectId: task.projectId,
+      taskId,
+      userId: actor.id,
+      type: 'task_note',
+      status: OPEN_STATUS,
+      body: trimmed === '' ? 'ارجاع شد.' : trimmed,
+    });
   });
 
   await audit(actor, 'task.refer', taskId, { assignedTo: before }, { assignedTo: toUserId, note: trimmed });
