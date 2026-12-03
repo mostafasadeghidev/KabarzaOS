@@ -475,7 +475,13 @@ function TaskDialogBody({
                       value={assignee}
                       onChange={setAssignee}
                       placeholder={t("نامِ عضو را تایپ کنید…")}
+                      // ⚠️ مسئول و نقش تصمیمِ مدیر است؛ سازندهٔ غیرمدیر عوضش می‌کرد، ذخیره نمی‌شد و فقط
+                      // اعلانِ گمراه‌کننده می‌رفت (ممیزیِ ۲۰۲۶-۱۲). سرور هم نادیده‌اش می‌گیرد.
+                      disabled={!canManage}
                     />
+                    {!canManage && (
+                      <p className="text-xs text-muted-foreground">{tr('فقط مدیرِ پروژه مسئول و نقش را عوض می‌کند.')}</p>
+                    )}
                   </Field>
 
                   {/*
@@ -489,6 +495,12 @@ function TaskDialogBody({
                       {assignee.id !== null ? (
                         <p className="flex h-9 items-center text-xs text-muted-foreground">
                           {tr("به شخص سپرده شده — نقش لازم نیست")}
+                        </p>
+                      ) : !canManage ? (
+                        <p className="flex h-9 items-center text-xs text-muted-foreground">
+                          {roleTagIds.length > 0
+                            ? options.roles.filter((r) => roleTagIds.includes(r.id)).map((r) => r.name).join(tr('، '))
+                            : '—'}
                         </p>
                       ) : (
                         <SearchableMultiSelect

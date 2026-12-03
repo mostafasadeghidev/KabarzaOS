@@ -2819,6 +2819,13 @@ export async function updateTask(
    * سپردنِ چنین تسکی به یک نفر هرگز اعلانِ «تسک به شما محول شد» نمی‌فرستاد.
    */
   const beforeDoers = before.assignedTo ? [before.assignedTo] : await taskDoerIds(taskId);
+  /**
+   * ⚠️ سازنده‌ای که مدیر نیست، مسئول و «خصوصی» را دست نمی‌زند: اینها تصمیمِ مدیریتی‌اند و باز
+   * گذاشتنشان همان دو رخنه‌ای بود که در ساخت بسته شد، فقط یک گام دیرتر.
+   * همین مقدار برای اعلانِ «تسک به شما محول شد» هم به کار می‌رود (ممیزیِ ۲۰۲۶-۱۲): پیش از این
+   * اعلان از `input.assignedTo` ساخته می‌شد و به کسی می‌رسید که اصلاً مسئول نشده بود.
+   */
+  const writtenAssignee = canManage ? assignment.assignedTo : before.assignedTo;
 
   await db.update(tasks).set({
     title: input.title,
@@ -2826,12 +2833,7 @@ export async function updateTask(
     statusTagId: nextStatus,
     ...(nextUnitEntry !== undefined ? { unitEntryId: nextUnitEntry } : {}),
     priorityTagId: input.priorityTagId,
-    /**
-     * ⚠️ سازنده‌ای که مدیر نیست، مسئول و «خصوصی» را دست نمی‌زند: اینها
-     * تصمیمِ مدیریتی‌اند و باز گذاشتنشان همان دو رخنه‌ای بود که در ساخت
-     * بسته شد، فقط یک گام دیرتر.
-     */
-    assignedTo: canManage ? assignment.assignedTo : before.assignedTo,
+    assignedTo: writtenAssignee,
     dueDate: input.dueDate,
     startDate: taskStart(input.startDate !== undefined ? input.startDate : before.startDate, input.dueDate),
     dependsOn: nextDependsOn,
@@ -2879,7 +2881,8 @@ export async function updateTask(
    * مستقیم ندارد و برداشتنِ مسئولِ مستقیم عملاً کار را به صاحبانِ نقش
    * می‌سپارد. خودِ ویرایش‌کننده هم کنار می‌رود.
    */
-  const afterDoers = input.assignedTo ? [input.assignedTo] : await taskDoerIds(taskId);
+  // ⚠️ از مقدارِ **واقعاً نوشته‌شده**، نه درخواست (ممیزیِ ۲۰۲۶-۱۲).
+  const afterDoers = writtenAssignee ? [writtenAssignee] : await taskDoerIds(taskId);
   const fresh = assignmentDelta({
     after: afterDoers, before: beforeDoers, editorId: actor.id,
   });

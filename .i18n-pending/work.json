@@ -1,0 +1,12 @@
+{
+  "فقط مدیرِ پروژه مسئول و نقش را عوض می‌کند.": {
+    "en": "Only the project manager can change the assignee and roles.",
+    "ar": "لا يغيّر المسؤول والأدوار إلا مدير المشروع.",
+    "ckb": "تەنها بەڕێوەبەری پرۆژە دەتوانێت بەرپرسیار و ڕۆڵەکان بگۆڕێت.",
+    "de": "Nur die Projektleitung kann Zuständige und Rollen ändern.",
+    "es": "Solo el responsable del proyecto puede cambiar el asignado y los roles.",
+    "fr": "Seul le responsable du projet peut modifier l’assigné et les rôles.",
+    "pt": "Apenas o gestor do projeto pode alterar o responsável e as funções.",
+    "tr": "Sorumluyu ve rolleri yalnızca proje yöneticisi değiştirebilir."
+  }
+}
