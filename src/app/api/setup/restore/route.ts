@@ -5,7 +5,7 @@ import {
 /**
  * بازگردانی از ویزاردِ نصب — گام‌ها با `?op=`:
  *
- *   begin    → ژتون                       (فقط وقتی هیچ کاربری نیست)
+ *   begin    → ژتون                       (فقط وقتی هیچ کاربری نیست؛ هدرِ x-setup-code)
  *   chunk    → بدنهٔ خام، هدرِ x-offset   (تکه‌تکه، تا پراکسی‌ها با محدودیتِ حجم هم کار کنند)
  *   inspect  → { passphrase } → خلاصهٔ پشتیبان
  *   apply    → { passphrase } → شروعِ بازگردانی در پس‌زمینه
@@ -21,7 +21,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 function fail(error: unknown): Response {
   if (error instanceof RestoreError) {
     const status = error.code === 'installed' || error.code === 'busy' ? 409
-      : error.code === 'token' ? 403
+      : error.code === 'token' || error.code === 'setup_code' ? 403
         : 400;
     return Response.json({ error: error.code, expected: error.expected }, { status, headers: NO_STORE });
   }
@@ -40,7 +40,8 @@ export async function POST(request: Request) {
   try {
     switch (op) {
       case 'begin':
-        return Response.json({ token: await beginRestore() }, { headers: NO_STORE });
+        // کدِ نصب از لاگِ کانتینر (`setup-code.ts`).
+        return Response.json({ token: await beginRestore(request.headers.get('x-setup-code') ?? '') }, { headers: NO_STORE });
       case 'chunk': {
         const offset = Number(request.headers.get('x-offset'));
         if (!Number.isSafeInteger(offset) || offset < 0) throw new RestoreError('offset');

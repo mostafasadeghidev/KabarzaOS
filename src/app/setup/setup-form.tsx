@@ -11,6 +11,7 @@ import { useT } from '@/i18n/client';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { CircleAlert } from 'lucide-react';
 import { PasswordInput } from '@/components/ui/password-input';
+import { SetupCodeField, type SetupCodeProps } from './setup-code-field';
 
 /**
  * ویزاردِ نصب — تنها صفحه‌ای که پیش از وجودِ هر کاربری دیده می‌شود.
@@ -20,7 +21,7 @@ import { PasswordInput } from '@/components/ui/password-input';
  *
  * همان کارتِ صفحهٔ ورود (پوسته از `PublicShell`)، فقط پهن‌تر: دو ستون فیلد.
  */
-export function SetupForm() {
+export function SetupForm({ setupCode }: { setupCode: SetupCodeProps }) {
   const t = useT();
   const [state, formAction, pending] = useActionState<SetupState, FormData>(installAction, {});
   const keep = (key: string) => state.values?.[key] ?? '';
@@ -37,6 +38,7 @@ export function SetupForm() {
       <CardContent>
         <form action={formAction}>
           <FieldGroup>
+            <SetupCodeField {...setupCode} />
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="s-first">{t("نام")}</FieldLabel>
@@ -73,14 +75,14 @@ export function SetupForm() {
               <Field>
                 <FieldLabel htmlFor="s-pass">{t("رمز عبور")}</FieldLabel>
                 <PasswordInput
-                  id="s-pass" name="password" required minLength={8}
-                  autoComplete="new-password" placeholder={t("دستِ‌کم ۸ نویسه")}
+                  id="s-pass" name="password" required minLength={10}
+                  autoComplete="new-password" placeholder={t("دستِ‌کم ۱۰ نویسه")}
                 />
               </Field>
               <Field>
                 <FieldLabel htmlFor="s-pass2">{t("تکرارِ رمز عبور")}</FieldLabel>
                 <PasswordInput
-                  id="s-pass2" name="passwordRepeat" required minLength={8}
+                  id="s-pass2" name="passwordRepeat" required minLength={10}
                   autoComplete="new-password"
                 />
               </Field>

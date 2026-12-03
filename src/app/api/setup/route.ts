@@ -1,4 +1,5 @@
 import { installOwner, isInstalled, SetupError } from '@/server/setup/service';
+import { secretMatches } from '@/domain/setup/setup-code';
 
 /**
  * نصب از راهِ API — برای خودکارسازی (اسکریپتِ استقرار، CI).
@@ -20,8 +21,8 @@ import { installOwner, isInstalled, SetupError } from '@/server/setup/service';
  * حدسِ آدرس قابلِ استفاده باشد.
  */
 export async function POST(request: Request): Promise<Response> {
-  const expected = process.env.CRON_SECRET ?? '';
-  if (expected === '' || request.headers.get('x-setup-secret') !== expected) {
+  // ⚠️ مقایسهٔ زمان‌ثابت (مثلِ cron): `!==` طولِ پیشوندِ درست را از زمانِ پاسخ لو می‌داد.
+  if (!secretMatches(request.headers.get('x-setup-secret') ?? '', process.env.CRON_SECRET ?? '')) {
     return new Response('forbidden', { status: 403 });
   }
 

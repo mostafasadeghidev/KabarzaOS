@@ -3,8 +3,8 @@
 ## 1) The owner account — setup wizard
 
 The first time you open the address, instead of a login page you get the
-**setup wizard**: first name · surname · email · username · password (and
-its confirmation). One button, and you land straight in the dashboard —
+**setup wizard**: setup code · first name · surname · email · username ·
+password (and its confirmation). One button, and you land straight in the dashboard —
 no intermediate login screen.
 
 After that the wizard is **closed permanently**: any visit to `/setup`
@@ -13,11 +13,11 @@ redirects to the login page.
 **Sign in with email or username.** Both work, and neither is
 case-sensitive — `OWNER` is the same as `owner`.
 
-⚠️ **The install window.** Until an account exists, anyone who knows the
-address can claim ownership — the same behaviour as the previous system and Gitea.
-Complete the wizard **immediately after the first deployment**. To avoid
-the window entirely, use the scripted route below, which requires a
-header secret.
+**The setup code.** The wizard (and restoring a backup before setup) asks
+for a one-time code that only the server's owner can read: it is printed in
+the container log (`[setup] setup code: …`) and stored in the data volume
+as `setup_code`. See [DEPLOY.md → First user](DEPLOY.md#first-user). The
+scripted route below uses a header secret instead.
 
 ### Scripted install (optional — for deployment scripts)
 
@@ -122,7 +122,7 @@ the current password.
 - An admin does **not** change their own password from the people menu —
   it must go through the profile, with the current password. Otherwise a
   stolen session could lock the account out.
-- Passwords shorter than 8 characters and common passwords are rejected.
+- New passwords shorter than 10 characters and common passwords are rejected (existing passwords keep working).
 - No default password is ever generated; an account without one simply
   stays without one.
 - Every password set is recorded in Activity (never the password itself —

@@ -15,6 +15,7 @@ import { formatDateTime } from '@/i18n/datetime';
 import { useT, useTimeZone } from '@/i18n/client';
 import type { RestoreManifest, RestoreStatus } from '@/server/setup/restore';
 import { PasswordInput } from '@/components/ui/password-input';
+import { SetupCodeField, type SetupCodeProps } from './setup-code-field';
 import { clearToken, saveToken, savedToken, UploadError, uploadFile, type UploadDeps } from './restore-upload';
 
 /**
@@ -35,6 +36,7 @@ const ERRORS: Record<string, string> = {
   installed: 'این سامانه دیگر خالی نیست؛ بازگردانی از اینجا ممکن نیست.',
   busy: 'کسِ دیگری همین حالا در حالِ بازگردانی است. چند دقیقهٔ دیگر دوباره امتحان کنید.',
   token: 'نشستِ بازگردانی منقضی شد؛ از اول شروع کنید.',
+  setup_code: 'کدِ نصب درست نیست. آن را از لاگِ کانتینر یا فایلِ setup_code روی سرور بردارید.',
   bad_passphrase: 'رمز اشتباه است یا فایل آسیب دیده.',
   not_backup: 'این فایل پشتیبانِ KabarzaOS نیست.',
   size: 'فایلِ پشتیبان از سقفِ مجاز (۲۰ گیگ) بزرگ‌تر است.',
@@ -62,7 +64,7 @@ const json = (value: unknown): RequestInit => ({
   headers: { 'content-type': 'application/json' },
 });
 
-export function RestorePanel({ onBack }: { onBack: () => void }) {
+export function RestorePanel({ onBack, setupCode }: { onBack: () => void; setupCode: SetupCodeProps }) {
   const t = useT();
   const tz = useTimeZone();
   const [step, setStep] = useState<Step>('pick');
@@ -82,13 +84,14 @@ export function RestorePanel({ onBack }: { onBack: () => void }) {
     setError(e instanceof StepError || e instanceof UploadError ? (ERRORS[e.message] ?? GENERIC) : GENERIC);
 
   async function begin(f: File): Promise<string> {
-    const fresh = (await call<{ token: string }>('begin', '')).token;
+    // ⚠️ کدِ نصب فقط برای begin؛ گام‌های بعد با ژتون.
+    const fresh = (await call<{ token: string }>('begin', '', { headers: { 'x-setup-code': setupCode.value } })).token;
     saveToken(f, fresh);
     return fresh;
   }
 
   async function upload() {
-    if (!file || !passphrase) return;
+    if (!file || !passphrase || (setupCode.required && !setupCode.value.trim())) return;
     setError(null);
     setStep('uploading');
     setProgress(0);
@@ -215,6 +218,7 @@ export function RestorePanel({ onBack }: { onBack: () => void }) {
         <FieldGroup>
           {(step === 'pick' || step === 'uploading' || step === 'checking') && (
             <>
+              <SetupCodeField {...setupCode} />
               <Field>
                 <FieldLabel htmlFor="r-file">{t('فایلِ پشتیبان')}</FieldLabel>
                 <Input
@@ -303,7 +307,7 @@ export function RestorePanel({ onBack }: { onBack: () => void }) {
 
           <Field orientation="horizontal" className="flex-wrap justify-between gap-2">
             {(step === 'pick' || step === 'uploading' || step === 'checking') && (
-              <Button onClick={upload} disabled={!file || !passphrase || busy}>
+              <Button onClick={upload} disabled={!file || !passphrase || (setupCode.required && !setupCode.value.trim()) || busy}>
                 {step === 'uploading' ? <><Spinner />{t('در حالِ بارگذاری…')}</>
                   : step === 'checking' ? <><Spinner />{t('در حالِ بررسیِ فایل…')}</>
                     : t('بارگذاری و بررسی')}

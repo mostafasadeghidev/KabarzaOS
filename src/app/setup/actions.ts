@@ -4,7 +4,8 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from '@/domain/auth/session';
 import { sessionSecret } from '@/server/auth';
-import { installOwner, SetupError, type SetupFailure } from '@/server/setup/service';
+import { installOwner, isInstalled, SetupError, type SetupFailure } from '@/server/setup/service';
+import { checkSetupCode } from '@/server/setup/setup-code';
 
 export interface SetupState {
   error?: string;
@@ -19,9 +20,14 @@ const MESSAGES: Record<SetupFailure, string> = {
   email_taken: 'این ایمیل قبلاً ثبت شده است.',
   username_invalid: 'نامِ کاربری باید ۳ تا ۳۲ نویسهٔ لاتین، رقم، نقطه، خط تیره یا زیرخط باشد.',
   username_taken: 'این نامِ کاربری گرفته شده است.',
-  password_too_short: 'رمز دستِ‌کم ۸ نویسه باشد.',
+  password_too_short: 'رمز دستِ‌کم ۱۰ نویسه باشد.',
   password_too_common: 'این رمز خیلی پرتکرار است؛ یکی دیگر انتخاب کنید.',
   password_mismatch: 'دو رمز یکی نیستند.',
+};
+
+/** کدِ نصبِ نادرست — جدا از `SetupFailure` چون سرویس آن را نمی‌سنجد (مسیرِ API رازِ خودش را دارد). */
+const SETUP_CODE_ERRORS = {
+  bad: 'کدِ نصب درست نیست. آن را از لاگِ کانتینر یا فایلِ setup_code روی سرور بردارید.',
 };
 
 /**
@@ -42,6 +48,13 @@ export async function installAction(
     email: read('email'),
     username: read('username'),
   };
+
+  /*
+   * ⚠️ کدِ نصب پیش از هر چیز (جز «نصب شده؟»): بی آن هر کسی که نشانیِ سرورِ تازه را زودتر
+   * باز می‌کرد مالک می‌شد. روی سامانهٔ نصب‌شده کد ساخته نمی‌شود — همان پیامِ «نصب شده».
+   */
+  if (await isInstalled()) return { error: MESSAGES.already_installed, values };
+  if (!(await checkSetupCode(read('setupCode')))) return { error: SETUP_CODE_ERRORS.bad, values };
 
   let userId: number;
   try {
