@@ -23,6 +23,14 @@ import { openThreads } from '@/domain/dashboard/focus';
  * **ثابت** است، نه وابسته به تعدادِ ردیف. نسخهٔ قبلی یک ریفکتورِ کامل برای همین لازم داشت.
  */
 
+
+/**
+ * جداکنندهٔ فهرست به زبانِ بیننده — «،» فقط در خط‌های عربی‌پایه؛ در انگلیسی «Designer، Developer» می‌شد.
+ * ⚠️ رشته‌ای که در SQL ساخته می‌شود از `t('، ')` نمی‌گذرد، پس اینجا جدا تعیین می‌شود.
+ */
+function listSeparator(locale: string): string {
+  return ['fa', 'ar', 'ckb'].includes(locale) ? '، ' : ', ';
+}
 export interface ProjectListRow {
   /** بسته‌بودنِ وضعیت — برای `isOpenProject`. */
   isClosed: boolean | null;
@@ -1031,7 +1039,7 @@ export async function memberHours(projectId: number) {
       entries: sql<number>`count(*)::int`,
       /** «نقش در پروژه» — نقش‌های همین نفر روی همین پروژه (ستونِ جدولِ نسخهٔ قبلی). */
       roleNames: sql<string | null>`(
-        select string_agg(coalesce(nullif(rt.name_i18n ->> ${locale}, ''), rt.name), '، ' order by rt.sort_order, rt.id)
+        select string_agg(coalesce(nullif(rt.name_i18n ->> ${locale}, ''), rt.name), ${listSeparator(locale)} order by rt.sort_order, rt.id)
         from project_members pm join tags rt on rt.id = pm.role_tag_id
         where pm.project_id = ${projectId} and pm.user_id = ${timelogs.userId}
       )`,

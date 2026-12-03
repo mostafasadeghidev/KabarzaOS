@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { UserName } from '@/components/user-avatar';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
@@ -491,7 +492,7 @@ function ApplyQaForm({ projectId, roles }: { projectId: number; roles: Array<{ i
 }
 
 /** حذفِ یک آیتمِ چک‌لیست — فقط مدیر. */
-function QaDelete({ itemId }: { itemId: number }) {
+function QaDelete({ itemId, title }: { itemId: number; title: string }) {
   const t = useT();
   const confirm = useConfirm();
   const toastResult = useResultToast();
@@ -503,7 +504,10 @@ function QaDelete({ itemId }: { itemId: number }) {
       disabled={pending}
       onClick={async () => {
         if (await confirm({ title: t('این آیتم حذف شود؟') })) {
-          startTransition(async () => { toastResult(await deleteQaItemAction(itemId)); });
+          startTransition(async () => {
+            const r = await deleteQaItemAction(itemId);
+            toastResult(r.error ? r : { ok: true }, t('آیتمِ «{name}» حذف شد.', { name: shortName(title) }));
+          });
         }
       }}
       variant="ghost"
@@ -659,7 +663,7 @@ export function QaTab({
                   </span>
                 )}
                 <QaTick row={q} canManage={canManage || canInteract} />
-                {canManage && <QaDelete itemId={q.id} />}
+                {canManage && <QaDelete itemId={q.id} title={q.title} />}
               </span>
             </li>
           ))}

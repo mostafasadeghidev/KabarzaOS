@@ -2,6 +2,35 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.25.1] - 2026-12-03
+
+### Fixed
+- Work hours:
+  - "Today", timer dates and week/month totals now follow the same time-zone rule as the rest of the app: the user's own time zone, else the workspace time zone, else UTC (`logZoneFor`). They used to use the server clock (UTC), so in Tehran between 00:00 and 03:30 entries landed on the previous day. MCP `whoami`, `my_hours` and `log_hours` use the user's zone too; the Telegram bot already did.
+  - Stopping or confirming a timer checks that the hours can be logged *before* removing the timer, so time is no longer lost when the project was paused or access was removed. A timer is consumed only once, so a simultaneous stop from web and bot no longer logs it twice.
+  - Entries are validated: at most 24 hours per entry and per day/project, no future or invalid dates, and non-numeric input no longer slips through as `NaN`. Confirming a parked timer with 0 is refused, and a stop under one minute says nothing was logged.
+  - A new entry no longer merges into a locked row (older than the two-week edit window).
+  - Editing an entry keeps its current project or unit row even when that target is no longer offered for new entries. Previously it was silently moved to "no project". The edit form also resets when switching rows.
+  - A resumed timer gets its "still running" reminder again.
+  - The dashboard member-hours chart groups by user, not by name.
+- Restoring a deleted task (Undo) is limited to project managers, or the person who deleted it within 24 hours.
+- Undoing a project archive now shows a confirmation. The library tab's copy toast names the code group. The dialog body blur is back to 24px.
+- i18n: the "Management" role label in the assignee list, and list separators ("،") in the English UI (meeting attendees, member roles, mail and library lists) now follow the viewer's language.
+
+## [3.25.0] - 2026-12-03
+
+### Added
+- Toasts with an **Undo** button: task delete (tasks are soft-deleted; new `restoreTask` with the same guards as delete, audit `task.restore`), task status change, project archive/unarchive and library archive/unarchive. Toasts with an action stay 8 seconds.
+
+### Changed
+- Toasts say what happened and to which item instead of a bare "Deleted." / "Copied": task, meeting, review, file, account, ledger entry, work entry, unit row, hours, leave, reminder, conversation, QA item, backup destination/version, cloud connection, onboarding item, catalog rows and library installs. Copy toasts name the copied value; passwords are never shown (`CopyText secret`). Copying a task link now confirms with a toast and reports clipboard failures. Long names are trimmed (`shortName`).
+- Deleting a unit-entry row now asks for confirmation (it was a one-click hard delete).
+
+## [3.24.2] - 2026-12-03
+
+### Changed
+- Modals: stronger blur and a darker backdrop behind dialogs, alert dialogs and sheets (14px blur; darker again in dark mode and on phones, where blur is off). Dialog bodies are now almost opaque, so the page underneath no longer shows through the content.
+
 ## [3.24.1] - 2026-12-03
 
 ### Fixed

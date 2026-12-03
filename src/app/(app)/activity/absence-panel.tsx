@@ -151,7 +151,11 @@ export function AbsencePanel({ data }: { data: AbsencePanelData }) {
                         disabled={pending}
                         onClick={async () => {
                           if (await confirm({ title: tr('این مرخصی حذف شود؟') })) {
-                            startTransition(async () => { toastResult(await deleteAbsenceAction(a.id)); });
+                            startTransition(async () => {
+                              const r = await deleteAbsenceAction(a.id);
+                              // بازهٔ مرخصی در پیام (۳.۲۵.۰) — «مرخصی حذف شد» نمی‌گفت کدام.
+                              toastResult(r.error ? r : { ok: true }, tr('مرخصیِ {from} تا {to} حذف شد.', { from: `⁦${a.fromDate}⁩`, to: `⁦${a.toDate}⁩` }));
+                            });
                           }
                         }}
                       >

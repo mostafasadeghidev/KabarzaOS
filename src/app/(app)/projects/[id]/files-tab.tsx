@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { UserName } from '@/components/user-avatar';
 import { useActionState, useRef, useState, useTransition } from 'react';
 import { useFormStatus } from 'react-dom';
@@ -122,13 +123,14 @@ export function FilesTab({
     </AttachmentAction>
   );
 
-  const remove = async (id: number) => {
-    if (!(await confirm({ title: tr('این پیوست حذف شود؟') }))) return;
+  const remove = async (id: number, name: string) => {
+    if (!(await confirm({ title: tr('این پیوست حذف شود؟'), description: name }))) return;
     setRemoveError(null);
     startRemove(async () => {
       const result = await deleteAttachmentAction(id, projectId);
       if (result?.error) setRemoveError(result.error);
-      else toastResult(result, 'حذف شد.');
+      // پیامِ خودِ اکشن («حذف شد.») کلی است؛ نامِ فایل از اینجا (۳.۲۵.۰).
+      else toastResult({ ok: true }, tr('فایلِ «{name}» حذف شد.', { name: shortName(name) }));
     });
   };
 
@@ -188,7 +190,7 @@ export function FilesTab({
                       <AttachmentActions>
                         <PinAction f={f} title={title} />
                         <AttachmentAction
-                          onClick={() => remove(f.id)}
+                          onClick={() => remove(f.id, title)}
                           disabled={removing}
                           aria-label={`${t("حذف")} — ${title}`}
                         >
@@ -309,7 +311,7 @@ export function FilesTab({
                       {canDelete(f) && <PinAction f={f} title={title} />}
                       {canDelete(f) && (
                         <AttachmentAction
-                          onClick={() => remove(f.id)}
+                          onClick={() => remove(f.id, title)}
                           disabled={removing}
                           aria-label={`${t("حذف")} — ${title}`}
                         >

@@ -119,7 +119,7 @@ function ToastDescription({ className, ...props }: ToastPrimitive.Description.Pr
 
 function ToastAction({
   className,
-  render = <Button variant="outline" size="sm" />,
+  render = <Button variant="secondary" size="sm" />,
   ...props
 }: ToastPrimitive.Action.Props) {
   return (
@@ -219,9 +219,19 @@ const useToastManager = ToastPrimitive.useToastManager;
 
 export type ToastKind = 'success' | 'error' | 'info' | 'warning';
 
-interface ToastApi {
-  show: (text: string, kind?: ToastKind) => void;
+/** دکمهٔ داخلِ توست (۳.۲۵.۰) — مثلاً «برگردان» پس از حذف یا بایگانی. */
+export interface ToastActionSpec {
+  /** متنِ **ترجمه‌شده** ِ دکمه. */
+  label: string;
+  onClick: () => void;
 }
+
+interface ToastApi {
+  show: (text: string, kind?: ToastKind, options?: { action?: ToastActionSpec }) => void;
+}
+
+/** توستِ دکمه‌دار بیشتر می‌ماند تا کاربر فرصتِ «برگردان» داشته باشد. */
+const ACTION_LIFETIME = 8000;
 
 /** پس از این مدت خودش می‌رود. خطا کمی بیشتر می‌ماند تا خوانده شود. */
 const LIFETIME: Record<ToastKind, number> = {
@@ -237,15 +247,23 @@ function ToastProvider({ children }: { children: React.ReactNode }) {
 }
 
 const api: ToastApi = {
-  show(text, kind = 'success') {
+  show(text, kind = 'success', options = {}) {
     const trimmed = text.trim();
     if (trimmed === '') return;
-    toast.add({
+    const { action } = options;
+    const id: string = toast.add({
       title: trimmed,
       type: kind,
-      timeout: LIFETIME[kind],
+      timeout: action ? ACTION_LIFETIME : LIFETIME[kind],
       // ⚠️ خطا فوری اعلام می‌شود؛ پیامِ موفقیت حرفِ صفحه‌خوان را قطع نمی‌کند.
       priority: kind === 'error' ? 'high' : 'low',
+      ...(action ? {
+        actionProps: {
+          children: action.label,
+          // ⚠️ توست پس از کلیک بسته می‌شود — دوبار «برگردان» یعنی دو درخواستِ برگرداندن.
+          onClick: () => { toast.close(id); action.onClick(); },
+        },
+      } : {}),
     });
   },
 };

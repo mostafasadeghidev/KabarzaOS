@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useState, useTransition } from 'react';
 import { Download, FileText, X } from 'lucide-react';
 import { Lightbox } from '@/components/lightbox';
@@ -71,7 +72,7 @@ export function MediaGallery({
     startTransition(async () => {
       const result = onRemove ? await onRemove(item) : await deleteAttachmentAction(item.id, projectId);
       if (result.error) setError(result.error);
-      else { setError(null); setZoom(null); onChanged?.(); toastResult(result, 'حذف شد.'); }
+      else { setError(null); setZoom(null); onChanged?.(); toastResult({ ok: true }, t('فایلِ «{name}» حذف شد.', { name: shortName(item.name) })); }
     });
   };
 

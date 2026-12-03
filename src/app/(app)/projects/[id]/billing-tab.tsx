@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useFormStatus } from 'react-dom';
 import { CalendarClock, Pencil, Plus, Settings2, Trash2 } from 'lucide-react';
@@ -346,7 +347,7 @@ export function BillingTab({ projectId, data, isFrozen }: { projectId: number; d
     startTransition(async () => {
       const res = await deleteBillingItemAction(it.id);
       if (res.error) show(t(res.error), 'error');
-      else show(t('کارکرد حذف شد.'), 'success');
+      else show(t('کارکردِ {date} ({qty}) حذف شد.', { date: `⁦${it.date}⁩`, qty: qtyText(it.quantity) }), 'success');
     });
   };
 

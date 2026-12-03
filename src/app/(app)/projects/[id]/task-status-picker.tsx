@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useToast } from '@/components/ui/toast';
 import { useState, useTransition } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
@@ -36,6 +37,8 @@ export const GROUP_LABEL: Record<string, string> = {
 
 export interface StatusTask {
   id: number;
+  /** برای متنِ توست («طراحی ← انجام‌شده»)؛ بی آن پیامِ کلی می‌آید. */
+  title?: string;
   statusTagId: number | null;
   statusName: string | null;
   statusColor?: string | null;
@@ -80,17 +83,23 @@ export function TaskStatusPicker({
     grouped.set(key, [...(grouped.get(key) ?? []), o]);
   }
 
-  const pick = (statusTagId: number | null) => {
+  const pick = (statusTagId: number | null, undoing = false) => {
+    // ⚠️ «برگردان» از بستارِ قدیمی صدا زده می‌شود که `task.statusTagId` اش همان مقصد است.
+    if (!undoing && statusTagId === task.statusTagId) return;
     setError(null);
+    // وضعیتِ پیش از تغییر — برای «برگردان» (۳.۲۵.۰)؛ پس از رفرش، `task` مقدارِ تازه را دارد.
+    const previous = task.statusTagId;
     startTransition(async () => {
       const result = await setTaskStatusAction(task.id, statusTagId);
-      if (result.error) setError(result.error);
-      else {
-        // تأییدِ دیدنی (۲.۱۷.۱) — تغییرِ چیپ به‌تنهایی از چشم می‌افتاد.
-        const name = options.find((o) => o.id === statusTagId)?.name;
-        show(name ? tr('وضعیت به «{status}» تغییر کرد.', { status: name }) : tr('وضعیت برداشته شد.'), 'success');
-        onChanged?.();
-      }
+      if (result.error) { setError(result.error); return; }
+      // تأییدِ دیدنی (۲.۱۷.۱) — با نامِ تسک، تا در فهرست معلوم باشد کدام عوض شد.
+      const status = options.find((o) => o.id === statusTagId)?.name;
+      const title = shortName(task.title, 32);
+      const text = title
+        ? (status ? tr('«{name}» ← {status}', { name: title, status }) : tr('وضعیتِ «{name}» برداشته شد.', { name: title }))
+        : (status ? tr('وضعیت به «{status}» تغییر کرد.', { status }) : tr('وضعیت برداشته شد.'));
+      show(text, 'success', undoing ? {} : { action: { label: tr('برگردان'), onClick: () => pick(previous, true) } });
+      onChanged?.();
     });
   };
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { rememberAccount } from './account-picker';
 import { UserName } from '@/components/user-avatar';
 import Link from 'next/link';
@@ -479,7 +480,8 @@ export function LedgerView({
                           startTransition(async () => {
                             const result = await deleteEntryAction(e.id, wholeSplit);
                             if (result.error) show(tr(result.error), 'error');
-                            else show(tr('حذف شد.'), 'success');
+                            else if (wholeSplit) show(tr('کلِ واریزِ گروهی حذف شد ({n} ردیف).', { n: e.splitCount ?? 0 }), 'success');
+                            else show(e.description ? tr('ردیفِ «{name}» از دفتر حذف شد.', { name: shortName(e.description) }) : tr('ردیفِ دفتر حذف شد.'), 'success');
                           });
                         }}
                       >

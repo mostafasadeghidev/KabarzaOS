@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useMemo, useState } from 'react';
 import hljs from 'highlight.js/lib/core';
 import xml from 'highlight.js/lib/languages/xml';
@@ -51,7 +52,7 @@ export function PlacementCopyBar({ blocks, className }: { blocks: readonly Clean
   if (blocks.length < 2) return null;
   return (
     <div className={cn('flex flex-wrap items-center gap-2', className)}>
-      <CopyButton label={tr('کپیِ همهٔ کدها ({n})', { n: blocks.length })} text={joinBlocks(blocks)} />
+      <CopyButton label={tr('کپیِ همهٔ کدها ({n})', { n: blocks.length })} what={tr('همهٔ کدها ({n})', { n: blocks.length })} text={joinBlocks(blocks)} />
       {groups.length > 1 && groups.map((g) => (
         <CopyButton
           key={g.p}
@@ -109,7 +110,13 @@ export function PlacementChip({ placement, note }: { placement: LibraryPlacement
   );
 }
 
-export function CopyButton({ text, label, className }: { text: string; label?: string; className?: string }) {
+export function CopyButton({ text, label, what, className }: {
+  text: string;
+  label?: string;
+  /** نامِ آنچه کپی می‌شود برای توست (۳.۲۵.۰) — «همهٔ کدها (۳)»، «CSS»؛ پیش‌فرض برچسبِ دکمه. */
+  what?: string;
+  className?: string;
+}) {
   const tr = useT();
   const { show } = useToast();
   const [done, setDone] = useState(false);
@@ -117,7 +124,8 @@ export function CopyButton({ text, label, className }: { text: string; label?: s
     try {
       await navigator.clipboard.writeText(text);
       setDone(true);
-      show(tr('کپی شد.'));
+      // چه چیزی کپی شد (۳.۲۵.۰): برچسبِ دکمه اگر هست، وگرنه آغازِ خودِ متن.
+      show(tr('«{name}» کپی شد.', { name: shortName(what ?? label ?? text, 40) }));
       setTimeout(() => setDone(false), 1500);
     } catch {
       show(tr('کپی نشد؛ دستی انتخاب کنید.'), 'error');
@@ -168,7 +176,7 @@ export function CodeView({
           <span className="text-sm font-semibold">{label || tr(LANGUAGE_LABELS[language])}</span>
           <Badge variant="secondary" className="font-mono" dir="ltr">{LANGUAGE_LABELS[language]}</Badge>
         </div>
-        <CopyButton text={code} />
+        <CopyButton text={code} what={label || tr(LANGUAGE_LABELS[language])} />
       </div>
       {placement && <PlacementChip placement={placement} note={placementNote} />}
       {/* ⚠️ کد همیشه چپ‌به‌راست است، حتی در صفحهٔ فارسی. */}

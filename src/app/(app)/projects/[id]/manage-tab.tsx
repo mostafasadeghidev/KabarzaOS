@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { ALL_DAY_SPAN } from '@/domain/availability/weekly';
 import { UserName, avatarFor } from '@/components/user-avatar';
 import { useActionState, useMemo, useState, useTransition } from 'react';
@@ -710,9 +711,21 @@ export function ManageTab({
                 disabled={pending}
                 onClick={() =>
                   startTransition(async () => {
-                    const result = await setArchivedAction(projectId, !isArchived);
-                    if (result.error) setError(result.error);
-                    else show(isArchived ? t('پروژه از بایگانی خارج شد.') : t('پروژه بایگانی شد.'));
+                    const next = !isArchived;
+                    const result = await setArchivedAction(projectId, next);
+                    if (result.error) { setError(result.error); return; }
+                    // نامِ پروژه + «برگردان» (۳.۲۵.۰) — بایگانی برگشت‌پذیر است.
+                    const name = shortName(title);
+                    show(next ? t('پروژهٔ «{name}» بایگانی شد.', { name }) : t('پروژهٔ «{name}» از بایگانی خارج شد.', { name }), 'success', {
+                      action: {
+                        label: t('برگردان'),
+                        onClick: () => startTransition(async () => {
+                          const undo = await setArchivedAction(projectId, !next);
+                          if (undo.error) show(t(undo.error), 'error');
+                          else show(next ? t('پروژهٔ «{name}» از بایگانی خارج شد.', { name }) : t('پروژهٔ «{name}» بایگانی شد.', { name }));
+                        }),
+                      },
+                    });
                   })
                 }
               >

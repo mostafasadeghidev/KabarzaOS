@@ -2409,6 +2409,8 @@ export async function taskableProjects(actor: Actor): Promise<Array<{ id: number
 }
 
 export async function getTaskFormOptions(actor: Actor, projectId: number, currentAssignee?: number | null) {
+  // ⚠️ «مدیریت» ِ کنارِ نامِ مدیران ثابتِ فارسی بود و در رابطِ انگلیسی خام دیده می‌شد.
+  const tr = await getT();
   await getProject(actor, projectId);
   /**
    * ⚠️ **دسترسی**، نه مدیریت — قرینهٔ `createTask`. اگر اینجا گاردِ مدیریت
@@ -2463,13 +2465,13 @@ export async function getTaskFormOptions(actor: Actor, projectId: number, curren
         // تأیید یا تصمیم به مدیرِ کل کارِ روزمره است.
         [
           ...members.map((m) => ({ userId: m.userId, name: nameForViewer(m.userId, m.userName, viewer), roleName: m.roleName })),
-          ...(canManageProjectNow ? admins.map((a) => ({ userId: a.userId, name: a.name, roleName: MANAGER_ROLE_LABEL })) : []),
+          ...(canManageProjectNow ? admins.map((a) => ({ userId: a.userId, name: a.name, roleName: tr(MANAGER_ROLE_LABEL) })) : []),
           /**
            * ⚠️ خودِ مدیر هم (۲.۴۴.۰): مدیرِ دفتری که پروژه را مدیریت می‌کند ولی
            * عضوش نیست، تسک را به خودش نمی‌توانست بدهد. اگر عضو یا ادمین باشد،
            * همان ردیفِ قبلی می‌ماند (تکراری حذف می‌شود).
            */
-          ...(canManageProjectNow ? [{ userId: actor.id, name: clientNames.get(actor.id) ?? String(actor.id), roleName: MANAGER_ROLE_LABEL }] : []),
+          ...(canManageProjectNow ? [{ userId: actor.id, name: clientNames.get(actor.id) ?? String(actor.id), roleName: tr(MANAGER_ROLE_LABEL) }] : []),
         ],
         [...clientIds].map((id) => ({
           userId: id, name: nameForViewer(id, clientNames.get(id) ?? String(id), viewer), isClient: true,
@@ -3013,6 +3015,34 @@ export async function deleteTask(actor: Actor, taskId: number): Promise<number> 
     .where(eq(tasks.id, taskId));
 
   await audit(actor, 'task.delete', task.projectId, task, null);
+  return task.projectId;
+}
+
+/**
+ * برگرداندنِ تسکِ حذف‌شده (۳.۲۵.۰) — دکمهٔ «برگردان» ِ توستِ حذف.
+ *
+ * ⚠️ همان گاردِ حذف: مدیرِ پروژه یا سازنده، و پروژهٔ بایگانی/بسته نه. `repo.getTask`
+ * تسکِ حذف‌شده را نمی‌دهد، پس ردیف مستقیم خوانده می‌شود — و فقط اگر واقعاً حذف شده.
+ */
+export async function restoreTask(actor: Actor, taskId: number): Promise<number> {
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId));
+  if (!task || !task.deletedAt) throw new NotFoundError();
+  await getProject(actor, task.projectId);
+  /**
+   * ⚠️ مدیرِ پروژه همیشه؛ بقیه فقط تسکی که **خودشان** حذف کرده‌اند و همان روز. وگرنه سازنده
+   * (مثلاً کارفرما) تسکی را که مدیر عمداً حذف کرده بود، هر وقت بعد برمی‌گرداند.
+   */
+  const manages = await canManageProject(actor, task.projectId);
+  const ownRecentDelete = task.updatedBy === actor.id
+    && Date.now() - task.deletedAt.getTime() < 24 * 60 * 60 * 1000;
+  if (!manages && !ownRecentDelete) throw new ForbiddenError('projects.manage');
+  await assertNotFrozen(task.projectId, actor);
+
+  await db.update(tasks)
+    .set({ deletedAt: null, updatedBy: actor.id, updatedAt: new Date() })
+    .where(eq(tasks.id, taskId));
+
+  await audit(actor, 'task.restore', task.projectId, null, task);
   return task.projectId;
 }
 

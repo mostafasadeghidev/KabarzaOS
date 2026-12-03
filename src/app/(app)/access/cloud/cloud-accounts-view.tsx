@@ -390,7 +390,7 @@ function HandoverDialog({ value, baseUrl, onClose }: { value: Handover | null; b
             <dd>
               {value.grantId !== null
                 ? <SecretReveal grantId={value.grantId} />
-                : value.password ? <span dir="ltr" className="font-mono"><CopyText value={value.password} /></span> : '—'}
+                : value.password ? <span dir="ltr" className="font-mono"><CopyText value={value.password} secret /></span> : '—'}
             </dd>
           </dl>
         )}

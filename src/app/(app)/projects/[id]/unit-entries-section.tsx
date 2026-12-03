@@ -1,5 +1,7 @@
 'use client';
 
+import { useConfirm } from '@/components/ui/confirm';
+import { shortName } from '@/lib/short-name';
 import Link from 'next/link';
 import { useActionState, useState, useTransition } from 'react';
 import { useFormStatus } from 'react-dom';
@@ -84,12 +86,14 @@ export function UnitEntriesSection({ data }: { data: UnitSectionData }) {
 
   const { show } = useToast();
   // ⚠️ موفقیت هم توست می‌گیرد (۲.۲۵.۰) — پیش از این فقط خطا دیده می‌شد.
-  const run = (fn: () => Promise<MoneyState>) =>
+  /** `done` ِ اختیاری و **ترجمه‌شده** جای پیامِ کلیِ اکشن می‌نشیند (۳.۲۵.۰). */
+  const run = (fn: () => Promise<MoneyState>, done?: string) =>
     startTransition(async () => {
       const result = await fn();
       setRowError(result.error ?? null);
-      if (!result.error && result.message) show(t(result.message));
+      if (!result.error && (done || result.message)) show(done ?? t(result.message!));
     });
+  const confirm = useConfirm();
 
   return (
     <Section
@@ -385,7 +389,11 @@ export function UnitEntriesSection({ data }: { data: UnitSectionData }) {
                             className="size-8 text-muted-foreground hover:text-destructive"
                             label={t("حذف")}
                             disabled={pending}
-                            onClick={() => run(() => deleteUnitAction(u.id, data.projectId))}
+                            onClick={async () => {
+                              // ⚠️ حذفِ ردیفِ کارکرد برگشت ندارد — پیش از این بی‌تأیید، با یک کلیک (۳.۲۵.۰).
+                              if (!(await confirm({ title: t('این ردیف حذف شود؟'), description: u.name || undefined, destructive: true }))) return;
+                              run(() => deleteUnitAction(u.id, data.projectId), u.name ? t('ردیفِ «{name}» حذف شد.', { name: shortName(u.name) }) : t('ردیف حذف شد.'));
+                            }}
                           >
                             <Trash2 className="size-3.5" />
                           </IconButton>

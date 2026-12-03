@@ -5,6 +5,7 @@ import { avatarColor, avatarInitials } from '@/domain/people/avatar';
 import { cn } from '@/lib/utils';
 import { DefaultAvatar } from '@/components/default-avatar';
 import { Hint } from '@/components/ui/tooltip';
+import { useT } from '@/i18n/client';
 import { PresenceBadge } from '@/components/presence';
 
 /**
@@ -108,6 +109,7 @@ export function UserAvatarStack({
   size?: AvatarSize;
   className?: string;
 }) {
+  const t = useT();
   if (people.length === 0) return null;
   const shown = people.slice(0, max);
   const rest = people.length - shown.length;
@@ -115,7 +117,7 @@ export function UserAvatarStack({
     <AvatarGroup className={className}>
       {shown.map((p, i) => <UserAvatar key={`${p.userId ?? 'x'}-${i}`} userId={p.userId} name={p.name} size={size} />)}
       {rest > 0 && (
-        <Hint label={people.slice(max).map((p) => p.name).join('، ')}>
+        <Hint label={people.slice(max).map((p) => p.name).join(t('، '))}>
           <AvatarGroupCount className={cn(SIZES[size], 'num')}>+{rest}</AvatarGroupCount>
         </Hint>
       )}

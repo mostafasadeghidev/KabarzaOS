@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import Link from 'next/link';
@@ -74,6 +75,23 @@ function Submit({ children, variant }: { children: React.ReactNode; variant?: 'o
 }
 
 /** انتخابگرِ پروژه — مقدارِ خالی یعنی «کارِ عمومی» (فقط وقتی مجاز است). */
+/**
+ * گزینه‌های پروژهٔ فرمِ ویرایش، با هدفِ **فعلیِ** همین ثبت (۳.۲۵.۰).
+ *
+ * ⚠️ پروژهٔ «تمام‌شده» یا ردیفِ کارکردِ بسته از گزینه‌های ثبتِ تازه بیرون می‌روند. وقتی هدفِ فعلی
+ * در گزینه‌ها نبود، انتخابگر گزینهٔ اول را می‌فرستاد («بدون پروژه») و فقط اصلاحِ توضیح، ساعت را
+ * بی‌صدا از پروژه به کارِ عمومی منتقل می‌کرد.
+ */
+function withCurrentTarget(projects: HoursData['projects'], log: LogRow): HoursData['projects'] {
+  if (log.projectId === null) return projects;
+  const has = projects.some((p) => p.id === log.projectId && (p.unitEntryId ?? null) === log.unitEntryId);
+  if (has) return projects;
+  return [
+    { id: log.projectId, title: log.projectTitle ?? `#${log.projectId}`, ...(log.unitEntryId !== null ? { unitEntryId: log.unitEntryId } : {}) },
+    ...projects,
+  ];
+}
+
 function ProjectSelect({
   projects,
   id,
@@ -394,7 +412,12 @@ export function HoursView({ data }: { data: HoursData }) {
                         className="size-8 text-muted-foreground hover:text-destructive"
                         label={t("حذف")}
                         onClick={async () => {
-                          if (await ask({ title: t('این ساعت حذف شود؟') })) notify(await deleteLogAction(l.id));
+                          if (!(await ask({ title: t('این ساعت حذف شود؟') }))) return;
+                          const r = await deleteLogAction(l.id);
+                          // «۲:۳۰ ساعتِ ۲۰۲۶-۱۲-۰۳ ({پروژه}) حذف شد» — نه «حذف شد» ِ کلی (۳.۲۵.۰).
+                          notify(r?.error ? r : { message: t('{hours} ساعتِ {date} ({project}) حذف شد.', {
+                            hours: hoursLabel(l.minutes), date: `⁦${l.logDate}⁩`, project: shortName(l.projectTitle ?? t('عمومی'), 30),
+                          }) });
                         }}
                       >
                         <Trash2 className="size-3.5" />
@@ -426,7 +449,11 @@ export function HoursView({ data }: { data: HoursData }) {
       {editing && (
         <Panel title={tr('ویرایشِ ثبتِ {date}', { date: ltr(editing.logDate) })}>
           {/* پورتِ ویرایشِ درون‌خطیِ افزونه: تاریخ، پروژه، ساعت، دقیقه، توضیح. */}
-          <form action={edit} className="flex flex-wrap items-end gap-2" data-tour="hours-edit-form">
+          {/*
+            ⚠️ `key` ِ ردیف: با «ویرایش» ِ ردیفِ دیگر فیلدهای کنترل‌نشده متنِ ردیفِ قبلی را نگه
+            می‌داشتند و ذخیره آن را روی ردیفِ تازه می‌نوشت (۳.۲۵.۰).
+          */}
+          <form key={editing.id} action={edit} className="flex flex-wrap items-end gap-2" data-tour="hours-edit-form">
             <input type="hidden" name="logId" value={editing.id} />
             <Field>
               <FieldLabel htmlFor="e-date">{t("تاریخ")}</FieldLabel>
@@ -435,7 +462,7 @@ export function HoursView({ data }: { data: HoursData }) {
             <Field>
               <FieldLabel htmlFor="e-project">{t("پروژه")}</FieldLabel>
               <ProjectSelect
-                projects={data.projects}
+                projects={withCurrentTarget(data.projects, editing)}
                 id="e-project"
                 allowGeneral={data.canLogGeneral}
                 defaultValue={editing.projectId === null ? '' : (editing.unitEntryId === null ? String(editing.projectId) : `${editing.projectId}:${editing.unitEntryId}`)}

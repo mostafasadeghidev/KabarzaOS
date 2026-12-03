@@ -1294,7 +1294,7 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
   const ids = Array.isArray(args.recipient_user_ids) ? args.recipient_user_ids.filter((x): x is number => typeof x === 'number') : [];
   if (ids.length > 0) {
     const rows = await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids));
-    lines.push(row(tr('به'), ids.map((id) => rows.find((r) => r.id === id)?.name ?? `#${id}`).join('، ')));
+    lines.push(row(tr('به'), ids.map((id) => rows.find((r) => r.id === id)?.name ?? `#${id}`).join(tr('، '))));
   }
   if (typeof args.assignee_user_id === 'number') {
     const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, args.assignee_user_id));

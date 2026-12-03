@@ -242,9 +242,9 @@ function CombinedCode({ groups }: { groups: CombinedGroup[] }) {
                 <h4 className="text-sm font-semibold">{tr(PLACEMENT_LABELS[g.placement])}</h4>
                 <span className="text-[11px] text-muted-foreground" dir="auto">{tr(PLACEMENT_HINTS[g.placement])}</span>
               </div>
-              <CopyButton text={g.code} label={tr('کپیِ همه ({n})', { n: g.parts.length })} />
+              <CopyButton text={g.code} label={tr('کپیِ همه ({n})', { n: g.parts.length })} what={tr('کدهای «{name}»', { name: tr(PLACEMENT_LABELS[g.placement]) })} />
             </div>
-            <p className="text-xs text-muted-foreground"><bdi>{g.parts.map((p) => p.label ? `${p.title} · ${p.label}` : p.title).join('، ')}</bdi></p>
+            <p className="text-xs text-muted-foreground"><bdi>{g.parts.map((p) => p.label ? `${p.title} · ${p.label}` : p.title).join(tr('، '))}</bdi></p>
             <CodeView code={g.code} language="html" collapseAt={12} />
           </section>
         ))}

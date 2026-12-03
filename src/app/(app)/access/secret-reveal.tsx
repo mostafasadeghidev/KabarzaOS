@@ -36,7 +36,7 @@ export function SecretReveal({ grantId, load }: {
   return (
     <span className="inline-flex items-center gap-1" dir="ltr">
       {secret !== null
-        ? <CopyText value={secret} className="num text-xs" />
+        ? <CopyText value={secret} className="num text-xs" secret />
         : <span aria-hidden className="text-xs text-muted-foreground">••••••••</span>}
       <IconButton
         type="button"

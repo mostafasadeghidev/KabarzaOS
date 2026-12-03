@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
@@ -49,6 +50,13 @@ export interface Column<T> {
   numeric?: boolean;
   /** پهنای ستون (مثلاً `w-20`) — فقط در جدولِ `fixed` معنا دارد. */
   className?: string;
+}
+
+/** نامِ نمایشیِ ردیف برای توست — بیشترِ کاتالوگ‌ها `name` یا `title` یا `label` دارند. */
+function rowName(row: object): string {
+  const r = row as { name?: unknown; title?: unknown; label?: unknown };
+  const v = r.name ?? r.title ?? r.label;
+  return typeof v === 'string' ? v : '';
 }
 
 export function CatalogSection<T extends { id: number }>({
@@ -190,8 +198,11 @@ export function CatalogSection<T extends { id: number }>({
                         if (!(await confirm(deleteConfirm?.(row) ?? { title: t('حذف شود؟') }))) return;
                         startTransition(async () => {
                           const result = await deleteAction(row);
-                          if (result.error) show(t(result.error), 'error');
-                          else show(t(result.message ?? 'حذف شد.'), 'success');
+                          if (result.error) { show(t(result.error), 'error'); return; }
+                          // پیامِ کلیِ «حذف شد.» با نامِ ردیف (۳.۲۵.۰)؛ پیامِ ویژهٔ اکشن (مثلاً «غیرفعال شد؛ تاریخچه‌اش ماند») دست نمی‌خورد.
+                          const name = rowName(row);
+                          const generic = !result.message || /^(\S+ )?حذف شد\.$/.test(result.message);
+                          show(generic && name ? t('«{name}» حذف شد.', { name: shortName(name) }) : t(result.message ?? 'حذف شد.'), 'success');
                         });
                       }}
                     >

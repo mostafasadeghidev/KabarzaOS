@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { UserName } from '@/components/user-avatar';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useFormStatus } from 'react-dom';
@@ -167,7 +168,7 @@ export function AccountsView({
                           startTransition(async () => {
                             const result = await deleteAccountAction(a.id);
                             if (result.error) show(t(result.error), 'error');
-                            else show(t('حذف شد.'), 'success');
+                            else show(t('حسابِ «{name}» حذف شد.', { name: shortName(a.name) }), 'success');
                           });
                         }}
                       >

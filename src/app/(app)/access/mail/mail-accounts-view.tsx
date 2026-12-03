@@ -354,7 +354,7 @@ function HandoverDialog({ value, onClose }: { value: Handover | null; onClose: (
               {value.grantId !== null
                 ? <SecretReveal grantId={value.grantId} />
                 : value.password
-                  ? <span dir="ltr" className="font-mono"><CopyText value={value.password} /></span>
+                  ? <span dir="ltr" className="font-mono"><CopyText value={value.password} secret /></span>
                   : '—'}
             </dd>
           </dl>
@@ -535,7 +535,7 @@ function AliasDialog({ account, domain, onClose }: { account: MailAccountRow | n
             </Field>
             {account.otherAliases.length > 0 && (
               <p className="text-xs text-muted-foreground">
-                {tr('این‌ها دست نمی‌خورند:')} <span dir="ltr">{account.otherAliases.join('، ')}</span>
+                {tr('این‌ها دست نمی‌خورند:')} <span dir="ltr">{account.otherAliases.join(tr('، '))}</span>
               </p>
             )}
             <DialogFooter>
