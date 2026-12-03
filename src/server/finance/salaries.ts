@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
-import { db } from '@/db/client';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { inTx, q } from './tx';
 import {
   accounts, auditLog, currencies, memberAccountEntries, memberSalaries, salaryPayments, userRoles, users,
 } from '@/db/schema';
@@ -29,7 +29,7 @@ const SALARY_TAG = 'ledger-3';
 const PAID_NOTICE = 'salary.paid';
 
 async function audit(actor: Actor, action: string, objectId: number, after?: unknown) {
-  await db.insert(auditLog).values({
+  await q().insert(auditLog).values({
     actorType: 'user', actorId: actor.id, action, objectType: 'salary', objectId,
     before: null, after: after ?? null,
   });
@@ -40,7 +40,7 @@ function thisMonth(): string {
 }
 
 async function loadPeriod(id: number) {
-  const [row] = await db.select().from(memberSalaries).where(eq(memberSalaries.id, id));
+  const [row] = await q().select().from(memberSalaries).where(eq(memberSalaries.id, id));
   if (!row) throw new SalaryError('not_found');
   return row;
 }
@@ -51,12 +51,12 @@ async function loadPeriod(id: number) {
  */
 async function assertRange(userId: number, range: { startMonth: string; endMonth: string | null }, selfId: number | null) {
   if (range.endMonth !== null && range.endMonth < range.startMonth) throw new SalaryError('invalid_month');
-  const others = await db.select({ startMonth: memberSalaries.startMonth, endMonth: memberSalaries.endMonth })
+  const others = await q().select({ startMonth: memberSalaries.startMonth, endMonth: memberSalaries.endMonth })
     .from(memberSalaries)
     .where(and(eq(memberSalaries.userId, userId), selfId ? ne(memberSalaries.id, selfId) : undefined));
   if (others.some((o) => overlaps(o, range))) throw new SalaryError('overlap');
   if (selfId) {
-    const paid = await db.select({ month: salaryPayments.month }).from(salaryPayments).where(eq(salaryPayments.salaryId, selfId));
+    const paid = await q().select({ month: salaryPayments.month }).from(salaryPayments).where(eq(salaryPayments.salaryId, selfId));
     if (paid.some((p) => p.month < range.startMonth || (range.endMonth !== null && p.month > range.endMonth))) {
       throw new SalaryError('paid_outside');
     }
@@ -87,7 +87,7 @@ export async function startSalary(actor: Actor, raw: SalaryInput): Promise<numbe
   const amount = parseSalaryAmount(raw.amount);
   const payDay = parsePayDay(raw.payDay);
   await assertRange(raw.userId, range, null);
-  const [row] = await db.insert(memberSalaries).values({
+  const [row] = await q().insert(memberSalaries).values({
     userId: raw.userId,
     amount,
     currencyId: raw.currencyId,
@@ -110,7 +110,7 @@ export async function updateSalary(actor: Actor, id: number, raw: Omit<SalaryInp
   const payDay = parsePayDay(raw.payDay);
   if (raw.currencyId !== row.currencyId && await hasPayments(id)) throw new SalaryError('currency_locked');
   await assertRange(row.userId, range, id);
-  await db.update(memberSalaries).set({
+  await q().update(memberSalaries).set({
     amount, currencyId: raw.currencyId, payDay, accountId: raw.accountId || null, ...range,
     note: raw.note.trim(), updatedAt: new Date(),
   }).where(eq(memberSalaries.id, id));
@@ -123,7 +123,7 @@ export async function stopSalary(actor: Actor, id: number, lastMonth: string): P
   const row = await loadPeriod(id);
   const endMonth = monthOf(lastMonth);
   await assertRange(row.userId, { startMonth: row.startMonth, endMonth }, id);
-  await db.update(memberSalaries).set({ endMonth, updatedAt: new Date() }).where(eq(memberSalaries.id, id));
+  await q().update(memberSalaries).set({ endMonth, updatedAt: new Date() }).where(eq(memberSalaries.id, id));
   await audit(actor, 'salary.stop', id, { userId: row.userId, endMonth });
 }
 
@@ -139,12 +139,12 @@ export async function changeSalaryAmount(actor: Actor, id: number, fromMonth: st
   const amount = parseSalaryAmount(rawAmount);
   if (from < row.startMonth || (row.endMonth !== null && from > row.endMonth)) throw new SalaryError('invalid_month');
   if (from === row.startMonth) {
-    await db.update(memberSalaries).set({ amount, updatedAt: new Date() }).where(eq(memberSalaries.id, id));
+    await q().update(memberSalaries).set({ amount, updatedAt: new Date() }).where(eq(memberSalaries.id, id));
     await audit(actor, 'salary.update', id, { amount });
     return id;
   }
-  await db.update(memberSalaries).set({ endMonth: addMonths(from, -1), updatedAt: new Date() }).where(eq(memberSalaries.id, id));
-  const [next] = await db.insert(memberSalaries).values({
+  await q().update(memberSalaries).set({ endMonth: addMonths(from, -1), updatedAt: new Date() }).where(eq(memberSalaries.id, id));
+  const [next] = await q().insert(memberSalaries).values({
     userId: row.userId,
     amount,
     currencyId: row.currencyId,
@@ -155,7 +155,7 @@ export async function changeSalaryAmount(actor: Actor, id: number, fromMonth: st
     note: row.note,
     createdBy: actor.id,
   }).returning({ id: memberSalaries.id });
-  await db.update(salaryPayments).set({ salaryId: next!.id })
+  await q().update(salaryPayments).set({ salaryId: next!.id })
     .where(and(eq(salaryPayments.salaryId, id), gte(salaryPayments.month, from)));
   await audit(actor, 'salary.change', next!.id, { previous: id, fromMonth: from, amount });
   return next!.id;
@@ -166,12 +166,12 @@ export async function deleteSalary(actor: Actor, id: number): Promise<void> {
   assertCanManage(actor, 'finance');
   const row = await loadPeriod(id);
   if (await hasPayments(id)) throw new SalaryError('has_payments');
-  await db.delete(memberSalaries).where(eq(memberSalaries.id, id));
+  await q().delete(memberSalaries).where(eq(memberSalaries.id, id));
   await audit(actor, 'salary.delete', id, { userId: row.userId, amount: row.amount, startMonth: row.startMonth, endMonth: row.endMonth });
 }
 
 async function hasPayments(salaryId: number): Promise<boolean> {
-  return (await db.select({ id: salaryPayments.id }).from(salaryPayments).where(eq(salaryPayments.salaryId, salaryId)).limit(1)).length > 0;
+  return (await q().select({ id: salaryPayments.id }).from(salaryPayments).where(eq(salaryPayments.salaryId, salaryId)).limit(1)).length > 0;
 }
 
 function parseSalaryAmount(raw: string): string {
@@ -209,38 +209,46 @@ export async function paySalary(actor: Actor, raw: PayInput): Promise<number> {
   const period = await loadPeriod(raw.salaryId);
   const month = monthOf(raw.month);
   if (!periodFor([period], month)) throw new SalaryError('not_due');
-  const [paid] = await db.select({ id: salaryPayments.id }).from(salaryPayments)
-    .where(and(eq(salaryPayments.userId, period.userId), eq(salaryPayments.month, month))).limit(1);
-  if (paid) throw new SalaryError('already_paid');
+  /**
+   * ⚠️ از اینجا تا ثبتِ قسط همه در یک تراکنش (ممیزیِ ۲۰۲۶-۱۲): پیش از این اگر
+   * درجِ ردیفِ حقوق (یکتاییِ ماه) شکست می‌خورد، ردیفِ برداشتِ دفتر یتیم می‌ماند.
+   * قفلِ مشورتیِ «عضو+ماه» دو پرداختِ هم‌زمان را پشتِ هم می‌نشاند تا دومی
+   * «قبلاً پرداخت شده» ببیند، نه خطای خامِ دیتابیس.
+   */
+  const done = await inTx(async () => {
+    await q().execute(sql`select pg_advisory_xact_lock(hashtext(${`salary:${period.userId}:${month}`}))`);
+    const [paid] = await q().select({ id: salaryPayments.id }).from(salaryPayments)
+      .where(and(eq(salaryPayments.userId, period.userId), eq(salaryPayments.month, month))).limit(1);
+    if (paid) throw new SalaryError('already_paid');
 
-  const bonus = parseOptional(raw.bonus);
-  const deduction = parseOptional(raw.deduction);
-  const installment = parseOptional(raw.installment);
-  const net = netOf(period.amount, bonus, deduction, installment);
-  if (!(Number(net) > 0)) throw new SalaryError('net_not_positive');
-  const name = await assertMember(period.userId).catch(() => { throw new SalaryError('not_member'); });
-  if (Number(installment) > 0) assertWithinBalance(await balanceOf(period.userId, period.currencyId), installment);
+    const bonus = parseOptional(raw.bonus);
+    const deduction = parseOptional(raw.deduction);
+    const installment = parseOptional(raw.installment);
+    const net = netOf(period.amount, bonus, deduction, installment);
+    if (!(Number(net) > 0)) throw new SalaryError('net_not_positive');
+    const name = await assertMember(period.userId).catch(() => { throw new SalaryError('not_member'); });
+    if (Number(installment) > 0) assertWithinBalance(await balanceOf(period.userId, period.currencyId), installment);
 
-  const note = raw.note.trim();
-  const label = month.slice(0, 7);
-  const ledgerId = await createEntry(actor, {
-    accountId: raw.accountId,
-    entryDate: raw.paidAt,
-    direction: 'out',
-    amount: net,
-    currencyId: period.currencyId,
-    description: [`حقوقِ ${name} — ${label}`, note].filter(Boolean).join(' — '),
-    projectId: null,
-    tagIds: await tagBySlug(SALARY_TAG),
-    officeId: null,
-    payerUserId: null,
-    payerLabel: '',
-    receiverUserId: period.userId,
-    receiverLabel: '',
-    skipMirror: true,
+    const note = raw.note.trim();
+    const label = month.slice(0, 7);
+    const ledgerId = await createEntry(actor, {
+      accountId: raw.accountId,
+      entryDate: raw.paidAt,
+      direction: 'out',
+      amount: net,
+      currencyId: period.currencyId,
+      description: [`حقوقِ ${name} — ${label}`, note].filter(Boolean).join(' — '),
+      projectId: null,
+      tagIds: await tagBySlug(SALARY_TAG),
+      officeId: null,
+      payerUserId: null,
+      payerLabel: '',
+      receiverUserId: period.userId,
+      receiverLabel: '',
+      skipMirror: true,
   });
 
-  const [row] = await db.insert(salaryPayments).values({
+  const [row] = await q().insert(salaryPayments).values({
     salaryId: period.id,
     userId: period.userId,
     month,
@@ -257,7 +265,7 @@ export async function paySalary(actor: Actor, raw: PayInput): Promise<number> {
   }).returning({ id: salaryPayments.id });
 
   if (Number(installment) > 0) {
-    await db.insert(memberAccountEntries).values({
+    await q().insert(memberAccountEntries).values({
       userId: period.userId,
       kind: 'offset',
       amount: installment,
@@ -271,6 +279,9 @@ export async function paySalary(actor: Actor, raw: PayInput): Promise<number> {
   }
 
   await audit(actor, 'salary.pay', row!.id, { userId: period.userId, month, net, bonus, deduction, installment, ledgerId });
+  return { id: row!.id, net, label };
+  });
+  const { net, label } = done;
   if (period.userId !== actor.id) {
     await notify([period.userId], {
       type: PAID_NOTICE,
@@ -282,19 +293,19 @@ export async function paySalary(actor: Actor, raw: PayInput): Promise<number> {
       url: '/my-money#salary',
     });
   }
-  return row!.id;
+  return done.id;
 }
 
 /** برگرداندنِ پرداختِ یک ماه — ردیفِ دفتر و قسطِ قرض هم با آن می‌روند (cascade). */
 export async function unpaySalary(actor: Actor, paymentId: number): Promise<void> {
   assertCanManage(actor, 'finance');
-  const [row] = await db.select().from(salaryPayments).where(eq(salaryPayments.id, paymentId));
+  const [row] = await q().select().from(salaryPayments).where(eq(salaryPayments.id, paymentId));
   if (!row) throw new SalaryError('not_found');
   if (row.ledgerId) {
     await deleteEntry(actor, row.ledgerId);
   } else {
     assertDeletable(await currentLockDate(), row.paidAt);
-    await db.delete(salaryPayments).where(eq(salaryPayments.id, paymentId));
+    await q().delete(salaryPayments).where(eq(salaryPayments.id, paymentId));
   }
   await audit(actor, 'salary.unpay', paymentId, { userId: row.userId, month: row.month, net: row.netAmount });
 }
@@ -304,10 +315,10 @@ export async function unpaySalary(actor: Actor, paymentId: number): Promise<void
  * اختلافِ مبلغ به پاداش (بیشتر) یا کسر (کمتر) می‌رود تا جمعِ ریز درست بماند.
  */
 export async function syncSalaryPayment(ledgerId: number, entry: { amount: string; entryDate: string }): Promise<void> {
-  const [row] = await db.select().from(salaryPayments).where(eq(salaryPayments.ledgerId, ledgerId));
+  const [row] = await q().select().from(salaryPayments).where(eq(salaryPayments.ledgerId, ledgerId));
   if (!row) return;
   const diff = Math.round((Number(entry.amount) - Number(row.netAmount)) * 10000) / 10000;
-  await db.update(salaryPayments).set({
+  await q().update(salaryPayments).set({
     netAmount: Number(entry.amount).toFixed(4),
     paidAt: entry.entryDate,
     ...(diff > 0 ? { bonus: (Number(row.bonus) + diff).toFixed(4) } : {}),
@@ -352,7 +363,7 @@ const paymentColumns = {
 };
 
 async function loadPeriods(userId?: number) {
-  const rows = await db.select(periodColumns).from(memberSalaries)
+  const rows = await q().select(periodColumns).from(memberSalaries)
     .leftJoin(currencies, eq(currencies.id, memberSalaries.currencyId))
     .leftJoin(accounts, eq(accounts.id, memberSalaries.accountId))
     .where(userId ? eq(memberSalaries.userId, userId) : undefined)
@@ -361,7 +372,7 @@ async function loadPeriods(userId?: number) {
 }
 
 async function loadPayments(userId?: number) {
-  const rows = await db.select(paymentColumns).from(salaryPayments)
+  const rows = await q().select(paymentColumns).from(salaryPayments)
     .leftJoin(currencies, eq(currencies.id, salaryPayments.currencyId))
     .where(userId ? eq(salaryPayments.userId, userId) : undefined)
     .orderBy(desc(salaryPayments.month));
@@ -394,16 +405,16 @@ export async function listSalaries(actor: Actor) {
   const [periods, payments, members, debts] = await Promise.all([
     loadPeriods(),
     loadPayments(),
-    db.selectDistinct({ id: users.id, name: users.name }).from(users)
+    q().selectDistinct({ id: users.id, name: users.name }).from(users)
       .innerJoin(userRoles, eq(userRoles.userId, users.id))
       .where(and(eq(userRoles.role, 'member'), isNull(users.deletedAt)))
       .orderBy(asc(users.name)),
-    db.select({ userId: memberAccountEntries.userId, kind: memberAccountEntries.kind, amount: memberAccountEntries.amount, currencyId: memberAccountEntries.currencyId })
+    q().select({ userId: memberAccountEntries.userId, kind: memberAccountEntries.kind, amount: memberAccountEntries.amount, currencyId: memberAccountEntries.currencyId })
       .from(memberAccountEntries),
   ]);
   const known = new Set(members.map((m) => m.id));
   const missing = [...new Set(periods.map((p) => p.userId))].filter((id) => !known.has(id));
-  const former = missing.length === 0 ? [] : await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, missing));
+  const former = missing.length === 0 ? [] : await q().select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, missing));
   const today = new Date().toISOString().slice(0, 10);
 
   return [...members, ...former].map((m) => {

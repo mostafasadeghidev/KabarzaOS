@@ -6,7 +6,7 @@ import { loadActor } from '@/server/auth';
 import { payoutLevel } from '@/server/finance/payouts';
 import { format } from '@/domain/money/money';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { db } from '@/db/client';
+import { inTx, q } from './tx';
 import {
   auditLog, currencies, paymentRequests, projectMembers, projectPayments, projects, tags, timelogs, unitEntries, unitPayments, users, ledger,
 } from '@/db/schema';
@@ -22,7 +22,7 @@ import {
   availableToRequest, canCancelRequest, canDeleteUnit, isValidQuantity,
   OPEN_STATUSES, parseManualAmount, unitAmount, validateRequest, type RequestRejection,
 } from '@/domain/finance/member-money';
-import { contractBalance, paidDisplay, paymentStatus } from '@/domain/team-money/payments';
+import { contractBalance, paidDisplay, paymentStatus, sumIn } from '@/domain/team-money/payments';
 import { myPayoutsOn, statusTags } from '@/server/projects/repository';
 import { canManageProject } from '@/server/projects/authority';
 import { effectivePayType, isUnitMember } from '@/domain/projects/pay-type';
@@ -40,7 +40,7 @@ export class MemberMoneyError extends Error {
 }
 
 async function audit(actor: Actor, action: string, objectId: number, after?: unknown) {
-  await db.insert(auditLog).values({
+  await q().insert(auditLog).values({
     actorType: 'user',
     actorId: actor.id,
     action,
@@ -61,7 +61,7 @@ async function projectContext(
    */
   options: { projectManager?: boolean } = {},
 ) {
-  const rows = await db
+  const rows = await q()
     .select({
       id: projects.id,
       scope: projects.scope,
@@ -83,7 +83,7 @@ async function projectContext(
   const canManage = canManageSection(actor, 'projects')
     || (options.projectManager === true && await canManageProject(actor, projectId));
   if (!canManage) {
-    const member = await db.select({ id: projectMembers.id }).from(projectMembers)
+    const member = await q().select({ id: projectMembers.id }).from(projectMembers)
       .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, actor.id)));
     if (member.length === 0) throw new ForbiddenError('project.forbidden');
   }
@@ -104,7 +104,7 @@ export async function listUnitEntries(actor: Actor, projectId: number) {
   const { canManage } = await projectContext(actor, projectId);
   const work = alias(tags, 'unit_work_status');
 
-  const rows = await db
+  const rows = await q()
     .select({
       id: unitEntries.id,
       userId: unitEntries.userId,
@@ -138,7 +138,7 @@ export async function listUnitEntries(actor: Actor, projectId: number) {
 
   // درخواست‌های بازِ همین ردیف‌ها — یک کوئری، نه یکی برای هر ردیف.
   const ids = rows.map((r) => r.id);
-  const open = ids.length === 0 ? [] : await db
+  const open = ids.length === 0 ? [] : await q()
     .select({ unitEntryId: paymentRequests.unitEntryId, id: paymentRequests.id, status: paymentRequests.status })
     .from(paymentRequests)
     .where(and(
@@ -149,7 +149,7 @@ export async function listUnitEntries(actor: Actor, projectId: number) {
   const openByEntry = new Map(open.map((o) => [o.unitEntryId!, o]));
 
   // قسط‌ها (۲.۲۵.۰) — یک کوئری؛ تاریخ و مبلغِ هر قسط کنارِ ردیف دیده می‌شود.
-  const installments = ids.length === 0 ? [] : await db
+  const installments = ids.length === 0 ? [] : await q()
     .select({ unitEntryId: unitPayments.unitEntryId, amount: unitPayments.amount, paidAt: unitPayments.paidAt })
     .from(unitPayments)
     .where(inArray(unitPayments.unitEntryId, ids))
@@ -166,7 +166,7 @@ export async function listUnitEntries(actor: Actor, projectId: number) {
 
 /** جمعِ پرداخت‌نشدهٔ خودِ کاربر در یک پروژه. */
 export async function myUnpaidUnits(actor: Actor, projectId: number): Promise<string> {
-  const rows = await db
+  const rows = await q()
     // مانده، نه کلِ مبلغ (۲.۲۵.۰) — قسطِ پرداخت‌شده دیگر «پرداخت‌نشده» نیست.
     .select({ total: sql<string>`coalesce(sum(${unitEntries.amount} - ${unitEntries.paidAmount}), 0)::text` })
     .from(unitEntries)
@@ -222,7 +222,7 @@ export async function addUnitEntry(
    */
   const targetId = canManage && input.userId > 0 ? input.userId : actor.id;
 
-  const memberships = await db
+  const memberships = await q()
     .select({ unitRate: projectMembers.unitRate, currencyId: projectMembers.currencyId, payType: projectMembers.payType })
     .from(projectMembers)
     .where(and(eq(projectMembers.projectId, input.projectId), eq(projectMembers.userId, targetId)))
@@ -255,7 +255,7 @@ export async function addUnitEntry(
     throw new MemberMoneyError('name_taken');
   }
 
-  const rows = await db.insert(unitEntries).values({
+  const rows = await q().insert(unitEntries).values({
     projectId: input.projectId,
     userId: targetId,
     name: entryName.name,
@@ -280,7 +280,7 @@ export async function addUnitEntry(
 
 /** وضعیت باید واقعاً از نوعِ `project_status` باشد — وگرنه هر تگی وضعیت می‌شد. */
 async function validStatus(statusTagId: number): Promise<number> {
-  const rows = await db.select({ id: tags.id }).from(tags)
+  const rows = await q().select({ id: tags.id }).from(tags)
     .where(and(eq(tags.id, statusTagId), eq(tags.type, 'project_status')));
   if (rows.length === 0) throw new MemberMoneyError('status_invalid');
   return statusTagId;
@@ -296,7 +296,7 @@ export async function unitStatusOptions() {
  * ⚠️ فقط ردیف؛ وضعیتِ خودِ پروژهٔ تعدادی دست نمی‌خورد. `null` = بی‌وضعیت.
  */
 export async function setUnitEntryStatus(actor: Actor, entryId: number, statusTagId: number | null) {
-  const rows = await db.select().from(unitEntries).where(eq(unitEntries.id, entryId));
+  const rows = await q().select().from(unitEntries).where(eq(unitEntries.id, entryId));
   const row = rows[0];
   if (!row) throw new MemberMoneyError('not_yours');
   const { canManage, isFrozen } = await projectContext(actor, row.projectId, { projectManager: true });
@@ -304,13 +304,13 @@ export async function setUnitEntryStatus(actor: Actor, entryId: number, statusTa
   if (isFrozen) throw new MemberMoneyError('frozen');
   const next = statusTagId === null ? null : await validStatus(statusTagId);
 
-  await db.update(unitEntries).set({ workStatusTagId: next, updatedAt: new Date() }).where(eq(unitEntries.id, entryId));
+  await q().update(unitEntries).set({ workStatusTagId: next, updatedAt: new Date() }).where(eq(unitEntries.id, entryId));
   await audit(actor, 'unit.status', entryId, { before: row.workStatusTagId, after: next });
 }
 
 /** آیا این نام (بی‌توجه به بزرگی/کوچکیِ حرف) در این پروژه برای ردیفِ دیگری هست؟ */
 async function entryNameTaken(projectId: number, name: string, exceptId?: number): Promise<boolean> {
-  const rows = await db.select({ id: unitEntries.id }).from(unitEntries).where(and(
+  const rows = await q().select({ id: unitEntries.id }).from(unitEntries).where(and(
     eq(unitEntries.projectId, projectId),
     sql`lower(${unitEntries.name}) = lower(${name})`,
     exceptId === undefined ? sql`true` : sql`${unitEntries.id} <> ${exceptId}`,
@@ -324,7 +324,7 @@ async function entryNameTaken(projectId: number, name: string, exceptId?: number
  * مهم نیست چون نام مبلغ نیست.
  */
 export async function renameUnitEntry(actor: Actor, entryId: number, rawName: string) {
-  const rows = await db.select().from(unitEntries).where(eq(unitEntries.id, entryId));
+  const rows = await q().select().from(unitEntries).where(eq(unitEntries.id, entryId));
   const row = rows[0];
   if (!row) throw new MemberMoneyError('not_yours');
   const { canManage, isFrozen } = await projectContext(actor, row.projectId, { projectManager: true });
@@ -337,7 +337,7 @@ export async function renameUnitEntry(actor: Actor, entryId: number, rawName: st
     throw new MemberMoneyError('name_taken');
   }
 
-  await db.update(unitEntries).set({ name: entryName.name, updatedAt: new Date() }).where(eq(unitEntries.id, entryId));
+  await q().update(unitEntries).set({ name: entryName.name, updatedAt: new Date() }).where(eq(unitEntries.id, entryId));
   await audit(actor, 'unit.rename', entryId, { before: row.name, after: entryName.name });
 }
 
@@ -349,7 +349,7 @@ export async function renameUnitEntry(actor: Actor, entryId: number, rawName: st
  * پرداخت‌شده سندِ مالیِ انجام‌شده است. ⚠️ پروژهٔ منجمد هم نه.
  */
 export async function setUnitEntryAmount(actor: Actor, entryId: number, rawAmount: string) {
-  const rows = await db.select().from(unitEntries).where(eq(unitEntries.id, entryId));
+  const rows = await q().select().from(unitEntries).where(eq(unitEntries.id, entryId));
   const row = rows[0];
   if (!row) throw new MemberMoneyError('not_yours');
   const { canManage, isFrozen, project } = await projectContext(actor, row.projectId, { projectManager: true });
@@ -363,7 +363,7 @@ export async function setUnitEntryAmount(actor: Actor, entryId: number, rawAmoun
   if (manual.kind === 'ok') {
     amount = manual.amount;
   } else {
-    const membership = await db.select({ unitRate: projectMembers.unitRate, payType: projectMembers.payType }).from(projectMembers)
+    const membership = await q().select({ unitRate: projectMembers.unitRate, payType: projectMembers.payType }).from(projectMembers)
       .where(and(eq(projectMembers.projectId, row.projectId), eq(projectMembers.userId, row.userId)))
       .orderBy(projectMembers.id);
     // ردیفِ تعدادیِ عضو مقدم است (۲.۵۱.۰)؛ نبودش = همان اولین ردیف، مثلِ قبل.
@@ -373,12 +373,12 @@ export async function setUnitEntryAmount(actor: Actor, entryId: number, rawAmoun
   // ⚠️ مبلغ کمتر از قسط‌های پرداخت‌شده نمی‌شود (۲.۲۵.۰) — وگرنه «اضافه‌پرداختِ» پنهان می‌ساخت.
   if (Number(amount) < Number(row.paidAmount)) throw new MemberMoneyError('below_paid');
 
-  await db.update(unitEntries).set({ amount, updatedAt: new Date() }).where(eq(unitEntries.id, entryId));
+  await q().update(unitEntries).set({ amount, updatedAt: new Date() }).where(eq(unitEntries.id, entryId));
   await audit(actor, 'unit.amount', entryId, { before: row.amount, after: amount });
 }
 
 export async function deleteUnitEntry(actor: Actor, entryId: number) {
-  const rows = await db.select().from(unitEntries).where(eq(unitEntries.id, entryId));
+  const rows = await q().select().from(unitEntries).where(eq(unitEntries.id, entryId));
   const row = rows[0];
   if (!row) return;
 
@@ -388,7 +388,7 @@ export async function deleteUnitEntry(actor: Actor, entryId: number) {
   // ⚠️ ردیفی که قسط گرفته سندِ مالی دارد (۲.۲۵.۰): حذفش قسط‌ها را بی‌صاحب می‌کرد.
   if (Number(row.paidAmount) > 0) throw new MemberMoneyError('has_payments');
 
-  await db.delete(unitEntries).where(eq(unitEntries.id, entryId));
+  await q().delete(unitEntries).where(eq(unitEntries.id, entryId));
   await audit(actor, 'unit.delete', entryId, row);
 }
 
@@ -397,16 +397,22 @@ export async function deleteUnitEntry(actor: Actor, entryId: number) {
  * ------------------------------------------------------------------ */
 
 /** جمعِ درخواست‌های بازِ کاربر روی یک پروژه. */
-async function outstandingTotal(userId: number, projectId: number): Promise<string> {
-  const rows = await db
-    .select({ total: sql<string>`coalesce(sum(${paymentRequests.amount}), 0)::text` })
-    .from(paymentRequests)
-    .where(and(
-      eq(paymentRequests.userId, userId),
-      eq(paymentRequests.projectId, projectId),
-      inArray(paymentRequests.status, [...OPEN_STATUSES]),
-    ));
-  return rows[0]?.total ?? '0';
+async function outstandingTotal(userId: number, projectId: number, contractCurrencyId: number | null): Promise<string> {
+  const [rows, { source }] = await Promise.all([
+    q().select({ amount: paymentRequests.amount, currencyId: paymentRequests.currencyId })
+      .from(paymentRequests)
+      .where(and(
+        eq(paymentRequests.userId, userId),
+        eq(paymentRequests.projectId, projectId),
+        inArray(paymentRequests.status, [...OPEN_STATUSES]),
+      )),
+    rateSource(),
+  ]);
+  /**
+   * ⚠️ در ارزِ **قرارداد** (ممیزیِ ۲۰۲۶-۱۲): درخواستِ کارکرد به ارزِ کارکرد ثبت
+   * می‌شود و جمعِ خامش با درخواستِ ارزِ قرارداد سقف را غلط می‌ساخت.
+   */
+  return sumIn(source, rows, contractCurrencyId).toFixed(4);
 }
 
 /**
@@ -427,12 +433,12 @@ export async function contractSummary(userId: number, projectId: number): Promis
   agreed: string; paid: string; remaining: string; currencyId: number | null;
 }> {
   const [memberRows, payoutRows, projectRows, fx] = await Promise.all([
-    db.select({ agreed: projectMembers.agreedAmount, currencyId: projectMembers.currencyId })
+    q().select({ agreed: projectMembers.agreedAmount, currencyId: projectMembers.currencyId })
       .from(projectMembers)
       .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
       .orderBy(asc(projectMembers.id)),
 
-    db.select({
+    q().select({
       amount: projectPayments.amount,
       currencyId: projectPayments.currencyId,
       amountSettled: projectPayments.amountSettled,
@@ -445,7 +451,7 @@ export async function contractSummary(userId: number, projectId: number): Promis
         eq(projectPayments.direction, 'member_payout'),
       )),
 
-    db.select({ currencyId: projects.currencyId }).from(projects).where(eq(projects.id, projectId)),
+    q().select({ currencyId: projects.currencyId }).from(projects).where(eq(projects.id, projectId)),
     rateSource(),
   ]);
 
@@ -469,9 +475,9 @@ export async function myRequests(actor: Actor, projectId: number) {
   const summary = await contractSummary(actor.id, projectId);
   const remaining = summary.remaining;
   const [contractCurrency] = summary.currencyId
-    ? await db.select({ code: currencies.code }).from(currencies).where(eq(currencies.id, summary.currencyId))
+    ? await q().select({ code: currencies.code }).from(currencies).where(eq(currencies.id, summary.currencyId))
     : [];
-  const rows = await db
+  const rows = await q()
     .select({
       id: paymentRequests.id,
       amount: paymentRequests.amount,
@@ -489,7 +495,7 @@ export async function myRequests(actor: Actor, projectId: number) {
     .orderBy(desc(paymentRequests.id));
 
   const [outstanding, payouts] = await Promise.all([
-    outstandingTotal(actor.id, projectId),
+    outstandingTotal(actor.id, projectId, summary.currencyId),
     // پورتِ فهرستِ «پرداختی‌های شما» — ردیف‌های واقعیِ حسابداری، نه فقط درخواست‌ها.
     myPayoutsOn(actor.id, projectId),
   ]);
@@ -522,58 +528,65 @@ export async function createRequest(
 ) {
   const { project } = await projectContext(actor, input.projectId);
 
-  // ⚠️ هر دو عدد سمتِ سرور خوانده می‌شوند؛ فرم فقط مبلغِ درخواستی را می‌دهد.
-  const [summary, outstanding] = await Promise.all([
-    contractSummary(actor.id, input.projectId),
-    outstandingTotal(actor.id, input.projectId),
-  ]);
-  const available = availableToRequest(summary.remaining, outstanding);
+  /**
+   * ⚠️ سنجشِ سقف و درج در یک تراکنش با قفلِ مشورتیِ «عضو+پروژه» (ممیزیِ ۲۰۲۶-۱۲):
+   * دو درخواستِ هم‌زمان هر دو «قابلِ درخواست»ِ کامل را می‌دیدند و جمعشان از
+   * مانده بیشتر می‌شد. اعلان پس از ثبت می‌رود.
+   */
+  const id = await inTx(async () => {
+    await q().execute(sql`select pg_advisory_xact_lock(hashtext(${`payreq:${actor.id}:${input.projectId}`}))`);
+    // ⚠️ هر دو عدد سمتِ سرور خوانده می‌شوند؛ فرم فقط مبلغِ درخواستی را می‌دهد.
+    const summary = await contractSummary(actor.id, input.projectId);
+    const outstanding = await outstandingTotal(actor.id, input.projectId, summary.currencyId);
+    const available = availableToRequest(summary.remaining, outstanding);
 
-  let hasOpenForUnit = false;
-  if (input.unitEntryId) {
-    /**
-     * ⚠️ ردیفِ کارکرد باید مالِ خودِ همین عضو و همین پروژه باشد (۲.۵۷.۰): پیش از
-     * این شناسه از فرم پذیرفته می‌شد و عضو می‌توانست ردیفِ کسِ دیگری را
-     * «درخواست‌شده» کند — آن ردیف دیگر برای صاحبش درخواست‌شدنی نبود.
-     */
-    const [own] = await db.select({ id: unitEntries.id }).from(unitEntries).where(and(
-      eq(unitEntries.id, input.unitEntryId),
-      eq(unitEntries.userId, actor.id),
-      eq(unitEntries.projectId, input.projectId),
-    ));
-    if (!own) throw new MemberMoneyError('not_yours');
-    const open = await db.select({ id: paymentRequests.id }).from(paymentRequests)
-      .where(and(
-        eq(paymentRequests.unitEntryId, input.unitEntryId),
-        inArray(paymentRequests.status, [...OPEN_STATUSES]),
-      ));
-    hasOpenForUnit = open.length > 0;
-  }
+    let hasOpenForUnit = false;
+    if (input.unitEntryId) {
+      /**
+       * ⚠️ ردیفِ کارکرد باید مالِ خودِ همین عضو و همین پروژه باشد (۲.۵۷.۰): پیش از
+       * این شناسه از فرم پذیرفته می‌شد و عضو می‌توانست ردیفِ کسِ دیگری را
+       * «درخواست‌شده» کند — آن ردیف دیگر برای صاحبش درخواست‌شدنی نبود.
+       */
+      const [own] = await q().select({ id: unitEntries.id }).from(unitEntries).where(and(
+        eq(unitEntries.id, input.unitEntryId),
+        eq(unitEntries.userId, actor.id),
+        eq(unitEntries.projectId, input.projectId),
+      )).for('update');
+      if (!own) throw new MemberMoneyError('not_yours');
+      const open = await q().select({ id: paymentRequests.id }).from(paymentRequests)
+        .where(and(
+          eq(paymentRequests.unitEntryId, input.unitEntryId),
+          inArray(paymentRequests.status, [...OPEN_STATUSES]),
+        ));
+      hasOpenForUnit = open.length > 0;
+    }
 
-  const rejection = validateRequest({ amount: input.amount, available, hasOpenForUnit });
-  if (rejection) throw new MemberMoneyError(rejection);
+    const rejection = validateRequest({ amount: input.amount, available, hasOpenForUnit });
+    if (rejection) throw new MemberMoneyError(rejection);
 
-  const rows = await db.insert(paymentRequests).values({
-    projectId: input.projectId,
-    userId: actor.id,
-    amount: input.amount,
-    // ⚠️ ارزِ قرارداد، نه ارزِ پروژه — مانده و سقف هم در همین ارزند.
-    currencyId: summary.currencyId ?? project.currencyId ?? (await rateSource()).baseCurrencyId,
-    note: input.note.trim().slice(0, 500),
-    unitEntryId: input.unitEntryId ?? null,
-  }).returning({ id: paymentRequests.id });
+    const rows = await q().insert(paymentRequests).values({
+      projectId: input.projectId,
+      userId: actor.id,
+      amount: input.amount,
+      // ⚠️ ارزِ قرارداد، نه ارزِ پروژه — مانده و سقف هم در همین ارزند.
+      currencyId: summary.currencyId ?? project.currencyId ?? (await rateSource()).baseCurrencyId,
+      note: input.note.trim().slice(0, 500),
+      unitEntryId: input.unitEntryId ?? null,
+    }).returning({ id: paymentRequests.id });
 
-  // ردیفِ کارکرد به «درخواست‌شده» می‌رود تا دوباره درخواست نشود.
-  if (input.unitEntryId) {
-    await db.update(unitEntries).set({ status: 'requested', updatedAt: new Date() })
-      .where(eq(unitEntries.id, input.unitEntryId));
-  }
+    // ردیفِ کارکرد به «درخواست‌شده» می‌رود تا دوباره درخواست نشود.
+    if (input.unitEntryId) {
+      await q().update(unitEntries).set({ status: 'requested', updatedAt: new Date() })
+        .where(eq(unitEntries.id, input.unitEntryId));
+    }
 
-  await audit(actor, 'request.create', rows[0]!.id, input);
-  await notifyPaymentRequested(actor.id, {
-    projectId: input.projectId, amount: input.amount, requestId: rows[0]!.id,
+    await audit(actor, 'request.create', rows[0]!.id, input);
+    return rows[0]!.id;
   });
-  return rows[0]!.id;
+  await notifyPaymentRequested(actor.id, {
+    projectId: input.projectId, amount: input.amount, requestId: id,
+  });
+  return id;
 }
 
 /**
@@ -588,10 +601,10 @@ async function notifyPaymentRequested(
 ) {
   const [managers, project, member] = await Promise.all([
     managerIds(),
-    db.select({ title: projects.title, currency: currencies.code }).from(projects)
+    q().select({ title: projects.title, currency: currencies.code }).from(projects)
       .leftJoin(currencies, eq(currencies.id, projects.currencyId))
       .where(eq(projects.id, input.projectId)),
-    db.select({ name: users.name }).from(users).where(eq(users.id, actorId)),
+    q().select({ name: users.name }).from(users).where(eq(users.id, actorId)),
   ]);
 
   /**
@@ -621,47 +634,49 @@ async function notifyPaymentRequested(
 
 /** درخواستِ کارکرد — مبلغش خودِ ردیف است، پس سقف را دور نمی‌زند. */
 export async function requestForUnit(actor: Actor, entryId: number) {
-  const rows = await db.select().from(unitEntries).where(eq(unitEntries.id, entryId));
-  const row = rows[0];
-  if (!row) throw new MemberMoneyError('not_yours');
-  if (row.userId !== actor.id) throw new MemberMoneyError('not_yours');
+  // ⚠️ تراکنش + قفلِ ردیفِ کارکرد: دو کلیکِ هم‌زمان دو درخواست برای یک کارکرد می‌ساختند.
+  const done = await inTx(async () => {
+    const rows = await q().select().from(unitEntries).where(eq(unitEntries.id, entryId)).for('update');
+    const row = rows[0];
+    if (!row) throw new MemberMoneyError('not_yours');
+    if (row.userId !== actor.id) throw new MemberMoneyError('not_yours');
 
-  const { isFrozen, project } = await projectContext(actor, row.projectId);
-  if (isFrozen) throw new MemberMoneyError('frozen');
+    const { isFrozen, project } = await projectContext(actor, row.projectId);
+    if (isFrozen) throw new MemberMoneyError('frozen');
 
-  /**
-   * ⚠️ کارکردِ بی‌مبلغ (عضوی که نرخِ واحد ندارد) درخواستِ صفر می‌ساخت که
-   * فقط صفِ حسابدار را پر می‌کرد. همان گاردِ مسیرِ عمومی (`validateRequest`).
-   */
-  if (!(Number(row.amount) > 0)) throw new MemberMoneyError('amount_invalid');
-  // درخواست = ماندهٔ ردیف (۲.۲۵.۰)، نه کلِ مبلغ — قسط‌های پرداخت‌شده دوباره خواسته نشوند.
-  const remaining = unitRemaining(row.amount, row.paidAmount);
-  if (!(remaining > 0)) throw new MemberMoneyError('amount_invalid');
+    /**
+     * ⚠️ کارکردِ بی‌مبلغ (عضوی که نرخِ واحد ندارد) درخواستِ صفر می‌ساخت که
+     * فقط صفِ حسابدار را پر می‌کرد. همان گاردِ مسیرِ عمومی (`validateRequest`).
+     */
+    if (!(Number(row.amount) > 0)) throw new MemberMoneyError('amount_invalid');
+    // درخواست = ماندهٔ ردیف (۲.۲۵.۰)، نه کلِ مبلغ — قسط‌های پرداخت‌شده دوباره خواسته نشوند.
+    const remaining = unitRemaining(row.amount, row.paidAmount);
+    if (!(remaining > 0)) throw new MemberMoneyError('amount_invalid');
 
-  const open = await db.select({ id: paymentRequests.id }).from(paymentRequests)
-    .where(and(
-      eq(paymentRequests.unitEntryId, entryId),
-      inArray(paymentRequests.status, [...OPEN_STATUSES]),
-    ));
-  if (open.length > 0) throw new MemberMoneyError('already_open');
+    const open = await q().select({ id: paymentRequests.id }).from(paymentRequests)
+      .where(and(
+        eq(paymentRequests.unitEntryId, entryId),
+        inArray(paymentRequests.status, [...OPEN_STATUSES]),
+      ));
+    if (open.length > 0) throw new MemberMoneyError('already_open');
 
-  const inserted = await db.insert(paymentRequests).values({
-    projectId: row.projectId,
-    userId: actor.id,
-    amount: remaining.toFixed(4),
-    currencyId: row.currencyId ?? project.currencyId,
-    note: `کارکردِ ${row.entryDate}`,
-    unitEntryId: entryId,
-  }).returning({ id: paymentRequests.id });
+    const inserted = await q().insert(paymentRequests).values({
+      projectId: row.projectId,
+      userId: actor.id,
+      amount: remaining.toFixed(4),
+      currencyId: row.currencyId ?? project.currencyId,
+      note: `کارکردِ ${row.entryDate}`,
+      unitEntryId: entryId,
+    }).returning({ id: paymentRequests.id });
 
-  await db.update(unitEntries).set({ status: 'requested', updatedAt: new Date() })
-    .where(eq(unitEntries.id, entryId));
+    await q().update(unitEntries).set({ status: 'requested', updatedAt: new Date() })
+      .where(eq(unitEntries.id, entryId));
 
-  await audit(actor, 'request.create', inserted[0]!.id, { entryId });
-  await notifyPaymentRequested(actor.id, {
-    projectId: row.projectId, amount: remaining.toFixed(4), requestId: inserted[0]!.id,
+    await audit(actor, 'request.create', inserted[0]!.id, { entryId });
+    return { id: inserted[0]!.id, projectId: row.projectId, amount: remaining.toFixed(4) };
   });
-  return inserted[0]!.id;
+  await notifyPaymentRequested(actor.id, { projectId: done.projectId, amount: done.amount, requestId: done.id });
+  return done.id;
 }
 
 /**
@@ -670,17 +685,17 @@ export async function requestForUnit(actor: Actor, entryId: number) {
  * حسابدار است و پس‌گرفتنش یعنی دور زدنِ او.
  */
 export async function cancelRequest(actor: Actor, requestId: number) {
-  const rows = await db.select().from(paymentRequests).where(eq(paymentRequests.id, requestId));
+  const rows = await q().select().from(paymentRequests).where(eq(paymentRequests.id, requestId));
   const row = rows[0];
   if (!row) return;
   if (row.userId !== actor.id) throw new MemberMoneyError('not_yours');
   if (!canCancelRequest(row.status)) throw new MemberMoneyError('already_open');
 
-  await db.delete(paymentRequests).where(eq(paymentRequests.id, requestId));
+  await q().delete(paymentRequests).where(eq(paymentRequests.id, requestId));
 
   // ردیفِ کارکرد به حالتِ پرداخت‌نشده برمی‌گردد تا دوباره قابلِ درخواست شود.
   if (row.unitEntryId) {
-    await db.update(unitEntries).set({ status: 'unpaid', updatedAt: new Date() })
+    await q().update(unitEntries).set({ status: 'unpaid', updatedAt: new Date() })
       .where(eq(unitEntries.id, row.unitEntryId));
   }
 
