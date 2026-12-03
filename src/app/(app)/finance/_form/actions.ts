@@ -15,8 +15,10 @@ import { removeFiles, storeReceipt } from '@/server/files/service';
 import { getT } from '@/i18n/server';
 import { ltr } from '@/i18n/bidi';
 import { MissingRateError } from '@/domain/ledger/amounts';
-import { assertUnitPayable, markUnitPaid, makeRecurringFromEntry, PayoutError } from '@/server/finance/payouts';
-import { INSTALLMENT_MESSAGES, installmentPart, UnitInstallmentError } from '@/domain/team-money/unit-installments';
+import { createEntryPayingUnit, makeRecurringFromEntry, PayoutError } from '@/server/finance/payouts';
+import { INSTALLMENT_MESSAGES, UnitInstallmentError } from '@/domain/team-money/unit-installments';
+import { ENTRY_GUARD_ERRORS, EntryGuardError } from '@/domain/finance/entry-guards';
+import { MEMBER_ACCOUNT_MESSAGES, MemberAccountError } from '@/domain/team-money/member-account';
 
 /** اقدام‌های حسابداری. گاردها همه در سرویس‌اند (R-ARCH-01). */
 
@@ -97,6 +99,8 @@ async function explain(error: unknown, fallback: string): Promise<string> {
     return 'کارکرد پیدا نشد.';
   }
   if (error instanceof UnitInstallmentError) return INSTALLMENT_MESSAGES[error.code];
+  if (error instanceof EntryGuardError) return ENTRY_GUARD_ERRORS[error.code];
+  if (error instanceof MemberAccountError) return MEMBER_ACCOUNT_MESSAGES[error.code];
   if (error instanceof SplitError) {
     if (error.code === 'sum_mismatch') return 'جمعِ سهم‌ها با مبلغِ کل برابر نیست.';
     if (error.code === 'too_few') return 'برای تقسیم دست‌کم دو پروژه لازم است.';
@@ -253,20 +257,9 @@ export async function saveEntryAction(
     if (entryId) await updateEntry(actor, entryId, input);
     else if (splits) await createSplitEntries(actor, { ...input, projectId: null }, splits);
     else {
-      // ⚠️ اعتبارسنجیِ کارکرد **پیش از** ساختِ ردیف — وگرنه ردیفِ مالی می‌ماند و کارکرد نه.
-      /**
-       * قسط (۲.۲۵.۰): عددِ «از طلبِ … کم شود» اگر به ارزِ خودِ کارکرد است، همان
-       * مبلغِ قسط است — کمتر از مانده یعنی «بخشی پرداخت‌شده». در ارزِ دیگر، کلِ مانده.
-       */
-      let unitPart: string | null = null;
-      if (fromUnit) {
-        const unit = await assertUnitPayable(actor, fromUnit, { projectId: input.projectId, receiverUserId: input.receiverUserId });
-        unitPart = input.settledCurrencyId === unit.currencyId
-          ? installmentPart(input.amountSettled, unit.amount, unit.paidAmount)
-          : unit.part;
-      }
-      const newId = await createEntry(actor, input);
-      if (fromUnit) await markUnitPaid(actor, fromUnit, newId, unitPart);
+      // ⚠️ کارکرد: سنجش + ردیف + قسط در یک تراکنش با قفلِ کارکرد (سرویس).
+      if (fromUnit) await createEntryPayingUnit(actor, input, fromUnit);
+      else await createEntry(actor, input);
       /**
        * «این هزینه را به‌عنوان هزینهٔ دوره‌ای هم ثبت کن» — پورتِ `make_recurring`:
        * قالبِ ماهانه از همین ردیف (طرف‌حساب، حساب، مبلغ، دسته)، سررسیدِ بعدی

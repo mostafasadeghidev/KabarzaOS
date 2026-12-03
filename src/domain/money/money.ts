@@ -94,7 +94,8 @@ export function formatIn(amount: Money, code: string | null | undefined): string
  */
 export function inputValue(stored: Money | null | undefined): string {
   if (stored === null || stored === undefined || stored === '') return '';
-  const trimmed = stored.replace(/0+$/, '').replace(/\.$/, '');
+  // ⚠️ صفرِ انتهایی فقط بعد از ممیز — پیش از این «100» به «1» تبدیل می‌شد.
+  const trimmed = stored.includes('.') ? stored.replace(/0+$/, '').replace(/\.$/, '') : stored;
   const normalized = trimmed === '' || trimmed === '-' ? '0' : trimmed;
   if (toUnits(normalized, 4) === 0n) return '';
   return normalized;

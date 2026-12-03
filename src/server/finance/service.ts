@@ -5,11 +5,11 @@ import { tagName } from '@/db/tag-name';
 import { currentLocale } from '@/i18n/server';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
-import { db } from '@/db/client';
+import { inTx, q } from './tx';
 import {
   accounts, accountUsers, auditLog, currencies, exchangeRates, fiscalClosings, fiscalLocks,
   ledger, offices, projectMembers, projectPayments, projects, tagRelations, tags, users, vendors, userPermissions, userRoles, unitEntries, projectClients,
-  memberAccountEntries,
+  memberAccountEntries, paymentRequests, unitPayments,
   salaryPayments,
 } from '@/db/schema';
 import { canManageSection, canViewSection, type Actor } from '@/domain/access/permissions';
@@ -22,13 +22,17 @@ import { planReceipts } from '@/domain/files/upload';
 import { learnedRate, paymentNote, planPaymentMirror } from '@/domain/ledger/mirror';
 import { unitRemaining } from '@/domain/team-money/unit-installments';
 import { fileSummaries, removeFiles } from '@/server/files/service';
-import { convert, type RateSource } from '@/domain/currency/rates';
+import { convert, decimalString, type RateSource } from '@/domain/currency/rates';
 import { AccountError, assertAccountDeletable, canSeeAccount, visibleAccountIds } from '@/domain/finance/accounts';
 import { userIdsWithCaps } from '@/server/people/tag-caps';
 import { FINANCE_SCOPED_CAP, MANAGE_FINANCE_CAP } from '@/domain/access/project-scope';
 import { relocateParty } from '@/domain/ledger/form-rules';
 import { eurCell } from '@/domain/ledger/eur-cell';
 import { rateSource } from './rates';
+import {
+  balanceOf, EntryGuardError, eurRecomputable, installmentFromEntry, optionalPositiveAmount, splitSumMatches, transferLegEditBlocked,
+} from '@/domain/finance/entry-guards';
+import { installmentPart } from '@/domain/team-money/unit-installments';
 
 /**
  * سرویسِ حسابداری.
@@ -48,7 +52,7 @@ export class LedgerNotFoundError extends Error {
 }
 
 async function audit(actor: Actor, action: string, objectId: number, before?: unknown, after?: unknown) {
-  await db.insert(auditLog).values({
+  await q().insert(auditLog).values({
     actorType: 'user',
     actorId: actor.id,
     action,
@@ -61,7 +65,7 @@ async function audit(actor: Actor, action: string, objectId: number, before?: un
 
 /** تاریخِ قفلِ دورهٔ مالی — آخرین قفلِ ثبت‌شده. */
 export async function currentLockDate(): Promise<string | null> {
-  const rows = await db.select({ lockDate: fiscalLocks.lockDate })
+  const rows = await q().select({ lockDate: fiscalLocks.lockDate })
     .from(fiscalLocks).orderBy(desc(fiscalLocks.id)).limit(1);
   return rows[0]?.lockDate ?? null;
 }
@@ -82,7 +86,7 @@ export async function listAccounts(actor: Actor) {
   assertCanView(actor, 'finance');
   const scope = await accountScope(actor);
 
-  const rows = await db
+  const rows = await q()
     .select({
       id: accounts.id,
       name: accounts.name,
@@ -156,7 +160,7 @@ const DEFAULT_PER_PAGE = 50;
 export async function getLedger(actor: Actor, input: LedgerFilter) {
   assertCanView(actor, 'finance');
 
-  const accountRows = await db
+  const accountRows = await q()
     .select({
       id: accounts.id,
       name: accounts.name,
@@ -222,7 +226,7 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
     ? (input.perPage as number)
     : DEFAULT_PER_PAGE;
   const page = Math.max(1, Math.trunc(input.page ?? 1) || 1);
-  const rows = await db
+  const rows = await q()
     .select({
       id: ledger.id,
       entryDate: ledger.entryDate,
@@ -279,7 +283,7 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
    * صفحه در **یک** کوئری؛ «توسط» = آخرین رویداد (پیش از این فقط همان یکی
    * خوانده می‌شد و مودالِ جزئیات تاریخچه‌ای نداشت).
    */
-  const eventRows = rows.length === 0 ? [] : await db.execute(sql`
+  const eventRows = rows.length === 0 ? [] : await q().execute(sql`
     select a.object_id as id, a.action, a.created_at as at, u.name
     from audit_log a
     left join users u on u.id = a.actor_id
@@ -290,7 +294,7 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
   `) as unknown as Array<{ id: number | string; action: string; at: Date | string; name: string | null }>;
   const timelines = buildTimelines(eventRows);
 
-  const [countRow] = await db
+  const [countRow] = await q()
     .select({ n: sql<number>`count(*)::int` })
     .from(ledger)
     .leftJoin(payer, eq(payer.id, ledger.payerUserId))
@@ -304,7 +308,7 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
    * منتقل‌شده (اولیه + خالصِ تا قفل) و واریز/برداشت فقط ردیف‌های **بعد از**
    * قفل؛ ماندهٔ نهایی همان رقمِ همیشگی می‌ماند تا دو نما با هم نخوانَد نداشته باشند.
    */
-  const totalsQuery = db
+  const totalsQuery = q()
     .select({
       direction: ledger.direction,
       total: sql<string>`coalesce(sum(${ledger.amountAccount}), 0)::text`,
@@ -329,7 +333,7 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
           : eq(ledger.accountId, input.accountId))
       .groupBy(ledger.direction),
     periodScoped || (closedView && input.from)
-      ? db.select({
+      ? q().select({
         direction: ledger.direction,
         total: sql<string>`coalesce(sum(${ledger.amountAccount}), 0)::text`,
       })
@@ -374,14 +378,15 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
   const totalOut = totals.find((t) => t.direction === 'out')?.total ?? '0';
   const carriedIn = carried.find((t) => t.direction === 'in')?.total ?? '0';
   const carriedOut = carried.find((t) => t.direction === 'out')?.total ?? '0';
-  const opening = (Number(account.openingBalance) + Number(carriedIn) - Number(carriedOut)).toFixed(4);
-  const balance = (Number(opening) + Number(totalIn) - Number(totalOut)).toFixed(4);
+  // ⚠️ با واحدهای صحیح، نه float — مانده‌های بزرگِ تومانی دقتِ اعشار را از دست می‌دادند.
+  const opening = balanceOf(account.openingBalance, carriedIn, carriedOut);
+  const balance = balanceOf(opening, totalIn, totalOut);
 
   /**
    * پروژه‌هایی که در **همین حساب** ردیف دارند — پورتِ `projects_in_account()`:
    * فیلترِ پروژه فقط این‌ها را پیشنهاد می‌کند، نه همهٔ پروژه‌های سامانه.
    */
-  const accountProjectRows = await db.selectDistinct({ id: ledger.projectId }).from(ledger)
+  const accountProjectRows = await q().selectDistinct({ id: ledger.projectId }).from(ledger)
     .where(and(eq(ledger.accountId, input.accountId), sql`${ledger.projectId} is not null`));
   const accountProjectIds = accountProjectRows.map((r) => r.id).filter((id): id is number => id !== null);
 
@@ -460,14 +465,14 @@ export interface EntryInput {
 
 /** ردیفی که پولِ نقدِ قرض/هدیه/بازپرداخت یا حقوقِ یک عضو است؟ — آینهٔ پرداخت نمی‌گیرد. */
 async function isMemberAccountCash(ledgerId: number): Promise<boolean> {
-  const rows = await db.select({ id: memberAccountEntries.id }).from(memberAccountEntries)
+  const rows = await q().select({ id: memberAccountEntries.id }).from(memberAccountEntries)
     .where(and(
       eq(memberAccountEntries.ledgerId, ledgerId),
       inArray(memberAccountEntries.kind, ['loan', 'gift', 'repayment']),
     )).limit(1);
   if (rows.length > 0) return true;
   // حقوقِ ماهانه (۲.۵۰.۰) هم دستمزدِ پروژه نیست.
-  const salary = await db.select({ id: salaryPayments.id }).from(salaryPayments).where(eq(salaryPayments.ledgerId, ledgerId)).limit(1);
+  const salary = await q().select({ id: salaryPayments.id }).from(salaryPayments).where(eq(salaryPayments.ledgerId, ledgerId)).limit(1);
   return salary.length > 0;
 }
 
@@ -477,17 +482,17 @@ async function isMemberAccountCash(ledgerId: number): Promise<boolean> {
  * بدهیِ قدیمی را نگه می‌داشت و دو دفتر از هم جدا می‌شدند.
  */
 async function syncMemberAccount(ledgerId: number): Promise<void> {
-  const [row] = await db.select({
+  const [row] = await q().select({
     amount: ledger.amount, currencyId: ledger.currencyId, entryDate: ledger.entryDate, amountEur: ledger.amountEur,
     receiverUserId: ledger.receiverUserId, payerUserId: ledger.payerUserId,
   }).from(ledger).where(eq(ledger.id, ledgerId));
   if (!row) return;
-  const linked = await db.select().from(memberAccountEntries).where(eq(memberAccountEntries.ledgerId, ledgerId));
+  const linked = await q().select().from(memberAccountEntries).where(eq(memberAccountEntries.ledgerId, ledgerId));
   for (const e of linked) {
     const pct = Number(e.sharePct) / 100;
     // قرض/هدیه به گیرنده و بازپرداخت به پرداخت‌کننده منسوب است؛ هزینه به فروشنده رفته و عضوش ثابت است.
     const person = e.kind === 'repayment' ? row.payerUserId : e.kind === 'charge' ? null : row.receiverUserId;
-    await db.update(memberAccountEntries).set({
+    await q().update(memberAccountEntries).set({
       amount: (Number(row.amount) * pct).toFixed(4),
       currencyId: row.currencyId,
       amountEur: (Number(row.amountEur) * pct).toFixed(4),
@@ -515,7 +520,7 @@ async function mirrorPayment(
   if (input.skipMirror || await isMemberAccountCash(ledgerId)) return;
   const receiverIsMember = Boolean(
     input.projectId && input.receiverUserId
-    && (await db.select({ id: projectMembers.id }).from(projectMembers).where(and(
+    && (await q().select({ id: projectMembers.id }).from(projectMembers).where(and(
       eq(projectMembers.projectId, input.projectId),
       eq(projectMembers.userId, input.receiverUserId),
     )).limit(1)).length > 0,
@@ -533,7 +538,7 @@ async function mirrorPayment(
   if (!plan) return;
 
   const title = plan.projectId
-    ? (await db.select({ title: projects.title }).from(projects)
+    ? (await q().select({ title: projects.title }).from(projects)
         .where(eq(projects.id, plan.projectId)))[0]?.title ?? null
     : null;
 
@@ -555,7 +560,7 @@ async function mirrorPayment(
     ? convert(source, settled, settledCurrencyId, baseCurrencyId) ?? amounts.amountEur
     : amounts.amountEur;
 
-  await db.insert(projectPayments).values({
+  await q().insert(projectPayments).values({
     projectId: plan.projectId,
     userId: plan.userId,
     ledgerId,
@@ -585,7 +590,7 @@ async function mirrorPayment(
      * ⚠️ upsert، نه insert: جفت+تاریخ یکتاست. دومین تسویهٔ هم‌روزِ همان جفت
      * پیش از این خطا می‌داد — بعد از آنکه ردیفِ دفتر و آینه نوشته شده بودند.
      */
-    await db.insert(exchangeRates).values({
+    await q().insert(exchangeRates).values({
       fromCurrencyId: learned.from,
       toCurrencyId: learned.to,
       rate: learned.rate,
@@ -604,19 +609,19 @@ async function mirrorPayment(
 async function obligationCurrency(plan: { direction: string; projectId: number | null; userId: number | null }): Promise<number | null> {
   if (!plan.projectId) return null;
   if (plan.direction === 'member_payout' && plan.userId) {
-    const rows = await db.select({ currencyId: projectMembers.currencyId }).from(projectMembers)
+    const rows = await q().select({ currencyId: projectMembers.currencyId }).from(projectMembers)
       .where(and(eq(projectMembers.projectId, plan.projectId), eq(projectMembers.userId, plan.userId)));
     const own = rows.find((r) => r.currencyId !== null)?.currencyId;
     if (own) return own;
   }
-  return (await db.select({ currencyId: projects.currencyId }).from(projects)
+  return (await q().select({ currencyId: projects.currencyId }).from(projects)
     .where(eq(projects.id, plan.projectId)))[0]?.currencyId ?? null;
 }
 
 /** ارزِ پیش‌فرضِ دفترِ حساب — برای `amount_office` (پورتِ `Offices::currency`). */
 async function officeCurrencyFor(officeId: number | null, fallback: number): Promise<number> {
   if (!officeId) return fallback;
-  const row = (await db.select({ currencyId: offices.defaultCurrencyId }).from(offices)
+  const row = (await q().select({ currencyId: offices.defaultCurrencyId }).from(offices)
     .where(eq(offices.id, officeId)))[0];
   return row?.currencyId ?? fallback;
 }
@@ -625,10 +630,10 @@ async function officeCurrencyFor(officeId: number | null, fallback: number): Pro
 export async function findOrCreateVendor(name: string): Promise<number | null> {
   const clean = name.trim();
   if (clean === '') return null;
-  const found = await db.select({ id: vendors.id }).from(vendors)
+  const found = await q().select({ id: vendors.id }).from(vendors)
     .where(sql`lower(${vendors.name}) = lower(${clean})`).limit(1);
   if (found[0]) return found[0].id;
-  const rows = await db.insert(vendors).values({ name: clean }).returning({ id: vendors.id });
+  const rows = await q().insert(vendors).values({ name: clean }).returning({ id: vendors.id });
   return rows[0]!.id;
 }
 
@@ -669,13 +674,32 @@ async function normalizeParty(input: EntryInput): Promise<EntryInput> {
  */
 async function ledgerDescription(description: string, projectId: number | null): Promise<string> {
   if (!projectId) return description.trim();
-  const [row] = await db.select({ title: projects.title }).from(projects).where(eq(projects.id, projectId));
+  const [row] = await q().select({ title: projects.title }).from(projects).where(eq(projects.id, projectId));
   return paymentNote(description, row?.title ?? null);
 }
 
-/** ثبتِ ردیفِ دفتر. */
+/**
+ * اعتبارِ فیلدهای مبلغِ اختیاری — همان قالبِ مبلغ و بزرگ‌تر از صفر. ⚠️ پیش از
+ * این فقط مبلغِ اصلی سنجیده می‌شد و «abc» در «مبلغِ واقعی» تا دیتابیس می‌رفت.
+ */
+function assertOptionalAmounts(input: EntryInput): void {
+  if (optionalPositiveAmount(input.amountSettled) === false) throw new EntryGuardError('settled_invalid');
+  if (optionalPositiveAmount(input.amountAccountOverride) === false) throw new EntryGuardError('override_invalid');
+}
+
+/**
+ * ثبتِ ردیفِ دفتر.
+ * ⚠️ همهٔ نوشتن‌ها (ردیف، تگ، آینهٔ پرداخت، نرخِ آموخته، رویداد) در یک تراکنش‌اند؛
+ * پیش از این شکستِ آینه ردیفِ دفترِ بی‌آینه به‌جا می‌گذاشت. اگر فراخوان خودش
+ * تراکنش باز کرده باشد (پرداختِ درخواست/کارکرد/حقوق)، به همان می‌پیوندد.
+ */
 export async function createEntry(actor: Actor, rawInput: EntryInput): Promise<number> {
+  return inTx(() => createEntryTx(actor, rawInput));
+}
+
+async function createEntryTx(actor: Actor, rawInput: EntryInput): Promise<number> {
   await assertCanBook(actor);
+  assertOptionalAmounts(rawInput);
   const input = await normalizeParty(rawInput);
 
   // گاردِ ۲ — قفلِ دوره، پیش از هر چیزِ دیگر.
@@ -706,7 +730,7 @@ export async function createEntry(actor: Actor, rawInput: EntryInput): Promise<n
   }), source, { amount: input.amountSettled, currencyId: input.settledCurrencyId }, { baseCurrencyId, officeCurrencyId });
   assertRatesKnown(amounts, input, { officeCurrencyId, baseCurrencyId });
 
-  const rows = await db.insert(ledger).values({
+  const rows = await q().insert(ledger).values({
     accountId: input.accountId,
     officeId,
     entryDate: input.entryDate,
@@ -763,8 +787,7 @@ export interface SplitPart {
  * ⚠️ جمعِ سهم‌ها باید دقیقاً مبلغِ کل باشد (رواداریِ ۰٫۰۱) — وگرنه ماندهٔ حساب با
  * واریزِ واقعی نمی‌خواند. «مبلغِ واقعیِ حساب» (با کارمزد) به نسبتِ سهم‌ها پخش
  * می‌شود و آخرین سهم باقی‌مانده را می‌گیرد تا جمع دقیقاً همان بماند.
- * ⚠️ ثبت تراکنشی نیست (`createEntry` خودش تراکنش ندارد)؛ اگر یکی شکست بخورد،
- * ردیف‌های ساخته‌شدهٔ همین گروه پاک می‌شوند تا نیمه‌ثبت نماند.
+ * ⚠️ همه در یک تراکنش ثبت می‌شوند؛ اگر یکی شکست بخورد هیچ‌کدام نمی‌ماند.
  */
 export async function createSplitEntries(actor: Actor, base: EntryInput, parts: SplitPart[]): Promise<number[]> {
   if (parts.length < 2) throw new SplitError('too_few');
@@ -772,14 +795,15 @@ export async function createSplitEntries(actor: Actor, base: EntryInput, parts: 
   if (parts.some((p) => !(Number(p.amount) > 0) || !Number.isInteger(p.projectId) || p.projectId <= 0)) {
     throw new SplitError('part_invalid');
   }
-  const sum = parts.reduce((s, p) => s + Number(p.amount), 0);
-  if (Math.abs(sum - total) > 0.01) throw new SplitError('sum_mismatch');
+  // ⚠️ مقایسه با واحدهای صحیح، نه float (ممیزیِ ۲۰۲۶-۱۲).
+  if (!splitSumMatches(parts.map((p) => p.amount), base.amount)) throw new SplitError('sum_mismatch');
 
   const group = `sp-${Date.now()}-${actor.id}`;
   const override = base.amountAccountOverride?.trim() ? Number(base.amountAccountOverride) : null;
   let overrideLeft = override ?? 0;
   const ids: number[] = [];
-  try {
+  // ⚠️ همهٔ سهم‌ها در یک تراکنش: شکستِ یکی همه را برمی‌گرداند، نیمه‌ثبت نمی‌ماند.
+  await inTx(async () => {
     for (const [i, p] of parts.entries()) {
       const last = i === parts.length - 1;
       let partOverride: string | null = null;
@@ -800,10 +824,7 @@ export async function createSplitEntries(actor: Actor, base: EntryInput, parts: 
         splitGroup: group,
       }));
     }
-  } catch (error) {
-    if (ids.length > 0) await deleteEntry(actor, ids[0]!, { wholeSplit: true }).catch(() => {});
-    throw error;
-  }
+  });
   return ids;
 }
 
@@ -828,23 +849,45 @@ function assertRatesKnown(
 
 /** دسته‌های ردیف — جایگزینیِ کامل، مثلِ تگ‌های افراد. */
 async function writeLedgerTags(entryId: number, tagIds: number[]): Promise<void> {
-  await db.delete(tagRelations).where(and(
+  await q().delete(tagRelations).where(and(
     eq(tagRelations.objectType, 'ledger'),
     eq(tagRelations.objectId, entryId),
   ));
   const ids = [...new Set(tagIds)].filter((id) => Number.isInteger(id) && id > 0);
   if (ids.length === 0) return;
-  await db.insert(tagRelations).values(
+  await q().insert(tagRelations).values(
     ids.map((tagId) => ({ tagId, objectId: entryId, objectType: 'ledger' as const })),
   );
 }
 
-/** ویرایشِ ردیف — با همان سه گارد، و **تاریخِ قدیم هم** باید نوشتنی باشد. */
+/**
+ * ویرایشِ ردیف — با همان سه گارد، و **تاریخِ قدیم هم** باید نوشتنی باشد.
+ * ⚠️ در یک تراکنش؛ فایل‌های رسیدِ برداشته‌شده فقط **پس از** ثبتِ موفق پاک می‌شوند.
+ */
 export async function updateEntry(actor: Actor, entryId: number, rawInput: EntryInput): Promise<void> {
+  const orphaned = await inTx(() => updateEntryTx(actor, entryId, rawInput));
+  // ⚠️ فایلِ رسیدی که از ردیف برداشته شد نباید در باکت بماند (R-FILE-10) —
+  // مگر لِگِ دیگرِ انتقال هنوز به آن اشاره کند.
+  await removeFiles(await unreferencedReceipts([entryId], orphaned));
+}
+
+async function updateEntryTx(actor: Actor, entryId: number, rawInput: EntryInput): Promise<number[]> {
   await assertCanBook(actor);
+  assertOptionalAmounts(rawInput);
   const input = await normalizeParty(rawInput);
 
+  // ردیف تا پایانِ تراکنش قفل می‌شود تا دو ویرایشِ هم‌زمان روی هم ننویسند.
+  await q().select({ id: ledger.id }).from(ledger).where(eq(ledger.id, entryId)).for('update');
   const before = await loadEntry(actor, entryId);
+
+  /**
+   * ⚠️ لِگِ انتقال به‌تنهایی: مبلغ/تاریخ/ارز/جهت قفل است — لِگِ دیگر هم‌گام
+   * نمی‌شد و دو حساب از هم جدا می‌شدند (ممیزیِ ۲۰۲۶-۱۲). شرح و دسته آزاد است.
+   */
+  if (before.transferGroup && transferLegEditBlocked(
+    { amount: before.amount, entryDate: before.entryDate, currencyId: before.currencyId, direction: before.direction },
+    { amount: input.amount, entryDate: input.entryDate, currencyId: input.currencyId, direction: input.direction },
+  )) throw new EntryGuardError('transfer_leg_locked');
   const lockDate = await currentLockDate();
 
   // ⚠️ هم تاریخِ فعلیِ ردیف و هم تاریخِ جدید باید بیرونِ دورهٔ قفل باشند —
@@ -885,7 +928,7 @@ export async function updateEntry(actor: Actor, entryId: number, rawInput: Entry
     addedIds: input.addedReceiptIds ?? [],
   });
 
-  await db.update(ledger).set({
+  await q().update(ledger).set({
     accountId: input.accountId,
     officeId,
     entryDate: input.entryDate,
@@ -908,33 +951,75 @@ export async function updateEntry(actor: Actor, entryId: number, rawInput: Entry
     updatedAt: new Date(),
   }).where(eq(ledger.id, entryId));
 
-  // ⚠️ فایلِ رسیدی که از ردیف برداشته شد نباید در باکت بماند (R-FILE-10) —
-  // مگر لِگِ دیگرِ انتقال هنوز به آن اشاره کند.
-  await removeFiles(await unreferencedReceipts([entryId], receipts.orphaned));
-
   /**
    * آینه از نو ساخته می‌شود، نه وصله‌کاری.
    * ⚠️ ویرایش می‌تواند **جهت** را هم عوض کند (پروژه برداشته شود، گیرنده از
    * عضو به فروشنده تغییر کند). به‌روزرسانیِ جزئی ردیفی با جهتِ کهنه به‌جا
    * می‌گذاشت که در گزارشِ اشتباه می‌نشست.
    */
-  await db.delete(projectPayments).where(eq(projectPayments.ledgerId, entryId));
+  await q().delete(projectPayments).where(eq(projectPayments.ledgerId, entryId));
   await mirrorPayment(entryId, input, amounts);
   await writeLedgerTags(entryId, input.tagIds);
   await syncMemberAccount(entryId);
   // import ِ پویا: salaries خودش این ماژول را وارد می‌کند.
   await (await import('./salaries')).syncSalaryPayment(entryId, { amount: input.amount, entryDate: input.entryDate });
+  await syncUnitInstallments(entryId, input);
 
   await audit(actor, 'ledger.update', entryId, before, input);
+  return receipts.orphaned;
 }
 
-/** حذفِ ردیف — قفلِ دوره اینجا هم اعمال می‌شود. */
+/**
+ * قسطِ کارکردی که با این ردیف پرداخت شده بود، پس از ویرایشِ ردیف هم‌گام می‌شود:
+ * مبلغِ قسط (اگر به ارزِ کارکرد معلوم است)، تاریخ، و سپس `paid_amount`/وضعیت
+ * با `syncUnit` — مثلِ مسیرِ حذف. ⚠️ پیش از این ویرایشِ مبلغ در دفتر، طلبِ
+ * کارکرد را دست‌نخورده می‌گذاشت.
+ */
+async function syncUnitInstallments(entryId: number, input: EntryInput): Promise<void> {
+  const linked = await q().select({
+    id: unitPayments.id, unitEntryId: unitPayments.unitEntryId, amount: unitPayments.amount,
+    unitAmount: unitEntries.amount, unitPaid: unitEntries.paidAmount, unitCurrencyId: unitEntries.currencyId,
+  }).from(unitPayments)
+    .innerJoin(unitEntries, eq(unitEntries.id, unitPayments.unitEntryId))
+    .where(eq(unitPayments.ledgerId, entryId));
+  if (linked.length === 0) return;
+  const { syncUnit } = await import('./payouts');
+  for (const row of linked) {
+    const next = installmentFromEntry({
+      amount: input.amount, currencyId: input.currencyId,
+      amountSettled: input.amountSettled?.trim() || null, settledCurrencyId: input.settledCurrencyId ?? null,
+    }, row.unitCurrencyId);
+    // سقف = مبلغِ کارکرد منهای قسط‌های **دیگر**؛ بیشتر از آن خطای روشن می‌دهد.
+    const amount = next === null ? null
+      : installmentPart(next, row.unitAmount, (Number(row.unitPaid) - Number(row.amount)).toFixed(4));
+    await q().update(unitPayments).set({
+      ...(amount !== null ? { amount } : {}),
+      paidAt: input.entryDate,
+    }).where(eq(unitPayments.id, row.id));
+    await syncUnit(row.unitEntryId);
+  }
+}
+
+/**
+ * حذفِ ردیف — قفلِ دوره اینجا هم اعمال می‌شود.
+ * ⚠️ در یک تراکنش؛ فایل‌های رسید فقط پس از حذفِ موفق از باکت می‌روند.
+ */
 export async function deleteEntry(
   actor: Actor,
   entryId: number,
   /** «یک واریز برای چند پروژه» (۲.۲۷.۰): کلِ گروه یا فقط همین ردیف. */
   options: { wholeSplit?: boolean } = {},
 ): Promise<void> {
+  const { ids, receiptIds } = await inTx(() => deleteEntryTx(actor, entryId, options));
+  // ⚠️ رسیدهای ردیفِ حذف‌شده دیگر صاحبی ندارند؛ در باکت هم نمی‌مانند.
+  await removeFiles(await unreferencedReceipts(ids, receiptIds));
+}
+
+async function deleteEntryTx(
+  actor: Actor,
+  entryId: number,
+  options: { wholeSplit?: boolean },
+): Promise<{ ids: number[]; receiptIds: number[] }> {
   await assertCanBook(actor);
   const before = await loadEntry(actor, entryId);
   const lockDate = await currentLockDate();
@@ -947,9 +1032,9 @@ export async function deleteEntry(
    * گروهِ چندپروژه‌ای برخلافِ انتقال اختیاری است: هر ردیف به‌تنهایی هم معتبر است.
    */
   const rows = before.transferGroup
-    ? await db.select().from(ledger).where(eq(ledger.transferGroup, before.transferGroup))
+    ? await q().select().from(ledger).where(eq(ledger.transferGroup, before.transferGroup))
     : options.wholeSplit && before.splitGroup
-      ? await db.select().from(ledger).where(eq(ledger.splitGroup, before.splitGroup))
+      ? await q().select().from(ledger).where(eq(ledger.splitGroup, before.splitGroup))
       : [before];
   for (const row of rows) {
     assertDeletable(lockDate, row.entryDate);
@@ -957,20 +1042,32 @@ export async function deleteEntry(
   }
 
   const ids = rows.map((r) => r.id);
+  /**
+   * ⚠️ ردیفی که پرداختِ یک درخواستِ «پرداخت‌شده» است حذف نمی‌شود — کلیدِ خارجیِ
+   * درخواست جلویش را می‌گرفت، ولی **بعد از** پاک‌شدنِ تگ‌ها و با خطای خامِ
+   * دیتابیس. حالا پیش از هر نوشتن و با پیامِ روشن.
+   */
+  const paidRequest = await q().select({ id: paymentRequests.id }).from(paymentRequests)
+    .where(inArray(paymentRequests.ledgerId, ids)).limit(1);
+  if (paidRequest.length > 0) throw new EntryGuardError('paid_request_linked');
+  /**
+   * ⚠️ ردیفِ نقدیِ قرض/هدیه/بازپرداخت از دفترکل: همان گاردِ «بیش از مانده»ٔ
+   * صفحهٔ حسابِ عضو (`deleteMemberEntry`) — وگرنه حذفِ مستقیم آن را دور می‌زد.
+   */
+  await (await import('./member-accounts')).assertLedgerDeletable(ids);
   // ⚠️ قسطِ کارکردی که با این ردیف پرداخت شده بود (۲.۲۵.۰) با حذفِ ردیف می‌رود
   // (cascade)؛ پرداخت‌شده و وضعیتِ همان کارکرد باید از نو حساب شود.
   // import ِ پویا: payouts خودش این ماژول را وارد می‌کند.
   const { syncUnit, unitsPaidBy } = await import('./payouts');
   const touchedUnits = await unitsPaidBy(ids);
-  await db.delete(tagRelations).where(and(
+  await q().delete(tagRelations).where(and(
     eq(tagRelations.objectType, 'ledger'),
     inArray(tagRelations.objectId, ids),
   ));
-  await db.delete(ledger).where(inArray(ledger.id, ids));
+  await q().delete(ledger).where(inArray(ledger.id, ids));
   for (const unitId of touchedUnits) await syncUnit(unitId);
-  // ⚠️ رسیدهای ردیفِ حذف‌شده دیگر صاحبی ندارند؛ در باکت هم نمی‌مانند.
-  await removeFiles(await unreferencedReceipts(ids, [...new Set(rows.flatMap((r) => r.receiptIds ?? []))]));
   await audit(actor, 'ledger.delete', entryId, before, rows.length > 1 ? { transferGroup: before.transferGroup, ids } : null);
+  return { ids, receiptIds: [...new Set(rows.flatMap((r) => r.receiptIds ?? []))] };
 }
 
 /**
@@ -993,14 +1090,14 @@ export async function transfer(actor: Actor, input: TransferInput): Promise<[num
     [toAccount.id, toAccount.currencyId],
   ]);
   const nameOf = new Map(
-    (await db.select({ id: accounts.id, name: accounts.name })
+    (await q().select({ id: accounts.id, name: accounts.name })
       .from(accounts).where(inArray(accounts.id, [fromAccount.id, toAccount.id])))
       .map((a) => [a.id, a.name]),
   );
   const { source, baseCurrencyId } = await rateSource();
   const description = (input.description ?? '').trim() || 'انتقالِ داخلی';
 
-  const ids = await db.transaction(async (tx) => {
+  const ids = await inTx(async () => { const tx = q();
     const created: number[] = [];
     for (const leg of legs) {
       // ⚠️ هر لِگ در ارزِ **حسابِ خودش** ثبت می‌شود؛ `amount` و `amountAccount`
@@ -1050,7 +1147,7 @@ export async function transfer(actor: Actor, input: TransferInput): Promise<[num
  */
 async function unreferencedReceipts(exceptIds: readonly number[], fileIds: readonly number[]): Promise<number[]> {
   if (fileIds.length === 0 || exceptIds.length === 0) return [...fileIds];
-  const rows = await db.execute(sql`
+  const rows = await q().execute(sql`
     select distinct unnest(receipt_ids) as id from ledger
     where id not in ${sql.raw(`(${exceptIds.join(',')})`)}
       and receipt_ids && ${sql.raw(`array[${fileIds.join(',')}]::bigint[]`)}
@@ -1068,20 +1165,20 @@ export async function getEntryFormOptions(actor: Actor) {
     clientRows, rateRows,
   ] = await Promise.all([
       listAccounts(actor),
-      db.select({ id: currencies.id, code: currencies.code, isDefault: currencies.isDefault })
+      q().select({ id: currencies.id, code: currencies.code, isDefault: currencies.isDefault })
         .from(currencies).where(eq(currencies.isActive, true)).orderBy(currencies.id),
       // ⚠️ جهتِ تگ روی `status_group` می‌نشیند (همان جای نسخهٔ قبلی)؛ مقدارِ
       // نامعتبر یا خالی یعنی «هردو»، تا تگی بی‌صدا ناپدید نشود.
-      db.select({ id: tags.id, name: tagName(await currentLocale()), dir: tags.statusGroup, billable: tags.billableDefault })
+      q().select({ id: tags.id, name: tagName(await currentLocale()), dir: tags.statusGroup, billable: tags.billableDefault })
         .from(tags).where(eq(tags.type, 'ledger_category')).orderBy(tags.sortOrder, tags.id),
-      db.select({ id: projects.id, title: projects.title, currencyId: projects.currencyId })
+      q().select({ id: projects.id, title: projects.title, currencyId: projects.currencyId })
         .from(projects)
         .where(and(isNull(projects.deletedAt), inArray(projects.scope, visibleScopes(actor))))
         .orderBy(projects.title),
       // `isActive` — انتخابگرهای تازه فقط فعال‌ها را پیشنهاد می‌کنند (فیلترِ فهرست همه را دارد).
-      db.select({ id: vendors.id, name: vendors.name, isActive: vendors.isActive })
+      q().select({ id: vendors.id, name: vendors.name, isActive: vendors.isActive })
         .from(vendors).orderBy(vendors.name),
-      db.select({ id: users.id, name: users.name, email: users.email })
+      q().select({ id: users.id, name: users.name, email: users.email })
         .from(users).where(isNull(users.deletedAt)).orderBy(users.name),
 
       /**
@@ -1090,7 +1187,7 @@ export async function getEntryFormOptions(actor: Actor) {
        * · ارزِ بلوکِ «معادل» از قراردادِ همان عضو می‌آید
        * ⚠️ یک کوئریِ ثابت، نه یکی به‌ازای هر پروژه (R-PERF-01).
        */
-      db.select({
+      q().select({
         projectId: projectMembers.projectId,
         userId: projectMembers.userId,
         currencyId: projectMembers.currencyId,
@@ -1102,7 +1199,7 @@ export async function getEntryFormOptions(actor: Actor) {
        * معادل/ارز را پر می‌کند و پس از ذخیره همان کارکرد «پرداخت‌شده» می‌شود.
        * ردیفِ «درخواست‌شده» نمی‌آید — مسیرش درخواستِ پرداخت است.
        */
-      db.select({
+      q().select({
         id: unitEntries.id, projectId: unitEntries.projectId, userId: unitEntries.userId,
         entryDate: unitEntries.entryDate, quantity: unitEntries.quantity, amount: unitEntries.amount,
         paidAmount: unitEntries.paidAmount,
@@ -1114,13 +1211,13 @@ export async function getEntryFormOptions(actor: Actor) {
         .orderBy(unitEntries.entryDate, unitEntries.id),
 
       // کارفرمایانِ پروژه — برای باریک‌سازیِ پروژه به طرفِ حساب (پورتِ `projectUsers`).
-      db.select({ projectId: projectClients.projectId, userId: projectClients.userId }).from(projectClients),
+      q().select({ projectId: projectClients.projectId, userId: projectClients.userId }).from(projectClients),
 
       /**
        * تاریخچهٔ نرخ‌ها (۲.۲۵.۰) — فرم نرخِ **روزِ پرداخت** را پیشنهاد می‌دهد، نه
        * آخرین نرخ: پرداختی که سه روز بعد ثبت شود، با نرخِ همان روزِ واریز حساب می‌شود.
        */
-      db.select({
+      q().select({
         from: exchangeRates.fromCurrencyId, to: exchangeRates.toCurrencyId,
         rate: exchangeRates.rate, date: exchangeRates.effectiveDate,
       }).from(exchangeRates).orderBy(desc(exchangeRates.effectiveDate), desc(exchangeRates.id)),
@@ -1192,7 +1289,7 @@ export async function canBookOn(actor: Actor, accountId: number): Promise<boolea
 }
 
 async function loadAccount(actor: Actor, accountId: number) {
-  const rows = await db
+  const rows = await q()
     .select({ id: accounts.id, currencyId: accounts.currencyId, scope: accounts.scope, officeId: accounts.officeId })
     .from(accounts).where(eq(accounts.id, accountId));
   const account = rows[0];
@@ -1206,7 +1303,7 @@ async function loadAccount(actor: Actor, accountId: number) {
 }
 
 async function loadEntry(actor: Actor, entryId: number) {
-  const rows = await db.select().from(ledger).where(eq(ledger.id, entryId));
+  const rows = await q().select().from(ledger).where(eq(ledger.id, entryId));
   const entry = rows[0];
   if (!entry) throw new LedgerNotFoundError();
   await loadAccount(actor, entry.accountId); // گاردِ scope از راهِ حساب
@@ -1228,7 +1325,7 @@ export async function accountScope(actor: Actor) {
   const seesAll = canManageSection(actor, 'finance') || canManageSection(actor, 'projects');
   if (seesAll) return { seesAll, assignedAccountIds: [] as number[] };
 
-  const rows = await db.select({ accountId: accountUsers.accountId })
+  const rows = await q().select({ accountId: accountUsers.accountId })
     .from(accountUsers).where(eq(accountUsers.userId, actor.id));
   return { seesAll, assignedAccountIds: rows.map((r) => r.accountId) };
 }
@@ -1285,7 +1382,7 @@ export async function saveAccount(actor: Actor, input: AccountInput): Promise<nu
     scope: input.scope,
   };
 
-  const id = await db.transaction(async (tx) => {
+  const id = await inTx(async () => { const tx = q();
     let accountId = input.id;
     if (accountId) {
       await tx.update(accounts).set({ ...values, updatedAt: new Date() })
@@ -1312,11 +1409,11 @@ export async function deleteAccount(actor: Actor, id: number) {
   assertCanManage(actor, 'finance');
 
   // ⚠️ R-ACC-01 — حسابی که ردیف دارد حذف نمی‌شود.
-  const used = await db.select({ n: sql<number>`count(*)::int` })
+  const used = await q().select({ n: sql<number>`count(*)::int` })
     .from(ledger).where(eq(ledger.accountId, id));
   assertAccountDeletable(used[0]?.n ?? 0);
 
-  await db.transaction(async (tx) => {
+  await inTx(async () => { const tx = q();
     await tx.delete(accountUsers).where(eq(accountUsers.accountId, id));
     await tx.delete(accounts).where(eq(accounts.id, id));
   });
@@ -1330,14 +1427,14 @@ export async function deleteAccount(actor: Actor, id: number) {
  */
 async function financeCandidates(): Promise<Array<{ id: number; name: string }>> {
   const [byRole, byPerm, byTag] = await Promise.all([
-    db.select({ id: userRoles.userId }).from(userRoles).where(eq(userRoles.role, 'finance')),
-    db.select({ id: userPermissions.userId }).from(userPermissions)
+    q().select({ id: userRoles.userId }).from(userRoles).where(eq(userRoles.role, 'finance')),
+    q().select({ id: userPermissions.userId }).from(userPermissions)
       .where(inArray(userPermissions.permission, ['finance.view', 'finance.manage'])),
     userIdsWithCaps([FINANCE_SCOPED_CAP, MANAGE_FINANCE_CAP]),
   ]);
   const ids = [...new Set([...byRole.map((r) => r.id), ...byPerm.map((r) => r.id), ...byTag])];
   if (ids.length === 0) return [];
-  return db.select({ id: users.id, name: users.name })
+  return q().select({ id: users.id, name: users.name })
     .from(users).where(and(isNull(users.deletedAt), inArray(users.id, ids))).orderBy(users.name);
 }
 
@@ -1345,12 +1442,12 @@ async function financeCandidates(): Promise<Array<{ id: number; name: string }>>
 export async function getAccountFormOptions(actor: Actor) {
   assertCanManage(actor, 'finance');
   const [currencyRows, officeRows, people, assignments] = await Promise.all([
-    db.select({ id: currencies.id, code: currencies.code, isDefault: currencies.isDefault })
+    q().select({ id: currencies.id, code: currencies.code, isDefault: currencies.isDefault })
       .from(currencies).where(eq(currencies.isActive, true)).orderBy(currencies.id),
-    db.select({ id: offices.id, name: offices.name })
+    q().select({ id: offices.id, name: offices.name })
       .from(offices).where(eq(offices.isActive, true)).orderBy(offices.name),
     financeCandidates(),
-    db.select({ accountId: accountUsers.accountId, userId: accountUsers.userId }).from(accountUsers),
+    q().select({ accountId: accountUsers.accountId, userId: accountUsers.userId }).from(accountUsers),
   ]);
 
   const byAccount = new Map<number, number[]>();
@@ -1383,14 +1480,18 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
   if (!isValidCloseDate(closeDate)) throw new ForbiddenError('fiscal.bad_date');
 
   const date = closeDate.trim().slice(0, 10);
+  // ⚠️ کلِ بستن در یک تراکنش: شکستِ وسطِ راه نیمی از حساب‌ها را بسته و قفل را جلو نمی‌گذارد.
+  return inTx(() => closePeriodTx(actor, date));
+}
 
+async function closePeriodTx(actor: Actor, date: string): Promise<number> {
   const [prevRows, accountRows, { source, baseCurrencyId }] = await Promise.all([
-    db.select({ closeDate: fiscalClosings.closeDate })
+    q().select({ closeDate: fiscalClosings.closeDate })
       .from(fiscalClosings)
       .where(lt(fiscalClosings.closeDate, date))
       .orderBy(desc(fiscalClosings.closeDate))
       .limit(1),
-    db.select({
+    q().select({
       id: accounts.id,
       currencyId: accounts.currencyId,
       openingBalance: accounts.openingBalance,
@@ -1401,13 +1502,13 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
   const from = periodStart(prevRows[0]?.closeDate ?? null);
 
   // بستنِ دوباره = جایگزینی.
-  await db.delete(fiscalClosings).where(eq(fiscalClosings.closeDate, date));
+  await q().delete(fiscalClosings).where(eq(fiscalClosings.closeDate, date));
 
   const num = (v: string | null | undefined) => Number(v ?? 0);
 
   for (const account of accountRows) {
     // گردشِ **دوره** در ارزِ خودِ حساب و در ارزِ پایه.
-    const flowRows = await db
+    const flowRows = await q()
       .select({
         direction: ledger.direction,
         account: sql<string>`coalesce(sum(${ledger.amountAccount}), 0)::text`,
@@ -1416,7 +1517,9 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
       .from(ledger)
       .where(and(
         eq(ledger.accountId, account.id),
-        gt(ledger.entryDate, from),
+        // ⚠️ `from` خودش روزِ اولِ دوره است (فردای بستنِ قبلی) — `gte`، نه `gt`؛
+        // پیش از این ردیف‌های روزِ اول از هر دو دوره بیرون می‌ماندند.
+        gte(ledger.entryDate, from),
         lte(ledger.entryDate, date),
       ))
       .groupBy(ledger.direction);
@@ -1424,7 +1527,7 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
     const flow = new Map(flowRows.map((r) => [r.direction, r]));
 
     // تفکیکِ کارفرما / عضو / هزینه — از پرداخت‌های آینه‌شدهٔ پروژه.
-    const splitRows = await db
+    const splitRows = await q()
       .select({
         direction: projectPayments.direction,
         eur: sql<string>`coalesce(sum(${projectPayments.amountEur}), 0)::text`,
@@ -1433,7 +1536,9 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
       .innerJoin(ledger, eq(ledger.id, projectPayments.ledgerId))
       .where(and(
         eq(ledger.accountId, account.id),
-        gt(ledger.entryDate, from),
+        // ⚠️ `from` خودش روزِ اولِ دوره است (فردای بستنِ قبلی) — `gte`، نه `gt`؛
+        // پیش از این ردیف‌های روزِ اول از هر دو دوره بیرون می‌ماندند.
+        gte(ledger.entryDate, from),
         lte(ledger.entryDate, date),
       ))
       .groupBy(projectPayments.direction);
@@ -1441,7 +1546,7 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
     const split = new Map(splitRows.map((r) => [r.direction, num(r.eur)]));
 
     // موجودیِ پایانی — **انباشته** تا تاریخِ بستن، نه فقط این دوره.
-    const cumRows = await db
+    const cumRows = await q()
       .select({
         direction: ledger.direction,
         total: sql<string>`coalesce(sum(${ledger.amountAccount}), 0)::text`,
@@ -1463,22 +1568,22 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
      * بسته‌شده بدتر از عددِ خالی است.
      */
     const closingEur = account.currencyId === baseCurrencyId
-      ? String(closing)
-      : convert(source, String(closing), account.currencyId, baseCurrencyId) ?? '0';
+      ? decimalString(closing)
+      : convert(source, decimalString(closing), account.currencyId, baseCurrencyId) ?? '0';
 
-    await db.insert(fiscalClosings).values({
+    await q().insert(fiscalClosings).values({
       closeDate: date,
       periodStart: from,
       accountId: account.id,
       currencyId: account.currencyId,
       deposits: flow.get('in')?.account ?? '0',
       withdrawals: flow.get('out')?.account ?? '0',
-      closingBalance: String(closing),
+      closingBalance: decimalString(closing),
       depositsEur: flow.get('in')?.eur ?? '0',
       withdrawalsEur: flow.get('out')?.eur ?? '0',
-      clientReceivedEur: String(split.get('incoming') ?? 0),
-      memberPaidEur: String(split.get('member_payout') ?? 0),
-      expensesEur: String((split.get('project_expense') ?? 0) + (split.get('project_cost') ?? 0)),
+      clientReceivedEur: decimalString(split.get('incoming') ?? 0),
+      memberPaidEur: decimalString(split.get('member_payout') ?? 0),
+      expensesEur: decimalString((split.get('project_expense') ?? 0) + (split.get('project_cost') ?? 0)),
       closingBalanceEur: closingEur,
       createdBy: actor.id,
     });
@@ -1486,7 +1591,7 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
 
   // R-FISCAL-10 — قفل جلو می‌رود، هرگز عقب نمی‌آید.
   const lock = nextLockDate(await currentLockDate(), date);
-  await db.insert(fiscalLocks).values({ lockDate: lock, setBy: actor.id });
+  await q().insert(fiscalLocks).values({ lockDate: lock, setBy: actor.id });
 
   await audit(actor, 'fiscal.close', 0, null, { closeDate: date, accounts: accountRows.length });
   return accountRows.length;
@@ -1501,7 +1606,7 @@ export async function reopenPeriod(actor: Actor): Promise<void> {
   if (!actor.roles.includes('owner')) throw new ForbiddenError('fiscal.close');
 
   const before = await currentLockDate();
-  await db.insert(fiscalLocks).values({ lockDate: null, setBy: actor.id });
+  await q().insert(fiscalLocks).values({ lockDate: null, setBy: actor.id });
   await audit(actor, 'fiscal.reopen', 0, { lockDate: before }, null);
 }
 
@@ -1513,7 +1618,7 @@ export async function closingDates(actor: Actor): Promise<string[]> {
 
 /** بی‌گارد — فراخوانِ گزارش‌ها با مجوزِ گزارش نگهبانی می‌کند (پورتِ افزونه: تبِ دوره‌ها با cap ِ گزارش). */
 export async function closingDatesQuery(): Promise<string[]> {
-  const rows = await db.selectDistinct({ closeDate: fiscalClosings.closeDate })
+  const rows = await q().selectDistinct({ closeDate: fiscalClosings.closeDate })
     .from(fiscalClosings)
     .orderBy(desc(fiscalClosings.closeDate));
   return rows.map((r) => r.closeDate);
@@ -1531,7 +1636,7 @@ export async function listClosedPeriods(actor: Actor) {
   const [lockDate, scope, rows] = await Promise.all([
     currentLockDate(),
     accountScope(actor),
-    db.select({
+    q().select({
       closeDate: fiscalClosings.closeDate,
       periodStart: fiscalClosings.periodStart,
       accountId: fiscalClosings.accountId,
@@ -1585,7 +1690,7 @@ export async function closingRows(actor: Actor, closeDate: string) {
 
 /** بی‌گارد — نگاه کن به `closingDatesQuery`. */
 export async function closingRowsQuery(closeDate: string) {
-  return db
+  return q()
     .select({
       accountName: accounts.name,
       currencyCode: currencies.code,
@@ -1627,10 +1732,13 @@ export async function recomputeEur(actor: Actor): Promise<{ ledger: number; paym
 
   const { source, baseCurrencyId } = await rateSource();
   const changed = { ledger: 0, payments: 0 };
+  // ⚠️ دورهٔ بسته دست نمی‌خورد — فقط بعد از قفل، و ردیف‌های بی‌یورو (`eurRecomputable`).
+  const lockDate = await currentLockDate();
 
-  const ledgerRows = await db.select({
+  const ledgerRows = (await q().select({
     id: ledger.id, amount: ledger.amount, currencyId: ledger.currencyId, amountEur: ledger.amountEur,
-  }).from(ledger);
+    entryDate: ledger.entryDate,
+  }).from(ledger)).filter((r) => eurRecomputable(r.entryDate, r.amountEur, lockDate));
 
   /**
    * ⚠️ ردیفی که «از طلبِ … کم شود» دارد (۲.۲۵.۰) یورویش را از همان عدد می‌گیرد،
@@ -1638,7 +1746,7 @@ export async function recomputeEur(actor: Actor): Promise<{ ledger: number; paym
    * دوباره یوروی گزارش را از طلبِ عضو جدا می‌کرد.
    */
   const settledByLedger = new Map(
-    (await db.select({
+    (await q().select({
       ledgerId: projectPayments.ledgerId,
       amountSettled: projectPayments.amountSettled,
       settledCurrencyId: projectPayments.settledCurrencyId,
@@ -1652,26 +1760,29 @@ export async function recomputeEur(actor: Actor): Promise<{ ledger: number; paym
     const next = (s ? convert(source, s.amountSettled!, s.settledCurrencyId!, baseCurrencyId) : null)
       ?? convert(source, r.amount, r.currencyId ?? baseCurrencyId, baseCurrencyId);
     if (next !== null && Number(next).toFixed(4) !== Number(r.amountEur).toFixed(4)) {
-      await db.update(ledger).set({ amountEur: next }).where(eq(ledger.id, r.id));
+      await q().update(ledger).set({ amountEur: next }).where(eq(ledger.id, r.id));
       changed.ledger += 1;
     }
   }
 
-  const paymentRows = await db.select({
+  const paymentRows = (await q().select({
     id: projectPayments.id,
     amount: projectPayments.amount,
     currencyId: projectPayments.currencyId,
     amountSettled: projectPayments.amountSettled,
     settledCurrencyId: projectPayments.settledCurrencyId,
     amountEur: projectPayments.amountEur,
-  }).from(projectPayments);
+    // روزِ پرداخت: روزِ ردیفِ دفترش، وگرنه تاریخِ خودِ پرداخت.
+    day: sql<string | null>`coalesce(${ledger.entryDate}::text, (${projectPayments.paidAt})::date::text)`,
+  }).from(projectPayments).leftJoin(ledger, eq(ledger.id, projectPayments.ledgerId)))
+    .filter((r) => eurRecomputable(r.day, r.amountEur, lockDate));
 
   for (const r of paymentRows) {
     const next = r.amountSettled !== null && r.settledCurrencyId
       ? convert(source, r.amountSettled, r.settledCurrencyId, baseCurrencyId)
       : convert(source, r.amount, r.currencyId ?? baseCurrencyId, baseCurrencyId);
     if (next !== null && Number(next).toFixed(4) !== Number(r.amountEur).toFixed(4)) {
-      await db.update(projectPayments).set({ amountEur: next }).where(eq(projectPayments.id, r.id));
+      await q().update(projectPayments).set({ amountEur: next }).where(eq(projectPayments.id, r.id));
       changed.payments += 1;
     }
   }
@@ -1689,7 +1800,7 @@ export async function closingPreview(actor: Actor) {
   if (!actor.roles.includes('owner')) throw new ForbiddenError('fiscal.close');
   const [accountRows, lockRows] = await Promise.all([
     listAccounts(actor),
-    db.select({ lockDate: fiscalLocks.lockDate, at: fiscalLocks.createdAt, by: users.name })
+    q().select({ lockDate: fiscalLocks.lockDate, at: fiscalLocks.createdAt, by: users.name })
       .from(fiscalLocks)
       .leftJoin(users, eq(users.id, fiscalLocks.setBy))
       .orderBy(desc(fiscalLocks.id))

@@ -1,7 +1,7 @@
 import { tagName } from '@/db/tag-name';
 import { currentLocale } from '@/i18n/server';
 import { asc, and, desc, eq, inArray, isNull, ne, sql, or, gte, lte } from 'drizzle-orm';
-import { contractBalance, rowValueIn, summarizeProject } from '@/domain/team-money/payments';
+import { contractBalance, rowValueIn, sumIn, summarizeProject } from '@/domain/team-money/payments';
 import { rateSource } from '@/server/finance/rates';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db/client';
@@ -874,42 +874,49 @@ export async function primaryClientId(projectId: number): Promise<number | null>
 export async function openBalances(
   projectId: number,
 ): Promise<{ clientPartiallyPaid: boolean; memberPartiallyPaid: boolean }> {
-  const settled = sql<string>`coalesce(sum(coalesce(${projectPayments.amountSettled}, ${projectPayments.amount})), 0)::text`;
-  const [projectRow, byDirection, members, paidByUser] = await Promise.all([
-    db.select({ price: projects.price }).from(projects).where(eq(projects.id, projectId)),
-    db.select({ direction: projectPayments.direction, total: settled })
-      .from(projectPayments)
-      .where(eq(projectPayments.projectId, projectId))
-      .groupBy(projectPayments.direction),
-    db.select({ userId: projectMembers.userId, agreed: projectMembers.agreedAmount })
-      .from(projectMembers).where(eq(projectMembers.projectId, projectId)),
-    db.select({ userId: projectPayments.userId, total: settled })
-      .from(projectPayments)
-      .where(and(eq(projectPayments.projectId, projectId), eq(projectPayments.direction, 'member_payout')))
-      .groupBy(projectPayments.userId),
+  const [projectRow, payments, members, { source }] = await Promise.all([
+    db.select({ price: projects.price, currencyId: projects.currencyId }).from(projects).where(eq(projects.id, projectId)),
+    db.select({
+      direction: projectPayments.direction, userId: projectPayments.userId,
+      amount: projectPayments.amount, currencyId: projectPayments.currencyId,
+      amountSettled: projectPayments.amountSettled, settledCurrencyId: projectPayments.settledCurrencyId,
+    }).from(projectPayments).where(eq(projectPayments.projectId, projectId)),
+    db.select({ userId: projectMembers.userId, agreed: projectMembers.agreedAmount, currencyId: projectMembers.currencyId })
+      .from(projectMembers).where(eq(projectMembers.projectId, projectId))
+      // ترتیبِ ثبت — اولین ردیفِ ارزدار ارزِ قرارداد است (R-TEAM-05).
+      .orderBy(asc(projectMembers.id)),
+    rateSource(),
   ]);
-  const by = new Map(byDirection.map((r) => [r.direction, r.total]));
+  const projectCurrencyId = projectRow[0]?.currencyId ?? null;
+  /**
+   * ⚠️ مبلغ‌ها در ارزِ پروژه/قرارداد (ممیزیِ ۲۰۲۶-۱۲) — همان `sumIn`/`contractBalance`
+   * ِ صفحهٔ پروژه؛ پیش از این جمعِ خامِ ارزهای مختلف گاردِ حذف را گمراه می‌کرد.
+   */
+  const of = (direction: string) => sumIn(source, payments.filter((p) => p.direction === direction), projectCurrencyId);
   const client = summarizeProject(
     projectRow[0]?.price ?? '0',
     // ⚠️ `project_expense` = قابلِ صورتحساب (نامِ آینه گمراه‌کننده است).
-    by.get('project_expense') ?? '0',
-    by.get('incoming') ?? '0',
+    of('project_expense').toFixed(4),
+    of('incoming').toFixed(4),
   );
-  const paid = new Map(paidByUser.map((r) => [r.userId, r.total]));
   /**
    * ⚠️ «ماندهٔ باز» یعنی چیزی پرداخت شده **و** چیزی هنوز مانده — 0 < paid < due.
    * پروژهٔ بی‌قیمت با یک دریافتی مانده ندارد؛ پرداختِ کامل هم مانده ندارد.
    * `paymentStatus` برای due=0 «ناتمام» می‌گوید و اینجا گمراه‌کننده بود.
    */
-  const open = (paidAmount: string, due: number) => {
-    const p = Number(paidAmount);
-    return Number.isFinite(p) && p > 0 && due > 0 && p < due - 0.005;
-  };
+  const open = (p: number, due: number) => Number.isFinite(p) && p > 0 && due > 0 && p < due - 0.005;
+  const memberIds = [...new Set(members.map((m) => m.userId))];
   return {
-    clientPartiallyPaid: open(client.paid, client.totalDue),
-    memberPartiallyPaid: members.some(
-      (m) => open(paid.get(m.userId) ?? '0', Number(m.agreed)),
-    ),
+    clientPartiallyPaid: open(Number(client.paid), client.totalDue),
+    memberPartiallyPaid: memberIds.some((userId) => {
+      const b = contractBalance({
+        memberRows: members.filter((m) => m.userId === userId).map((m) => ({ agreed: m.agreed ?? '0', currencyId: m.currencyId })),
+        payouts: payments.filter((p) => p.direction === 'member_payout' && p.userId === userId),
+        projectCurrencyId,
+        source,
+      });
+      return open(b.paid, b.agreed);
+    }),
   };
 }
 
@@ -956,20 +963,25 @@ export async function listComments(projectId: number) {
 
 /** خلاصهٔ مالیِ پروژه — دریافتی از کارفرما، پرداختی به اعضا، هزینه‌ها. */
 export async function financeSummary(projectId: number) {
-  const rows = await db
-    .select({
+  const [rows, projectRow, { source }] = await Promise.all([
+    db.select({
       direction: projectPayments.direction,
-      total: sql<string>`coalesce(sum(coalesce(${projectPayments.amountSettled}, ${projectPayments.amount})), 0)::text`,
-    })
-    .from(projectPayments)
-    .where(eq(projectPayments.projectId, projectId))
-    .groupBy(projectPayments.direction);
-
-  const by = new Map(rows.map((r) => [r.direction, r.total]));
+      amount: projectPayments.amount, currencyId: projectPayments.currencyId,
+      amountSettled: projectPayments.amountSettled, settledCurrencyId: projectPayments.settledCurrencyId,
+    }).from(projectPayments).where(eq(projectPayments.projectId, projectId)),
+    db.select({ currencyId: projects.currencyId }).from(projects).where(eq(projects.id, projectId)),
+    rateSource(),
+  ]);
+  /**
+   * ⚠️ در ارزِ **پروژه** (ممیزیِ ۲۰۲۶-۱۲): هر ردیف با `rowValueIn` تبدیل می‌شود؛
+   * پیش از این ارزهای مختلف خام جمع می‌شدند و داشبوردِ کارفرما بدهیِ غلط نشان می‌داد.
+   */
+  const currencyId = projectRow[0]?.currencyId ?? null;
+  const of = (direction: string) => sumIn(source, rows.filter((r) => r.direction === direction), currencyId).toFixed(4);
   return {
-    incoming: by.get('incoming') ?? '0',
-    memberPayout: by.get('member_payout') ?? '0',
-    projectExpense: by.get('project_expense') ?? '0',
+    incoming: of('incoming'),
+    memberPayout: of('member_payout'),
+    projectExpense: of('project_expense'),
   };
 }
 

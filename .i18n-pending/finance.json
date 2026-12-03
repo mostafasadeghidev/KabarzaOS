@@ -1,0 +1,62 @@
+{
+  "مبلغِ «از طلب کم شود» معتبر نیست؛ عددی بزرگ‌تر از صفر با حداکثر چهار رقمِ اعشار بنویسید.": {
+    "en": "The \"deduct from balance\" amount is invalid; enter a number greater than zero with at most four decimal places.",
+    "ar": "مبلغ «يُخصم من المستحق» غير صالح؛ أدخل رقمًا أكبر من صفر بأربع خانات عشرية كحد أقصى.",
+    "ckb": "بڕی «لە داواکاری کەم بکرێتەوە» دروست نییە؛ ژمارەیەکی گەورەتر لە سفر بنووسە بە زۆرترین چوار ژمارەی دەیی.",
+    "de": "Der Betrag „vom Guthaben abziehen“ ist ungültig; gib eine Zahl größer als null mit höchstens vier Nachkommastellen ein.",
+    "es": "El importe «descontar del saldo» no es válido; introduce un número mayor que cero con un máximo de cuatro decimales.",
+    "fr": "Le montant « à déduire du solde » est invalide ; saisissez un nombre supérieur à zéro avec au plus quatre décimales.",
+    "pt": "O valor «descontar do saldo» é inválido; insira um número maior que zero com no máximo quatro casas decimais.",
+    "tr": "\"Bakiyeden düşülecek\" tutar geçersiz; sıfırdan büyük ve en fazla dört ondalık basamaklı bir sayı girin."
+  },
+  "«مبلغِ واقعیِ رسیده به حساب» معتبر نیست؛ عددی بزرگ‌تر از صفر با حداکثر چهار رقمِ اعشار بنویسید.": {
+    "en": "\"Actual amount received in the account\" is invalid; enter a number greater than zero with at most four decimal places.",
+    "ar": "«المبلغ الفعلي الواصل إلى الحساب» غير صالح؛ أدخل رقمًا أكبر من صفر بأربع خانات عشرية كحد أقصى.",
+    "ckb": "«بڕی ڕاستەقینەی گەیشتوو بە هەژمار» دروست نییە؛ ژمارەیەکی گەورەتر لە سفر بنووسە بە زۆرترین چوار ژمارەی دەیی.",
+    "de": "„Tatsächlich auf dem Konto eingegangener Betrag“ ist ungültig; gib eine Zahl größer als null mit höchstens vier Nachkommastellen ein.",
+    "es": "«Importe real recibido en la cuenta» no es válido; introduce un número mayor que cero con un máximo de cuatro decimales.",
+    "fr": "« Montant réel reçu sur le compte » est invalide ; saisissez un nombre supérieur à zéro avec au plus quatre décimales.",
+    "pt": "«Valor real recebido na conta» é inválido; insira um número maior que zero com no máximo quatro casas decimais.",
+    "tr": "\"Hesaba gerçekte ulaşan tutar\" geçersiz; sıfırdan büyük ve en fazla dört ondalık basamaklı bir sayı girin."
+  },
+  "مبلغ، تاریخ، ارز یا جهتِ یک طرفِ انتقال جداگانه ویرایش نمی‌شود؛ انتقال را حذف و دوباره ثبت کنید.": {
+    "en": "The amount, date, currency or direction of one side of a transfer can't be edited on its own; delete the transfer and record it again.",
+    "ar": "لا يمكن تعديل المبلغ أو التاريخ أو العملة أو الاتجاه لطرف واحد من التحويل بمفرده؛ احذف التحويل وسجّله من جديد.",
+    "ckb": "بڕ، ڕێکەوت، دراو یان ئاراستەی یەک لایەنی گواستنەوە بە تەنها دەستکاری ناکرێت؛ گواستنەوەکە بسڕەوە و دووبارە تۆماری بکە.",
+    "de": "Betrag, Datum, Währung oder Richtung einer Seite einer Umbuchung lassen sich nicht einzeln bearbeiten; lösche die Umbuchung und erfasse sie neu.",
+    "es": "El importe, la fecha, la moneda o la dirección de un lado de una transferencia no se pueden editar por separado; elimina la transferencia y regístrala de nuevo.",
+    "fr": "Le montant, la date, la devise ou le sens d’un seul côté d’un virement ne peuvent pas être modifiés isolément ; supprimez le virement et enregistrez-le à nouveau.",
+    "pt": "O valor, a data, a moeda ou a direção de um lado de uma transferência não podem ser editados isoladamente; exclua a transferência e registre-a novamente.",
+    "tr": "Bir transferin tek tarafının tutarı, tarihi, para birimi veya yönü ayrı olarak düzenlenemez; transferi silip yeniden kaydedin."
+  },
+  "این ردیف پرداختِ یک درخواستِ پرداخت‌شده است و حذف نمی‌شود.": {
+    "en": "This entry is the payment of a paid request and can't be deleted.",
+    "ar": "هذا القيد هو دفعة لطلب مدفوع ولا يمكن حذفه.",
+    "ckb": "ئەم تۆمارە پارەدانی داواکارییەکی پارەدراوە و ناسڕدرێتەوە.",
+    "de": "Diese Buchung ist die Zahlung einer bezahlten Anfrage und kann nicht gelöscht werden.",
+    "es": "Este asiento es el pago de una solicitud pagada y no se puede eliminar.",
+    "fr": "Cette écriture est le paiement d’une demande payée et ne peut pas être supprimée.",
+    "pt": "Este lançamento é o pagamento de uma solicitação paga e não pode ser excluído.",
+    "tr": "Bu kayıt ödenmiş bir talebin ödemesidir ve silinemez."
+  },
+  "این درخواست قبلاً تعیین‌تکلیف شده است.": {
+    "en": "This request has already been decided.",
+    "ar": "تم البتّ في هذا الطلب مسبقًا.",
+    "ckb": "پێشتر بڕیار لەسەر ئەم داواکارییە دراوە.",
+    "de": "Über diese Anfrage wurde bereits entschieden.",
+    "es": "Esta solicitud ya ha sido resuelta.",
+    "fr": "Cette demande a déjà été traitée.",
+    "pt": "Esta solicitação já foi decidida.",
+    "tr": "Bu talep hakkında zaten karar verildi."
+  },
+  "{n} ردیف نرخِ تبدیل به ارزِ پروژه ندارد و با مبلغِ اسمی شمرده شده.": {
+    "en": "{n} rows have no conversion rate to the project currency and were counted at their nominal amount.",
+    "ar": "{n} صفوف لا يوجد لها سعر تحويل إلى عملة المشروع واحتُسبت بمبلغها الاسمي.",
+    "ckb": "{n} ڕیز نرخی گۆڕینیان بۆ دراوی پڕۆژە نییە و بە بڕی ناوەکی هەژمار کران.",
+    "de": "{n} Zeilen haben keinen Umrechnungskurs zur Projektwährung und wurden mit ihrem Nennbetrag gezählt.",
+    "es": "{n} filas no tienen tipo de cambio a la moneda del proyecto y se contaron por su importe nominal.",
+    "fr": "{n} lignes n’ont pas de taux de conversion vers la devise du projet et ont été comptées à leur montant nominal.",
+    "pt": "{n} linhas não têm taxa de conversão para a moeda do projeto e foram contadas pelo valor nominal.",
+    "tr": "{n} satırın proje para birimine dönüşüm kuru yok ve nominal tutarlarıyla sayıldı."
+  }
+}
