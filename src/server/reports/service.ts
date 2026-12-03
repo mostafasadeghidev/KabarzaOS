@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, or, SQL } from 'drizzle-orm';
-import { convert } from '@/domain/currency/rates';
+import { convert, decimalString } from '@/domain/currency/rates';
 import { rateSource, closingDatesQuery, closingRowsQuery } from '@/server/finance/service';
 import { db } from '@/db/client';
 import {
@@ -99,7 +99,7 @@ async function baseConverter() {
       const v = Number(amount ?? 0);
       if (!Number.isFinite(v) || v === 0) return 0;
       if (currencyId === null || currencyId === baseCurrencyId) return v;
-      const converted = convert(source, String(v), currencyId, baseCurrencyId);
+      const converted = convert(source, decimalString(v), currencyId, baseCurrencyId);
       if (converted === null) { missing += 1; return 0; }
       return Number(converted);
     },
@@ -174,7 +174,7 @@ async function baseFx() {
   let missing = 0;
   const toBase = (amount: number, currencyId: number): number => {
     if (amount === 0 || currencyId === baseCurrencyId) return amount;
-    const c = convert(source, String(amount), currencyId, baseCurrencyId);
+    const c = convert(source, decimalString(amount), currencyId, baseCurrencyId);
     if (c === null) { missing += 1; return 0; }
     return Number(c);
   };

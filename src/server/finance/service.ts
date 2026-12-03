@@ -22,7 +22,7 @@ import { planReceipts } from '@/domain/files/upload';
 import { learnedRate, paymentNote, planPaymentMirror } from '@/domain/ledger/mirror';
 import { unitRemaining } from '@/domain/team-money/unit-installments';
 import { fileSummaries, removeFiles } from '@/server/files/service';
-import { convert, type RateSource } from '@/domain/currency/rates';
+import { convert, decimalString, type RateSource } from '@/domain/currency/rates';
 import { AccountError, assertAccountDeletable, canSeeAccount, visibleAccountIds } from '@/domain/finance/accounts';
 import { userIdsWithCaps } from '@/server/people/tag-caps';
 import { FINANCE_SCOPED_CAP, MANAGE_FINANCE_CAP } from '@/domain/access/project-scope';
@@ -1463,8 +1463,8 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
      * بسته‌شده بدتر از عددِ خالی است.
      */
     const closingEur = account.currencyId === baseCurrencyId
-      ? String(closing)
-      : convert(source, String(closing), account.currencyId, baseCurrencyId) ?? '0';
+      ? decimalString(closing)
+      : convert(source, decimalString(closing), account.currencyId, baseCurrencyId) ?? '0';
 
     await db.insert(fiscalClosings).values({
       closeDate: date,
@@ -1473,12 +1473,12 @@ export async function closePeriod(actor: Actor, closeDate: string): Promise<numb
       currencyId: account.currencyId,
       deposits: flow.get('in')?.account ?? '0',
       withdrawals: flow.get('out')?.account ?? '0',
-      closingBalance: String(closing),
+      closingBalance: decimalString(closing),
       depositsEur: flow.get('in')?.eur ?? '0',
       withdrawalsEur: flow.get('out')?.eur ?? '0',
-      clientReceivedEur: String(split.get('incoming') ?? 0),
-      memberPaidEur: String(split.get('member_payout') ?? 0),
-      expensesEur: String((split.get('project_expense') ?? 0) + (split.get('project_cost') ?? 0)),
+      clientReceivedEur: decimalString(split.get('incoming') ?? 0),
+      memberPaidEur: decimalString(split.get('member_payout') ?? 0),
+      expensesEur: decimalString((split.get('project_expense') ?? 0) + (split.get('project_cost') ?? 0)),
       closingBalanceEur: closingEur,
       createdBy: actor.id,
     });

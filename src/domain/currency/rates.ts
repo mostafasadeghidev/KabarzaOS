@@ -22,8 +22,57 @@ export interface RateSource {
   find(from: number, to: number): RateRow | null;
 }
 
+/**
+ * عادی‌سازیِ رشتهٔ عددی به اعشارِ ساده — `String(float)` گاهی نمایی می‌دهد
+ * (مثلاً `String(10.1+20.2-30.3)` = «3.552713678800501e-15») و `BigInt` آن را
+ * نمی‌خواند. اینجا توان با جابه‌جاییِ ممیز روی خودِ رشته اعمال می‌شود (بی‌خطای شناور).
+ * علامتِ «+» حذف می‌شود؛ ورودیِ نامعتبر خطا می‌دهد.
+ */
+export function toPlainDecimal(value: string | number): string {
+  let s = String(value).trim();
+  if (s === '') return '0';
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s);
+  if (!m || (m[2] === '' && (m[3] ?? '') === '')) throw new Error(`invalid decimal: ${s}`);
+  const sign = m[1] === '-' ? '-' : '';
+  let int = m[2] ?? '';
+  let frac = m[3] ?? '';
+  const exp = m[4] ? Number(m[4]) : 0;
+  if (exp > 0) {
+    // ممیز را exp رقم به راست ببر
+    frac = frac.padEnd(exp, '0');
+    int += frac.slice(0, exp);
+    frac = frac.slice(exp);
+  } else if (exp < 0) {
+    // ممیز را |exp| رقم به چپ ببر
+    const k = -exp;
+    int = int.padStart(k, '0');
+    frac = int.slice(int.length - k) + frac;
+    int = int.slice(0, int.length - k);
+  }
+  int = int.replace(/^0+/, '') || '0';
+  frac = frac.replace(/0+$/, '');
+  s = frac ? `${int}.${frac}` : int;
+  return s === '0' ? '0' : `${sign}${s}`;
+}
+
+/**
+ * عددِ شناور را با دقتِ ثابت گرد و به رشتهٔ اعشارِ ساده تبدیل می‌کند — برای
+ * صدازننده‌هایی که حاصلِ جمعِ float را به `convert` می‌دهند. باقی‌ماندهٔ ناچیزِ
+ * شناور (مثلِ ‎5.68e-14) این‌طور صفر می‌شود.
+ */
+export function decimalString(n: number, places = 6): string {
+  if (!Number.isFinite(n)) return '0';
+  return toPlainDecimal(n.toFixed(places));
+}
+
 /** تقسیمِ دقیقِ decimal با رشته (بدونِ خطای شناور). */
 function divide(numerator: string, denominator: string, precision = 12): string {
+  numerator = toPlainDecimal(numerator);
+  denominator = toPlainDecimal(denominator);
+  // علامت جدا حساب می‌شود تا padStart روی عددِ منفی خراب نشود
+  const negative = numerator.startsWith('-') !== denominator.startsWith('-');
+  numerator = numerator.replace('-', '');
+  denominator = denominator.replace('-', '');
   const scale = 10n ** BigInt(precision);
   const [ni = '0', nf = ''] = numerator.split('.');
   const [di = '0', df = ''] = denominator.split('.');
@@ -39,11 +88,14 @@ function divide(numerator: string, denominator: string, precision = 12): string 
   const s = q.toString().padStart(precision + 1, '0');
   const int = s.slice(0, s.length - precision) || '0';
   const frac = s.slice(s.length - precision).replace(/0+$/, '');
-  return frac ? `${int}.${frac}` : int;
+  const out = frac ? `${int}.${frac}` : int;
+  return negative && q !== 0n ? `-${out}` : out;
 }
 
 /** ضربِ دقیقِ decimal. */
 function multiply(a: string, b: string): string {
+  a = toPlainDecimal(a);
+  b = toPlainDecimal(b);
   const [ai = '0', af = ''] = a.replace('-', '').split('.');
   const [bi = '0', bf = ''] = b.replace('-', '').split('.');
   const negative = a.trim().startsWith('-') !== b.trim().startsWith('-');

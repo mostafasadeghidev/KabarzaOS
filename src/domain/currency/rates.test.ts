@@ -102,3 +102,37 @@ describe('displayRate — نمایشِ خوانای نرخ (۲.۳۰.۲)', () => 
     expect(displayRate('42000')).toBe('42,000');
   });
 });
+
+describe('ورودیِ نمایی (String(float)) — نباید BigInt خطا بدهد', () => {
+  it('toPlainDecimal نمایی را به اعشارِ ساده برمی‌گرداند', async () => {
+    const { toPlainDecimal } = await import('./rates');
+    expect(toPlainDecimal('5.68e-14')).toBe('0.0000000000000568');
+    expect(toPlainDecimal('-1.5e3')).toBe('-1500');
+    expect(toPlainDecimal('1e21')).toBe('1000000000000000000000');
+    expect(toPlainDecimal('+12.500')).toBe('12.5');
+    expect(toPlainDecimal('-0.000')).toBe('0');
+    expect(toPlainDecimal(String(10.10 + 20.20 - 30.30))).toMatch(/^-?0\.0+\d+$/);
+    expect(() => toPlainDecimal('abc')).toThrow();
+  });
+
+  it('convert با باقی‌ماندهٔ شناورِ نمایی خطا نمی‌دهد', () => {
+    const src = source([eurToIrt]);
+    expect(() => convert(src, String(10.10 + 20.20 - 30.30), EUR, IRT)).not.toThrow();
+    expect(() => convert(src, String(300.3 - 100.1 - 200.2), IRT, EUR)).not.toThrow();
+    expect(Number(convert(src, '1.5e-3', EUR, IRT))).toBe(1500);
+  });
+
+  it('decimalString باقی‌ماندهٔ ناچیز را صفر و بقیه را گرد می‌کند', async () => {
+    const { decimalString } = await import('./rates');
+    expect(decimalString(10.10 + 20.20 - 30.30)).toBe('0');
+    expect(decimalString(300.3 - 100.1 - 200.2)).toBe('0');
+    expect(decimalString(0.1 + 0.2)).toBe('0.3');
+    expect(decimalString(-12.5)).toBe('-12.5');
+  });
+
+  it('divide با صورتِ منفی درست علامت می‌گذارد', async () => {
+    const { __internal } = await import('./rates');
+    expect(__internal.divide('-1', '4')).toBe('-0.25');
+    expect(__internal.multiply('-2.5e1', '2')).toBe('-50');
+  });
+});

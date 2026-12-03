@@ -6,7 +6,7 @@
  * که هر سه از باگ‌های واقعیِ نسخهٔ قبلی آمده‌اند.
  */
 
-import { convert, type RateSource } from '../currency/rates';
+import { convert, decimalString, type RateSource } from '../currency/rates';
 import { isUnitMember } from '../projects/pay-type';
 
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
@@ -213,7 +213,7 @@ export function teamSummary(input: {
   const target = projectCurrencyId ?? rows.find((r) => r.currencyId)?.currencyId ?? null;
   const inTarget = (value: number, from: number | null) => {
     if (!target || !from || from === target) return value;
-    return num(convert(source, String(value), from, target) ?? String(value));
+    return num(convert(source, decimalString(value), from, target) ?? String(value));
   };
   return {
     currencyId: target,
