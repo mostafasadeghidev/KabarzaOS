@@ -8,6 +8,7 @@ import {
   pickDefaultModel, PROVIDERS, shapeModels, type ModelOption, type ProviderId,
 } from '@/domain/ai/providers';
 import { open, seal } from './secret-box';
+import { safeFetch } from './safe-fetch';
 
 /**
  * اتصالِ هوشِ مصنوعیِ هر کاربر (۲.۹.۰) — «مغزِ» ربات تلگرام.
@@ -72,7 +73,7 @@ async function resolveBaseUrl(provider: ProviderId, raw: string): Promise<string
 export async function fetchModels(provider: ProviderId, baseUrl: string, apiKey: string): Promise<ModelOption[]> {
   let res: Response;
   try {
-    res = await fetch(`${baseUrl}/models`, {
+    res = await safeFetch(`${baseUrl}/models`, {
       headers: authHeaders(provider, apiKey),
       redirect: 'error',
       signal: AbortSignal.timeout(15_000),

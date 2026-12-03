@@ -4,6 +4,7 @@ import { shortName } from '@/lib/short-name';
 import { useDialogOpen, withFreshOpen } from '@/hooks/use-fresh-key';
 import { UserAvatar, UserName } from '@/components/user-avatar';
 import { useActionState, useState, useTransition } from 'react';
+import { useKeepOnError } from '@/components/use-keep-on-error';
 import Link from 'next/link';
 import { CalendarDays, CircleCheck, ExternalLink, Paperclip, Plus, RefreshCw, RotateCcw, Trash2, UserRound, Wrench } from 'lucide-react';
 import { RichText } from '@/components/media/rich-text';
@@ -348,12 +349,14 @@ function AddTaskDialogBody({ userId, people, services, today }: {
   const tr = useT();
   const [open, setOpen] = useDialogOpen();
   const [kind, setKind] = useState<OnboardingKind>('task');
-  const [state, action] = useActionState(async (prev: OnboardingState, form: FormData) => {
+  const [state, action, pending] = useActionState(async (prev: OnboardingState, form: FormData) => {
     const result = await addCustomTaskAction(prev, form);
     if (result.message) setOpen(false);
     return result;
   }, {});
   useActionToast(state);
+  // ⚠️ با خطا فیلدها نمی‌مانند پاک شوند (ممیزیِ ۲۰۲۶-۱۲) — React 19 فرمِ اکشن‌دار را همیشه reset می‌کرد.
+  const keep = useKeepOnError(action, state, (s) => !s.error);
 
   return (
     <>
@@ -363,7 +366,7 @@ function AddTaskDialogBody({ userId, people, services, today }: {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader><DialogTitle>{tr('آیتمِ ویژهٔ این نفر')}</DialogTitle></DialogHeader>
-          <form action={action} className="grid gap-3">
+          <form ref={keep.ref} onSubmit={keep.onSubmit} className="grid gap-3">
             <input type="hidden" name="userId" value={userId} />
             <Field>
               <FieldLabel htmlFor="ot-title">{tr('عنوان')}</FieldLabel>
@@ -412,7 +415,7 @@ function AddTaskDialogBody({ userId, people, services, today }: {
               <Textarea id="ot-desc" name="description" rows={2} />
             </Field>
             <DialogFooter>
-              <Button type="submit" size="sm">{tr('افزودن')}</Button>
+              <Button type="submit" size="sm" disabled={pending}>{tr('افزودن')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

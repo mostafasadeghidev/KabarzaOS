@@ -737,6 +737,8 @@ export interface BidRow {
   userId?: number | null;
   userName: string | null;
   roleName: string | null;
+  /** مبلغ برای این بیننده ماسک شده (مدیرِ پروژه/دفتر) — تأیید هم برایش نیست. */
+  amountHidden?: boolean;
 }
 
 const BID_STATUS: Record<string, { label: string; variant: 'secondary' | 'success' | 'outline' }> = {
@@ -770,7 +772,7 @@ function BidActions({
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
       {/* R-TENDER-01 — پس از شروعِ کار برنده عوض نمی‌شود، پس دکمه هم نمی‌آید. */}
-      {isOpen && !gone && bid.status !== 'approved' && (
+      {isOpen && !gone && bid.status !== 'approved' && !bid.amountHidden && (
         <Button
           type="button"
           size="sm"
@@ -872,7 +874,7 @@ export function BidsTab({
               <TableRow key={b.id}>
                 <TableCell><UserName userId={b.userId} name={b.userName ?? '—'} size="sm" /></TableCell>
                 <TableCell>{b.roleName ?? '—'}</TableCell>
-                <TableNumericCell><Amount>{format(b.amount)}{b.currencyCode ? ` ${b.currencyCode}` : ''}</Amount></TableNumericCell>
+                <TableNumericCell>{b.amountHidden ? '—' : <Amount>{format(b.amount)}{b.currencyCode ? ` ${b.currencyCode}` : ''}</Amount>}</TableNumericCell>
                 <TableCell><Badge variant={s.variant}>{t(s.label)}</Badge></TableCell>
                 <TableCell className="max-w-64 text-xs whitespace-pre-wrap text-muted-foreground">{b.note || '—'}</TableCell>
                 {canManage && (

@@ -104,21 +104,23 @@ async function itemsOf(projectId: number) {
  * پروژه، و در تیکِ روزانهٔ زمان‌بند صدا زده می‌شود — تا وقتی ماهِ تازه شروع
  * شد، داشبورد و گزارش‌ها بی‌آنکه کسی صفحه را باز کند بدهیِ تازه را ببینند.
  */
-export async function syncRecurringPrice(projectId: number, opts: { force?: boolean } = {}): Promise<void> {
+export async function syncRecurringPrice(projectId: number, opts: { force?: boolean } = {}): Promise<boolean> {
   const row = await projectRow(projectId);
-  if (!row) return;
+  if (!row) return false;
   const cfg = configOf(row);
-  if (!cfg) return;
+  if (!cfg) return false;
   /**
    * ⚠️ پروژهٔ بایگانی/بسته‌شده با گذرِ زمان بدهیِ تازه نمی‌گیرد — قراردادِ بی‌پایانِ
    * پروژه‌ای که تمام شده ماه‌به‌ماه قیمت و ماندهٔ کارفرما را بالا می‌برد. تغییرِ
    * صریحِ قرارداد/کارکرد (`force`) هنوز حساب می‌شود.
    */
-  if (!opts.force && (await isProjectFrozen(projectId))) return;
+  if (!opts.force && (await isProjectFrozen(projectId))) return false;
   const { total } = billPeriods(cfg, await itemsOf(projectId), await todayIso());
   const next = total.toFixed(4);
-  if (Number(next) === Number(row.price)) return;
+  if (Number(next) === Number(row.price)) return false;
   await db.update(projects).set({ price: next, updatedAt: new Date() }).where(eq(projects.id, projectId));
+  // true = قیمت عوض شد؛ صفحهٔ پروژه با آن می‌فهمد دادهٔ خوانده‌شده کهنه است.
+  return true;
 }
 
 /** همهٔ پروژه‌های دوره‌ای — برای تیکِ زمان‌بند. */

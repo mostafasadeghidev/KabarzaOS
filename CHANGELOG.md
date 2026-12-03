@@ -2,6 +2,36 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.26.0] - 2026-12-03
+
+Full security and correctness audit (seven parallel reviews of the whole codebase) and the fixes for everything it found. Migration 0089. See `docs/DEPLOY.md` → "Security hardening 2026-12" for optional server steps; the release starts without them.
+
+### Security
+- **Account takeover:** the MCP `update_my_profile` tool can no longer change the login email. Changing the email in the profile needs the current password, notifies the old address, and refuses another person's company mailbox.
+- **Password change revokes everything:** personal MCP tokens, OAuth grants and the Telegram link are revoked on password change/reset/admin reset; tokens and grants issued before `sessions_valid_after` are refused. New "Sign out of all devices" button.
+- **Files:** `finance.view` no longer opens every file; finance users see receipts only for accounts in their scope.
+- **Project data through side channels:** price, periodic-billing fields, tender caps, hidden site links and the Telegram invite are masked in the service, so MCP and the bot follow the same rules as the page. Uploader names are masked in the files tab. Tender bid amounts and approval need team-money rights.
+- **AI assistant in project Telegram groups:** explicit tool allowlist, every task/review/project id checked against the group's project, output shaped for the client view (no private/client-hidden items, masked names, no money or tender caps); confirmation prompts mask names too.
+- **SSRF:** full IPv6/IPv4 private-range checks and a connect-time guarded fetch (DNS rebinding) for custom AI URLs; Web Push endpoints limited to known push services.
+- **Setup:** one-time setup code for the install wizard and restore-before-install, install lock against two owners, constant-time setup secret.
+- **Infrastructure:** the app port is no longer published on all interfaces (Coolify: `expose` only; plain compose: `127.0.0.1`). Separate `DATA_KEY` for stored secrets (versioned seal, old values still open, `reseal` command); Telegram bot token and VAPID private key are now sealed. Optional least-privilege database role (`DB_APP_USER`). Random DB password on new installs. Cron container gets only its own secret; images, pnpm and GitHub Actions pinned. Next.js 16.4.6 and dependency overrides (`pnpm audit`: no known vulnerabilities). HSTS, Permissions-Policy, no `X-Powered-By`, CSP in report-only mode.
+- Throttled re-authentication (password change, email change, backup download); login field length caps; 10-character minimum and a larger common-password list for new passwords; `SESSION_SECRET` required in production everywhere; finance CSV export rejects offboarded users; view-as no longer reveals member-to-member messages through notifications.
+- Smaller hardening: zip download backpressure, chunked-upload quotas, Origin/JSON checks on Telegram web-app login, brand-icon cache, `APP_URL`-only public origin in production.
+
+### Fixed — money
+- A float in exponent form (e.g. `10.10+20.20-30.30`) crashed currency conversion, blocking period close and breaking project pages.
+- Payment requests can only be decided once (no re-approving a paid request); payments, salary and unit payouts, ledger create/edit/delete and period close run in transactions with row locks, so double clicks cannot pay twice.
+- Period close counts the first day of the period; mixed currencies are converted (client dashboard, delete guard, settlement, my money) instead of summed raw; EUR recompute leaves closed periods alone; rejecting a unit request no longer strands the unit; transfer legs cannot be edited alone; installment amounts follow ledger edits; reports skip deleted projects and cost unit-based members from their work.
+
+### Fixed — work and time
+- Past meetings were deleted after 7 days; project meetings are now kept.
+- "Today" and "available now" use the user's time zone (else the workspace zone) across dashboards, availability, reports and lists.
+- Forms keep their text and attachments when saving fails (comments, task edit, task notes, onboarding).
+- Claiming a task is atomic; a non-manager's assignee change no longer sends a false notification; editing a meeting re-arms reminders and notifies invitees; scheduler locks and reminder stamps no longer double-send; deleting a task releases its dependents and dependency cycles are refused; deleting a project removes its meetings, reviews and library installs; one definition of "done"; the daily report reads status changes from the audit log; frozen projects block library installs and QA ticks; several multi-step writes are transactional.
+
+### Fixed — messaging
+- Live (SSE) message events reach only thread members; unread counts match; deleted or edited messages update their notifications; the "message management" form has a length cap; new-message recipients are validated on the server; full message text in bot confirmations; MCP `read_thread` no longer marks messages read.
+
 ## [3.25.1] - 2026-12-03
 
 ### Fixed

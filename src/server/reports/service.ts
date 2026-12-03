@@ -1,5 +1,6 @@
+import { systemToday, todayFor } from '@/server/time/today';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, or, SQL } from 'drizzle-orm';
-import { convert } from '@/domain/currency/rates';
+import { convert, decimalString } from '@/domain/currency/rates';
 import { rateSource, closingDatesQuery, closingRowsQuery } from '@/server/finance/service';
 import { db } from '@/db/client';
 import {
@@ -10,7 +11,7 @@ import { type Actor } from '@/domain/access/permissions';
 import { assertCanView, visibleScopes } from '@/domain/access/guard';
 import { overallSummary, sumReportable, isReportableExpense } from '@/domain/reports/summary';
 import { currentLocale } from '@/i18n/server';
-import { isSettledFormer, perCurrencyLines, rateBanner, sumInBase } from '@/domain/reports/money';
+import { isSettledFormer, memberCommitments, perCurrencyLines, rateBanner, sumInBase } from '@/domain/reports/money';
 import { contractBalance, rowValueIn } from '@/domain/team-money/payments';
 import { monthlyAverage, withBars, weekRange } from '@/domain/reports/filters';
 import { tagName } from '@/db/tag-name';
@@ -99,7 +100,7 @@ async function baseConverter() {
       const v = Number(amount ?? 0);
       if (!Number.isFinite(v) || v === 0) return 0;
       if (currencyId === null || currencyId === baseCurrencyId) return v;
-      const converted = convert(source, String(v), currencyId, baseCurrencyId);
+      const converted = convert(source, decimalString(v), currencyId, baseCurrencyId);
       if (converted === null) { missing += 1; return 0; }
       return Number(converted);
     },
@@ -126,7 +127,9 @@ export async function getOverall(actor: Actor, filters: ReportFilters = {}) {
     })
       .from(projectPayments)
       .innerJoin(projects, eq(projects.id, projectPayments.projectId))
-      .where(and(inArray(projects.scope, scopes), idIn(projects.id, pids)))
+      // ⚠️ پروژهٔ حذف‌شده بیرون — مثلِ «ارزش» در همین گزارش؛ وگرنه دریافتیِ آن
+      // شمرده می‌شد ولی قیمتش نه (ممیزیِ ۲۰۲۶-۱۲).
+      .where(and(isNull(projects.deletedAt), inArray(projects.scope, scopes), idIn(projects.id, pids)))
       .groupBy(projectPayments.direction),
 
     // ساعتِ عمومی (بی‌پروژه) هم شمرده می‌شود — مثلِ افزونه؛ با فیلترِ دفتر فقط ساعتِ پروژه‌های همان دفتر.
@@ -174,7 +177,7 @@ async function baseFx() {
   let missing = 0;
   const toBase = (amount: number, currencyId: number): number => {
     if (amount === 0 || currencyId === baseCurrencyId) return amount;
-    const c = convert(source, String(amount), currencyId, baseCurrencyId);
+    const c = convert(source, decimalString(amount), currencyId, baseCurrencyId);
     if (c === null) { missing += 1; return 0; }
     return Number(c);
   };
@@ -214,7 +217,8 @@ async function memberRows(actor: Actor, filters: ReportFilters = {}) {
     })
       .from(projectPayments)
       .innerJoin(projects, eq(projects.id, projectPayments.projectId))
-      .where(and(eq(projectPayments.direction, 'member_payout'), inArray(projects.scope, scopes)))
+      // ⚠️ پروژهٔ حذف‌شده بیرون — همان فیلترِ توافقی‌ها، وگرنه پرداختی بی‌توافق می‌ماند.
+      .where(and(eq(projectPayments.direction, 'member_payout'), isNull(projects.deletedAt), inArray(projects.scope, scopes)))
       .groupBy(projectPayments.userId, projectPayments.settledCurrencyId, projectPayments.currencyId),
     // ساعتِ عمومی (بی‌پروژه) هم شمرده می‌شود — مثلِ افزونه.
     db.select({ userId: timelogs.userId, minutes: sql<number>`coalesce(sum(${timelogs.minutes}), 0)::int` })
@@ -292,7 +296,8 @@ async function rateBannerData() {
     baseCode: rows.find((c) => c.id === baseCurrencyId)?.code ?? 'EUR',
     currencies: rows,
     find: (from, to) => source.find(from, to),
-    today: new Date().toISOString().slice(0, 10),
+    // «امروز» ِ برنامه (منطقهٔ سامانه) — نرخ‌ها مشترک‌اند، نه شخصی (ممیزیِ ۲۰۲۶-۱۲).
+    today: await systemToday(),
   });
 }
 
@@ -593,18 +598,24 @@ export async function getProjectsReport(actor: Actor, filters: ReportFilters = {
   const locale = await currentLocale();
 
   const fx = await baseConverter();
-  // تعهد به اعضا به‌ازای (پروژه، ارز) — ردیفِ بی‌ارز به ارزِ خودِ پروژه (R-TEAM-05).
-  const commitments = await db.select({
-    projectId: projectMembers.projectId,
-    currencyId: projectMembers.currencyId,
-    total: sql<string>`coalesce(sum(${projectMembers.agreedAmount}), 0)::text`,
-  })
-    .from(projectMembers)
-    .groupBy(projectMembers.projectId, projectMembers.currencyId);
+  /**
+   * تعهد به اعضا — ردیفِ بی‌ارز به ارزِ خودِ پروژه (R-TEAM-05). ⚠️ عضوِ تعدادی
+   * از کارکردهایش (`memberCommitments`)، نه از مبلغِ توافقیِ عضویت.
+   */
+  const [memberRows, unitRows] = await Promise.all([
+    db.select({
+      projectId: projectMembers.projectId, userId: projectMembers.userId,
+      agreed: projectMembers.agreedAmount, currencyId: projectMembers.currencyId, payType: projectMembers.payType,
+    }).from(projectMembers),
+    db.select({
+      projectId: unitEntries.projectId, userId: unitEntries.userId, currencyId: unitEntries.currencyId,
+      amount: sql<string>`coalesce(sum(${unitEntries.amount}), 0)::text`,
+    }).from(unitEntries).groupBy(unitEntries.projectId, unitEntries.userId, unitEntries.currencyId),
+  ]);
 
   const rows = await db.execute(sql`
     select
-      p.id, p.title, p.price::text as price, p.currency_id,
+      p.id, p.title, p.price::text as price, p.currency_id, p.is_unit_based,
       /* ⚠️ نامِ تگ باید به زبانِ بیننده بیاید — مثلِ tagName()؛ اینجا SQL
          خام است، پس همان coalesce دستی نوشته می‌شود (انگلیسی پلِ میانی). */
       coalesce(
@@ -647,9 +658,13 @@ export async function getProjectsReport(actor: Actor, filters: ReportFilters = {
     const projectCurrency = rawCurrency === null ? null : Number(rawCurrency);
     const r = { ...raw, price: fx.toBase(raw.price, projectCurrency).toFixed(2) };
     const billed = Number(r.price) + Number(r.billable_expenses);
-    const memberCost = commitments
-      .filter((c) => c.projectId === Number(raw.id))
-      .reduce((sum, c) => sum + fx.toBase(c.total, c.currencyId ?? projectCurrency), 0);
+    const pid = Number(raw.id);
+    const memberCost = memberCommitments({
+      members: memberRows.filter((m) => m.projectId === pid),
+      units: unitRows.filter((u) => u.projectId === pid),
+      projectIsUnit: Boolean((raw as unknown as { is_unit_based: boolean | null }).is_unit_based),
+      projectCurrencyId: projectCurrency,
+    }).reduce((sum, c) => sum + fx.toBase(c.amount, c.currencyId ?? projectCurrency), 0);
     const profit = Number(r.price) - memberCost;
 
     return {
@@ -721,7 +736,8 @@ export async function getUnitsReport(actor: Actor) {
 export async function getAttendanceReport(actor: Actor) {
   assertCanView(actor, 'reports');
 
-  const today = new Date().toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const [leaves, scheduled, members] = await Promise.all([
     // پورتِ افزونه: فقط دارندگانِ نقشِ عضو و فقط بازه‌های امروز به بعد، صعودی.
     db.selectDistinct({
@@ -866,7 +882,8 @@ export async function getMemberDetail(actor: Actor, userId: number) {
     };
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const locale = await currentLocale();
   const priority = alias(tags, 'priority_tag');
   const settledCur = alias(currencies, 'settled_cur');

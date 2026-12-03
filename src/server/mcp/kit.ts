@@ -49,6 +49,7 @@ const TIMER_MESSAGES: Record<TimerError['code'], string> = {
 const FORBIDDEN_HINTS: Record<string, string> = {
   'timelog.forbidden': 'this user cannot log time on that project (not on its team, the project is closed, archived or frozen, or an owner who is not a team member). loggable_projects lists where they can.',
   'timelog.zero': 'the duration must be more than zero.',
+  'message.bad_recipients': 'one or more recipient ids are not people this user can message (unknown, inactive or not allowed). Use only ids from list_message_recipients.',
 };
 
 export function explain(error: unknown): string {

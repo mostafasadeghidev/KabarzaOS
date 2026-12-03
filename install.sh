@@ -56,11 +56,15 @@ else
 # ساختهٔ install.sh — رازها یکتا و تصادفی‌اند. کامیتش نکن.
 APP_URL=$APP_URL
 APP_PORT=$PORT
-# BIND=0.0.0.0   # بدونِ reverse proxy این را از کامنت دربیاور
+# ⚠️ پورت پیش‌فرض فقط روی 127.0.0.1 است؛ پراکسیِ همین سرور (Caddy/nginx) به آن می‌رسد.
+# BIND=0.0.0.0   # فقط اگر بی‌هیچ پراکسی باید از بیرون باز باشد (HTTP ِ ساده)
+# پشتِ Cloudflare (ابرِ نارنجی) + پراکسی: TRUSTED_PROXY_HOPS=2
+# نقشِ کم‌اختیارِ دیتابیس برای پرس‌وجوهای برنامه (docs/DEPLOY.md):
+# DB_APP_USER=kabarza_app
 APP_TIMEZONE=Asia/Tehran
 DEFAULT_LOCALE=fa
 
-# ⚠️ SESSION_SECRET و CRON_SECRET عمداً اینجا نیستند: خودِ کانتینر بارِ اول
+# ⚠️ SESSION_SECRET، CRON_SECRET و DATA_KEY عمداً اینجا نیستند: خودِ کانتینر بارِ اول
 # می‌سازدشان و در والیوم نگه می‌دارد (docker-entrypoint.sh). این‌طور
 # استقرار با ابزارهای گرافیکی هم بدونِ تنظیمِ دستی کار می‌کند.
 DB_PASSWORD=$(secret)

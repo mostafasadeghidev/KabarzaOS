@@ -15,7 +15,7 @@ import { setWeek } from '@/server/availability/service';
 import { addCustomTask, startOnboarding, toggleTask } from '@/server/onboarding/service';
 import { addLink, setAttachmentPinned } from '@/server/files/service';
 import { confirmPending, discardPending, resumePending, updateLog } from '@/server/timelogs/service';
-import { saveNotifyPrefs, saveTimezone, updateMyProfile } from '@/server/people/profile-service';
+import { saveNotifyPrefs, saveTimezone, updateMyNameAndPhone } from '@/server/people/profile-service';
 import { ATTACH, DATE, ID, type Kit } from '../kit';
 
 /**
@@ -380,11 +380,13 @@ export function registerWork(kit: Kit) {
 
   server.registerTool('update_my_profile', {
     title: 'Edit my profile',
-    description: 'Change my name, email or phone (only given fields).',
-    inputSchema: { name: z.string().max(100).optional(), email: z.string().email().optional(), phone: z.string().max(40).optional() },
+    // ⚠️ ایمیل عمداً نیست: ایمیل شناسهٔ ورود و مقصدِ بازنشانیِ رمز است؛ عوض‌کردنش
+    // با یک توکنِ write (یا ربات با prompt injection) یعنی تصاحبِ حساب. فقط از پروفایل با رمزِ فعلی.
+    description: 'Change my name or phone (only given fields). The login email can only be changed from the profile page.',
+    inputSchema: { name: z.string().max(100).optional(), phone: z.string().max(40).optional() },
   }, async (a) => write('update_my_profile', a, async () => {
-    const [me] = await db.select({ name: users.name, email: users.email, phone: users.phone }).from(users).where(eq(users.id, actor.id));
-    await updateMyProfile(actor, { name: a.name ?? me!.name, email: a.email ?? me!.email, phone: a.phone ?? me!.phone });
+    const [me] = await db.select({ name: users.name, phone: users.phone }).from(users).where(eq(users.id, actor.id));
+    await updateMyNameAndPhone(actor, { name: a.name ?? me!.name, phone: a.phone ?? me!.phone });
     return { updated: true };
   }));
 

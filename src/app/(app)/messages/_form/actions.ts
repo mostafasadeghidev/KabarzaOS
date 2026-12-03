@@ -46,6 +46,7 @@ async function explain(error: unknown, fallback: string): Promise<string> {
     const limited = textLimitMessage(error);
     if (limited) return limited;
     if (error.required === 'message.no_recipients') return 'مخاطبی برای ارسال نیست.';
+    if (error.required === 'message.bad_recipients') return 'به یک یا چند گیرندهٔ انتخاب‌شده نمی‌شود پیام داد؛ فهرست را تازه کنید و دوباره انتخاب کنید.';
     if (error.required === 'thread.no_reply') return 'این یک اعلانِ یک‌طرفه است و امکان پاسخ ندارد.';
     if (error.required === 'messages.broadcast') return 'ارسالِ همگانی فقط از مدیر ممکن است.';
     if (error.required === 'thread.delete') return 'فقط سازندهٔ گفتگو یا مدیر می‌تواند آن را حذف کند.';
@@ -116,9 +117,11 @@ export async function contactManagementAction(
   _prev: MessageState,
   formData: FormData,
 ): Promise<MessageState> {
+  const body = String(formData.get('body') ?? '');
+  if (isTooLong(body)) return { error: TEXT_TOO_LONG };
   try {
     const actor = await requireActor();
-    await contactManagement(actor, String(formData.get('body') ?? ''));
+    await contactManagement(actor, body);
     revalidatePath('/messages');
     return { ok: true, created: 1 };
   } catch (error) {

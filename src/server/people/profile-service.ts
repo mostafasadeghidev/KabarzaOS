@@ -1,5 +1,7 @@
 import { wholeSecondNow } from '@/domain/auth/session';
-import { companyEmailsOf } from '@/server/corp-mail/directory';
+import { companyEmailsOf, userIdByCompanyEmail } from '@/server/corp-mail/directory';
+import { verifyReauth } from '@/server/auth/reauth';
+import { revokeAllAccess } from '@/server/auth/revoke';
 import { randomBytes } from 'node:crypto';
 
 import { normalizePrefs } from '@/domain/telegram/prefs';
@@ -7,7 +9,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { auditLog, company, files, users } from '@/db/schema';
 import { can, type Actor } from '@/domain/access/permissions';
-import { checkPasswordPolicy, hashPassword, verifyPassword } from '@/domain/auth/password';
+import { checkPasswordPolicy, hashPassword } from '@/domain/auth/password';
 import { ForbiddenError } from '@/domain/access/guard';
 import {
   connectDeeplink, hasBankInfo, makeTelegramLinkToken, normalizeBankInfo, normalizeTimezone, telegramLinkTokenFresh,
@@ -393,7 +395,7 @@ export async function linkTelegramChat(token: string, chatId: string): Promise<'
  * فعلی می‌تواند اولین رمزش را بگذارد — وگرنه در بن‌بست می‌ماند.
  */
 export class PasswordError extends Error {
-  constructor(readonly reason: 'wrong_current' | 'too_short' | 'too_common') {
+  constructor(readonly reason: 'wrong_current' | 'too_short' | 'too_common' | 'throttled') {
     super(reason);
     this.name = 'PasswordError';
   }
@@ -410,14 +412,18 @@ export async function changeMyPassword(
     .from(users).where(eq(users.id, actor.id));
 
   if (me?.hash) {
-    const ok = await verifyPassword(me.hash, input.current);
-    if (!ok) throw new PasswordError('wrong_current');
+    // ⚠️ حدسِ رمز از نشستِ باز هم شمرده می‌شود (همان سقفِ ورود).
+    const check = await verifyReauth(actor.id, me.hash, input.current);
+    if (check === 'throttled') throw new PasswordError('throttled');
+    if (check !== 'ok') throw new PasswordError('wrong_current');
   }
 
   await db.update(users)
     // ⚠️ نشست‌های دیگر (مثلاً کوکیِ دزدیده‌شده) همین‌جا باطل می‌شوند (۲.۵۷.۰).
     .set({ passwordHash: await hashPassword(input.next), sessionsValidAfter: wholeSecondNow(), updatedAt: new Date() })
     .where(eq(users.id, actor.id));
+  // …و توکن‌های MCP، اتصال‌های وب و پیوندِ تلگرام هم.
+  await revokeAllAccess(actor.id);
 
   await db.insert(auditLog).values({
     actorType: 'user',
@@ -436,7 +442,7 @@ export async function changeMyPassword(
  * ------------------------------------------------------------------ */
 
 export class ProfileValidationError extends Error {
-  constructor(readonly code: 'name' | 'email' | 'email_taken') {
+  constructor(readonly code: 'name' | 'email' | 'email_taken' | 'wrong_password' | 'password_needed' | 'throttled') {
     super(`profile invalid: ${code}`);
     this.name = 'ProfileValidationError';
   }
@@ -461,18 +467,41 @@ export async function getAccountInfo(actor: Actor) {
  *
  * ⚠️ ایمیل باید معتبر و **مالِ حسابِ دیگری نباشد** (بی‌اعتنا به حروف) —
  * پورتِ گاردِ نسخهٔ قبلی؛ وگرنه کاربر می‌توانست ایمیلِ همکارش را بردارد.
+ * نشانیِ صندوقِ شرکتیِ کسِ دیگری هم پذیرفته نیست: ورود و «فراموشیِ رمز» با آن
+ * نشانی هم کار می‌کنند (`findUserByIdentifier`) و دو صاحب یعنی بازنشانی به صندوقِ غلط.
+ *
+ * ⚠️ ایمیل شناسهٔ ورود و مقصدِ بازنشانیِ رمز است: عوض‌کردنش با نشستِ دزدیده‌شده
+ * یعنی تصاحبِ همیشگیِ حساب. پس **رمزِ فعلی** لازم است (پشتِ شمارندهٔ شکست)، و به
+ * نشانیِ **قبلی** خبر می‌رود تا صاحبِ واقعی بفهمد.
  */
 export async function updateMyProfile(
   actor: Actor,
-  input: { name: string; email: string; phone: string },
+  input: { name: string; email: string; phone: string; currentPassword?: string },
 ) {
   const name = input.name.trim();
   if (name === '') throw new ProfileValidationError('name');
   const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ProfileValidationError('email');
-  const clash = await db.select({ id: users.id }).from(users)
-    .where(sql`lower(${users.email}) = ${email}`);
-  if (clash.some((c) => c.id !== actor.id)) throw new ProfileValidationError('email_taken');
+
+  const [me] = await db.select({ email: users.email, hash: users.passwordHash }).from(users).where(eq(users.id, actor.id));
+  const previous = (me?.email ?? '').trim();
+  const emailChanged = previous.toLowerCase() !== email;
+  // ⚠️ قالبِ ایمیل فقط وقتی سنجیده می‌شود که عوض شده: ایمیلِ قدیمیِ ناجورِ یک حساب
+  // نباید جلوی عوض‌کردنِ نام یا تلفن را بگیرد.
+  if (emailChanged && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ProfileValidationError('email');
+
+  if (emailChanged) {
+    // کاربرِ بی‌رمز (فقط با تلگرام وارد شده) اول رمز می‌گذارد؛ وگرنه چیزی برای سنجش نیست.
+    if (!me?.hash) throw new ProfileValidationError('password_needed');
+    const check = await verifyReauth(actor.id, me.hash, input.currentPassword ?? '');
+    if (check === 'throttled') throw new ProfileValidationError('throttled');
+    if (check !== 'ok') throw new ProfileValidationError('wrong_password');
+
+    const clash = await db.select({ id: users.id }).from(users)
+      .where(sql`lower(${users.email}) = ${email}`);
+    if (clash.some((c) => c.id !== actor.id)) throw new ProfileValidationError('email_taken');
+    const corpOwner = await userIdByCompanyEmail(email);
+    if (corpOwner !== null && corpOwner !== actor.id) throw new ProfileValidationError('email_taken');
+  }
 
   await db.update(users).set({
     name,
@@ -488,6 +517,50 @@ export async function updateMyProfile(
     objectType: 'user',
     objectId: actor.id,
     after: { name, email },
+  });
+
+  if (emailChanged && previous.includes('@')) {
+    // ⚠️ خبر هرگز ذخیره را نمی‌شکند: بی SMTP یا با خطای ارسال، تغییر سرِ جایش می‌ماند.
+    try {
+      const { notifyEmailChanged } = await import('@/server/auth/reset-service');
+      await notifyEmailChanged(previous, email);
+    } catch (error) {
+      console.error('[profile] email-change notice failed', error);
+    }
+  }
+}
+
+/**
+ * فقط نام و تلفن — برای ابزارِ MCP / ربات.
+ * ⚠️ ایمیل عمداً نیست: آن راه رمزِ فعلی ندارد (`updateMyProfile`).
+ */
+export async function updateMyNameAndPhone(actor: Actor, input: { name: string; phone: string }) {
+  const name = input.name.trim();
+  if (name === '') throw new ProfileValidationError('name');
+  const phone = input.phone.trim().slice(0, 40);
+  await db.update(users).set({ name, phone, updatedAt: new Date() }).where(eq(users.id, actor.id));
+  await db.insert(auditLog).values({
+    actorType: 'user',
+    actorId: actor.id,
+    action: 'profile.account',
+    objectType: 'user',
+    objectId: actor.id,
+    after: { name },
+  });
+}
+
+/**
+ * «خروج از همهٔ دستگاه‌ها» — همهٔ نشست‌ها، توکن‌های MCP، اتصال‌های وب و پیوندِ
+ * تلگرام بسته می‌شوند. نشستِ همین مرورگر را اکشن با کوکیِ تازه نگه می‌دارد.
+ */
+export async function signOutEverywhere(actor: Actor): Promise<void> {
+  await revokeAllAccess(actor.id);
+  await db.insert(auditLog).values({
+    actorType: 'user',
+    actorId: actor.id,
+    action: 'auth.sign_out_all',
+    objectType: 'user',
+    objectId: actor.id,
   });
 }
 

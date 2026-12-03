@@ -46,7 +46,14 @@ services:
     environment:
       # ⚠️ نامِ میزبان‌ها داخلِ شبکهٔ compose اند، نه localhost. اینها عمداً
       # اینجا ست می‌شوند تا .env.prod ِ کاربر نتواند اشتباهشان کند.
+      # ⚠️ بی DB_PASSWORD رمز را کانتینرِ db خودش می‌سازد (نصبِ تازه: تصادفی) و
+      # docker-entrypoint.sh ِ اپ آن را از والیومِ db_secret در این نشانی می‌گذارد؛
+      # «kabarza-internal» فقط پیش‌فرضِ دیتابیس‌هایی است که پیش از این ساخته شده‌اند.
       DATABASE_URL: postgres://kabarza:${DB_PASSWORD:-kabarza-internal}@kabarzaos-db:5432/kabarza
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      # نقشِ کم‌اختیارِ دیتابیس برای زمانِ اجرا (src/server/db-role.ts) — خالی = خاموش،
+      # مثلِ قبل. مثلاً DB_APP_USER=kabarza_app؛ رمزش را خودِ کانتینر می‌سازد.
+      DB_APP_USER: ${DB_APP_USER:-}
       # انبارِ فایل: خالی = MinIO ِ داخلی. برای انبارِ بیرونی (S3، R2، آروان…)
       # نشانی و کلیدهایش را در .env بنویس — ← «تعویضِ انبار» در docs/DEPLOY.md.
       S3_ENDPOINT: ${S3_ENDPOINT:-http://kabarzaos-storage:9000}
@@ -56,18 +63,23 @@ services:
       # دو رازِ متفاوت نداشته باشند. خالی = اپ خودش می‌سازد و cron از فایل می‌خواند.
       CRON_SECRET: ${CRON_SECRET:-}
     ports:
-      # ⚠️ پیش‌فرض روی همهٔ رابط‌ها منتشر می‌شود، نه فقط 127.0.0.1: ابزارهای
-      # استقرار پراکسی‌شان را در کانتینرِ دیگری اجرا می‌کنند و لوکال‌هاستِ
-      # میزبان را نمی‌بینند — آن‌وقت اپ سالم است ولی «مرده» به‌نظر می‌رسد.
-      # برای بستنش پشتِ پراکسیِ خودت: BIND=127.0.0.1
+      # ⚠️ پیش‌فرض فقط 127.0.0.1: پراکسیِ روی همین میزبان (Caddy، nginx) به آن می‌رسد و
+      # برنامه بی‌پراکسی و بی HTTPS از اینترنت دیده نمی‌شود. پیش از این پیش‌فرض
+      # 0.0.0.0 بود. ابزارهای استقرار (Coolify، Dokploy) از شبکهٔ داکر وصل می‌شوند و
+      # این پورت را لازم ندارند (روی Coolify از docker-compose.coolify.yml بی ports استفاده کن).
+      # فقط اگر واقعاً باید بی‌پراکسی از بیرون باز باشد: BIND=0.0.0.0
       #
       # پورتِ میزبان با APP_PORT عوض می‌شود (اگر ۳۰۰۰ اشغال باشد).
-      - '${BIND:-0.0.0.0}:${APP_PORT:-3000}:3000'
+      - '${BIND:-127.0.0.1}:${APP_PORT:-3000}:3000'
     volumes:
       # رازهای ساخته‌شده — بدونِ این، هر بازسازیِ کانتینر همه را بیرون می‌اندازد.
       - app_data:/app/data
       # فایل‌های پشتیبانِ روی خودِ سرور — جدا از رازها، تا پشتیبان‌ها داخلِ پشتیبانِ بعدی نروند.
       - backups:/app/backups
+      # فقط رازِ زمان‌بند، برای کانتینرِ cron (docker-entrypoint.sh می‌نویسدش).
+      - cron_secret:/app/cron
+      # رمزِ دیتابیسِ داخلی که کانتینرِ db ساخته — فقط‌خواندنی.
+      - db_secret:/app/dbsecret:ro
     depends_on:
       db: { condition: service_healthy }
       storage: { condition: service_started }
@@ -80,22 +92,43 @@ services:
       start_period: 40s
 
   db:
-    image: postgres:17-alpine
+    # ⚠️ نسخهٔ دقیق و digest: ارتقای دیتابیس باید آگاهانه باشد (فقط نسخهٔ فرعیِ ۱۷).
+    image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
     restart: unless-stopped
     networks:
       default:
         aliases: [kabarzaos-db]
     environment:
       POSTGRES_USER: kabarza
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-kabarza-internal}
       POSTGRES_DB: kabarza
+      DB_PASSWORD: ${DB_PASSWORD:-}
+    # ⚠️ رمزِ دیتابیس برای نصبِ تازه دیگر پیش‌فرضِ ثابت ندارد. ترتیب:
+    #   ۱. DB_PASSWORD اگر تنظیم است — مثلِ قبل.
+    #   ۲. فایلِ ساخته‌شدهٔ قبلی در والیومِ db_secret.
+    #   ۳. دیتابیسِ از پیش موجود (PG_VERSION) ← همان پیش‌فرضِ قدیمِ «kabarza-internal»،
+    #      چون Postgres رمز را فقط موقعِ initdb می‌گیرد؛ پس استقرارِ فعلی نمی‌شکند.
+    #   ۴. نصبِ تازه ← رمزِ تصادفی.
+    # فایل مالِ uid 1000 (کاربرِ node ِ اپ) با مجوزِ 600 است تا اپ بخواندش.
+    # ⚠️ $$ یعنی «دلارِ واقعی برای شل»، نه جای‌گذاریِ compose.
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        F=/run/kz/db_password
+        if [ -n "$$DB_PASSWORD" ]; then P="$$DB_PASSWORD"
+        elif [ -s "$$F" ]; then P="$$(cat "$$F")"
+        elif [ -s /var/lib/postgresql/data/PG_VERSION ]; then P=kabarza-internal; printf %s "$$P" > "$$F"
+        else P="$$(LC_ALL=C tr -dc a-f0-9 < /dev/urandom | head -c 48)"; printf %s "$$P" > "$$F"
+        fi
+        if [ -f "$$F" ]; then chown 1000:1000 "$$F"; chmod 600 "$$F"; fi
+        export POSTGRES_PASSWORD="$$P"
+        unset DB_PASSWORD
+        exec docker-entrypoint.sh postgres
     volumes:
       - db_data:/var/lib/postgresql/data
-    # ⚠️ هیچ ports ای: دیتابیس فقط از شبکهٔ داخلیِ compose دیده می‌شود، و
-    # به همین دلیل پیش‌فرضِ ثابتِ رمز اینجا بی‌خطر است. اگر روزی پورت را
-    # بیرون دادی، حتماً DB_PASSWORD را ست کن.
+      - db_secret:/run/kz
+    # ⚠️ هیچ ports ای: دیتابیس فقط از شبکهٔ داخلیِ compose دیده می‌شود.
     # ⚠️ عوض‌کردنِ DB_PASSWORD بعد از اولین بوت کار نمی‌کند: Postgres رمز را
-    # موقعِ initdb می‌گیرد و بعد نگه می‌دارد.
+    # موقعِ initdb می‌گیرد و بعد نگه می‌دارد (راهِ عوض‌کردن در docs/DEPLOY.md).
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U kabarza']
       interval: 5s
@@ -142,7 +175,8 @@ services:
   cron:
     # زمان‌بند: بدونِ این، یادآور، اعلانِ جلسه، هشدارِ تایمرِ رها، گزارشِ
     # روزانه و پاک‌سازیِ خودکار هیچ‌کدام اجرا نمی‌شوند.
-    image: curlimages/curl:latest
+    # ⚠️ نسخه و digest ِ سنجاق‌شده، نه latest: این کانتینر رازِ زمان‌بند را دارد.
+    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
     restart: unless-stopped
     # ⚠️ شبکهٔ default صریح (۲.۶۰.۱): سرویسِ بی `networks:` را Coolify فقط به شبکهٔ
     # پروژهٔ خودش می‌برد، جایی که نامِ `kabarzaos-app` نیست — زمان‌بند از روزِ انتقال
@@ -155,9 +189,10 @@ services:
       # نادیده می‌گیرد و از فایل می‌خواند، پس cron هم باید همین کار را بکند.
       CRON_SECRET: ${CRON_SECRET:-}
     volumes:
-      # ⚠️ همان والیومِ اپ، فقط‌خواندنی: باید **همان** رازی را بفرستد که اپ
-      # انتظار دارد، و اپ آن را خودش ساخته.
-      - app_data:/secrets:ro
+      # ⚠️ فقط والیومِ رازِ زمان‌بند، فقط‌خواندنی — نه app_data (که SESSION_SECRET و
+      # DATA_KEY هم در آن است). docker-entrypoint.sh ِ اپ **همان** رازی را که اپ انتظار
+      # دارد در آن می‌نویسد.
+      - cron_secret:/secrets:ro
     # ⚠️ همان uid ِ اپ (کاربرِ node = 1000): فایلِ راز مجوزِ 600 دارد، پس
     # خواننده باید مالکش باشد. این‌طور هیچ کانتینری root نیست و مجوزِ فایل
     # هم شل نمی‌شود.
@@ -189,3 +224,5 @@ volumes:
   storage_data:
   app_data:
   backups:
+  cron_secret:
+  db_secret:

@@ -12,6 +12,7 @@ import { canManageSection, type Actor, type Permission, type Role } from '@/doma
 import { tagPermissionsFor } from '@/server/people/tag-caps';
 import { ForbiddenError } from '@/domain/access/guard';
 import { storedAppearance } from '@/domain/people/appearance';
+import { sessionSecret } from '@/server/session-secret';
 
 /**
  * پلِ بینِ دیتابیس و لایهٔ دامنه.
@@ -19,17 +20,6 @@ import { storedAppearance } from '@/domain/people/appearance';
  * ⚠️ مجوزها **هر بار از دیتابیس** خوانده می‌شوند، نه از توکن.
  * اگر در توکن بودند، پس‌گرفتنِ دسترسی تا انقضای نشست بی‌اثر می‌ماند.
  */
-
-function sessionSecret(): string {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret || secret.length < 32) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('SESSION_SECRET must be set (32+ chars) in production');
-    }
-    return 'dev-only-secret-not-for-production-use';
-  }
-  return secret;
-}
 
 /**
  * نشستِ فعلی: بازیگر + نامِ نمایشی و زبان.

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  canRead, canReply, cooldownRemaining, isRateLimited, planCompose,
+  canRead, canReply, cooldownRemaining, isRateLimited, planCompose, unknownRecipients,
   streamFingerprint, type ThreadState,
 } from './threads';
 
@@ -175,5 +175,15 @@ describe('هم‌مالکیِ مالک', () => {
   it('رشتهٔ عضوِ عادی هم مدیران را دارد هم مالک را', () => {
     const plan = planCompose([2], ctx({ senderId: 5, senderIsManager: false }));
     expect(plan.threads[0]!.participantIds).toEqual([5, 10, 11, 2]);
+  });
+});
+
+describe('گیرنده‌های پیامِ نو در سرور سنجیده می‌شوند', () => {
+  const allowed = new Set([2, 3, 4]);
+  it('شناسهٔ مجاز و خودِ فرستنده خطا نیستند', () => {
+    expect(unknownRecipients([2, 3, 10], allowed, 10)).toEqual([]);
+  });
+  it('شناسهٔ بیرونِ فهرست، ناموجود یا نامعتبر برمی‌گردد (یک بار)', () => {
+    expect(unknownRecipients([2, 99, 99, 0, -5, 1.5], allowed, 10)).toEqual([99, 0, -5, 1.5]);
   });
 });

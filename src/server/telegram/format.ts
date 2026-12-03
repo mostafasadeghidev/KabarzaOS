@@ -214,6 +214,28 @@ export function splitHtml(html: string, max: number): string[] {
   return out;
 }
 
+/**
+ * خطِ خیلی بلندِ متنِ ساده ← چند خط (از نزدیک‌ترین فاصله) تا `splitHtml` آن را **چند تکه**
+ * کند، نه کوتاه. برای متنی که باید کامل دیده شود (پیامِ کاربر در تأییدِ دستیار).
+ * ⚠️ روی متنِ **پیش از** escape بزنید؛ وسطِ موجودیتِ HTML نمی‌بُرد.
+ */
+// ۷۰۰: حتی اگر هر نویسه پس از escape پنج برابر شود («&amp;»)، خط از بودجهٔ splitHtml نمی‌گذرد.
+export function wrapLongLines(text: string, max = 700): string {
+  return text.split(NL).map((line) => {
+    if (line.length <= max) return line;
+    const parts: string[] = [];
+    let rest = line;
+    while (rest.length > max) {
+      const cut = rest.lastIndexOf(' ', max);
+      const at = cut > max / 2 ? cut : max;
+      parts.push(rest.slice(0, at));
+      rest = rest.slice(at).replace(/^ /, '');
+    }
+    parts.push(rest);
+    return parts.join(NL);
+  }).join(NL);
+}
+
 /** HTML ← متنِ ساده؛ برای وقتی تلگرام قالب را نپذیرفت (نسخهٔ پشتیبان). */
 export function stripHtml(html: string): string {
   return html

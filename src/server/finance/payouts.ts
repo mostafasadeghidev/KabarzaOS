@@ -1,6 +1,6 @@
 import { notify } from '@/server/notifications/service';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { db } from '@/db/client';
+import { inTx, q } from './tx';
 import {
   accounts, auditLog, currencies, ledger, paymentRequests, projects,
   recurringExpenses, unitEntries, unitPayments, userRoles, users, vendors, projectMembers, projectPayments, tags,
@@ -19,6 +19,7 @@ import { convert } from '@/domain/currency/rates';
 import { parseShare } from '@/domain/team-money/member-account';
 import { chargeFromRecurring } from './member-accounts';
 import { fileSummaries } from '@/server/files/service';
+import { EntryGuardError } from '@/domain/finance/entry-guards';
 
 /**
  * پرداخت‌ها و هزینه‌های دوره‌ای.
@@ -37,7 +38,7 @@ export class PayoutError extends Error {
 }
 
 async function audit(actor: Actor, action: string, objectId: number, before?: unknown, after?: unknown) {
-  await db.insert(auditLog).values({
+  await q().insert(auditLog).values({
     actorType: 'user',
     actorId: actor.id,
     action,
@@ -86,7 +87,7 @@ export async function listRequests(actor: Actor, status?: string) {
   // حسابدار: «همه» یعنی فقط تأییدشده + پرداخت‌شده — هرگز در انتظار/ردشده.
   if (level !== 'full') conditions.push(inArray(paymentRequests.status, [...ACCOUNTING_STATUSES]));
 
-  const rows = await db
+  const rows = await q()
     .select({
       id: paymentRequests.id,
       amount: paymentRequests.amount,
@@ -127,14 +128,14 @@ async function withRemaining<T extends { projectId: number; userId: number }>(ro
   const projectIds = [...new Set(rows.map((r) => r.projectId))];
   const userIds = [...new Set(rows.map((r) => r.userId))];
   const [members, payments, currencyRows, projectRows, { source }] = await Promise.all([
-    db.select({
+    q().select({
       projectId: projectMembers.projectId, userId: projectMembers.userId,
       agreed: projectMembers.agreedAmount, currencyId: projectMembers.currencyId,
     }).from(projectMembers)
       .where(and(inArray(projectMembers.projectId, projectIds), inArray(projectMembers.userId, userIds)))
       // ترتیبِ ثبت — اولین ردیفِ ارزدار ارزِ قرارداد است (R-TEAM-05).
       .orderBy(asc(projectMembers.id)),
-    db.select({
+    q().select({
       projectId: projectPayments.projectId, userId: projectPayments.userId,
       amount: projectPayments.amount, currencyId: projectPayments.currencyId,
       amountSettled: projectPayments.amountSettled, settledCurrencyId: projectPayments.settledCurrencyId,
@@ -144,8 +145,8 @@ async function withRemaining<T extends { projectId: number; userId: number }>(ro
         inArray(projectPayments.projectId, projectIds),
         inArray(projectPayments.userId, userIds),
       )),
-    db.select({ id: currencies.id, code: currencies.code }).from(currencies),
-    db.select({ id: projects.id, currencyId: projects.currencyId }).from(projects).where(inArray(projects.id, projectIds)),
+    q().select({ id: currencies.id, code: currencies.code }).from(currencies),
+    q().select({ id: projects.id, currencyId: projects.currencyId }).from(projects).where(inArray(projects.id, projectIds)),
     rateSource(),
   ]);
   const code = new Map(currencyRows.map((c) => [c.id, c.code]));
@@ -181,7 +182,7 @@ async function bankAmount(
 ): Promise<{ amount: string; currencyId: number }> {
   const typed = input.amount?.trim() ?? '';
   if (typed === '') return { amount: fallbackAmount, currencyId: fallbackCurrencyId };
-  const account = (await db.select({ currencyId: accounts.currencyId }).from(accounts)
+  const account = (await q().select({ currencyId: accounts.currencyId }).from(accounts)
     .where(eq(accounts.id, input.accountId)))[0];
   if (!account) throw new PayoutError('not_found');
   return { amount: typed, currencyId: account.currencyId };
@@ -196,7 +197,7 @@ async function bankAmount(
 export async function listUnpaidUnits(actor: Actor) {
   assertCanView(actor, 'finance');
   const [rows, open] = await Promise.all([
-    db.select({
+    q().select({
       id: unitEntries.id,
       entryDate: unitEntries.entryDate,
       quantity: unitEntries.quantity,
@@ -216,7 +217,7 @@ export async function listUnpaidUnits(actor: Actor) {
       .leftJoin(currencies, eq(currencies.id, unitEntries.currencyId))
       .where(eq(unitEntries.status, 'unpaid'))
       .orderBy(unitEntries.entryDate, unitEntries.id),
-    db.select({
+    q().select({
       id: paymentRequests.id, amount: paymentRequests.amount,
       status: paymentRequests.status, unitEntryId: paymentRequests.unitEntryId,
     }).from(paymentRequests).where(inArray(paymentRequests.status, ['pending', 'approved'])),
@@ -234,18 +235,18 @@ export async function listUnpaidUnits(actor: Actor) {
  * سه نوشته می‌شوند. پس از هر قسطِ تازه و پس از حذفِ ردیفِ دفتری که قسط داشت.
  */
 export async function syncUnit(unitEntryId: number): Promise<void> {
-  const [unit] = await db.select({ amount: unitEntries.amount }).from(unitEntries).where(eq(unitEntries.id, unitEntryId));
+  const [unit] = await q().select({ amount: unitEntries.amount }).from(unitEntries).where(eq(unitEntries.id, unitEntryId));
   if (!unit) return;
-  const [sum] = await db.select({
+  const [sum] = await q().select({
     paid: sql<string>`coalesce(sum(${unitPayments.amount}), 0)::text`,
   }).from(unitPayments).where(eq(unitPayments.unitEntryId, unitEntryId));
-  const [last] = await db.select({ ledgerId: unitPayments.ledgerId }).from(unitPayments)
+  const [last] = await q().select({ ledgerId: unitPayments.ledgerId }).from(unitPayments)
     .where(eq(unitPayments.unitEntryId, unitEntryId)).orderBy(desc(unitPayments.id)).limit(1);
-  const open = await db.select({ id: paymentRequests.id }).from(paymentRequests)
+  const open = await q().select({ id: paymentRequests.id }).from(paymentRequests)
     .where(and(eq(paymentRequests.unitEntryId, unitEntryId), inArray(paymentRequests.status, ['pending', 'approved'])))
     .limit(1);
   const paid = sum?.paid ?? '0';
-  await db.update(unitEntries).set({
+  await q().update(unitEntries).set({
     paidAmount: paid,
     status: unitPayStatus(unit.amount, paid, open.length > 0),
     ledgerId: last?.ledgerId ?? null,
@@ -260,8 +261,8 @@ async function recordUnitPayment(
   ledgerId: number,
   part: string,
 ): Promise<void> {
-  const [entry] = await db.select({ entryDate: ledger.entryDate }).from(ledger).where(eq(ledger.id, ledgerId));
-  await db.insert(unitPayments).values({
+  const [entry] = await q().select({ entryDate: ledger.entryDate }).from(ledger).where(eq(ledger.id, ledgerId));
+  await q().insert(unitPayments).values({
     unitEntryId,
     ledgerId,
     amount: part,
@@ -274,7 +275,7 @@ async function recordUnitPayment(
 /** کدام ردیف‌های کارکرد به این ردیف‌های دفتر قسط دارند — پیش از حذفِ دفتر خوانده می‌شود. */
 export async function unitsPaidBy(ledgerIds: readonly number[]): Promise<number[]> {
   if (ledgerIds.length === 0) return [];
-  const rows = await db.selectDistinct({ id: unitPayments.unitEntryId }).from(unitPayments)
+  const rows = await q().selectDistinct({ id: unitPayments.unitEntryId }).from(unitPayments)
     .where(inArray(unitPayments.ledgerId, [...ledgerIds]));
   return rows.map((r) => r.id);
 }
@@ -291,19 +292,29 @@ export async function payUnit(
   input: { accountId: number; entryDate: string; amount?: string | null; part?: string | null },
 ) {
   assertCanManage(actor, 'finance');
-  const unit = (await db.select().from(unitEntries).where(eq(unitEntries.id, unitEntryId)))[0];
+  // ⚠️ تراکنش + قفلِ ردیفِ کارکرد: دو پرداختِ هم‌زمان هر دو «مانده» را می‌دیدند و
+  // دو ردیفِ دفتر می‌ساختند؛ حالا دومی پس از اولی می‌خواند و «پرداخت‌شده» می‌بیند.
+  return inTx(() => payUnitTx(actor, unitEntryId, input));
+}
+
+async function payUnitTx(
+  actor: Actor,
+  unitEntryId: number,
+  input: { accountId: number; entryDate: string; amount?: string | null; part?: string | null },
+) {
+  const unit = (await q().select().from(unitEntries).where(eq(unitEntries.id, unitEntryId)).for('update'))[0];
   if (!unit) throw new PayoutError('not_found');
   if (unit.status === 'paid') throw new PayoutError('already_paid');
   // ⚠️ درخواستِ باز یعنی این کار از مسیرِ درخواست پرداخت می‌شود؛ اینجا نه.
-  const open = await db.select({ id: paymentRequests.id }).from(paymentRequests)
+  const open = await q().select({ id: paymentRequests.id }).from(paymentRequests)
     .where(and(eq(paymentRequests.unitEntryId, unitEntryId), inArray(paymentRequests.status, ['pending', 'approved'])))
     .limit(1);
   if (open.length > 0) throw new PayoutError('has_request');
   if (unit.currencyId === null) throw new PayoutError('no_currency');
   const part = installmentPart(input.part, unit.amount, unit.paidAmount);
 
-  const project = (await db.select({ title: projects.title }).from(projects).where(eq(projects.id, unit.projectId)))[0];
-  const member = (await db.select({ name: users.name }).from(users).where(eq(users.id, unit.userId)))[0];
+  const project = (await q().select({ title: projects.title }).from(projects).where(eq(projects.id, unit.projectId)))[0];
+  const member = (await q().select({ name: users.name }).from(users).where(eq(users.id, unit.userId)))[0];
   const bank = await bankAmount(input, part, unit.currencyId);
 
   const ledgerId = await createEntry(actor, {
@@ -343,11 +354,11 @@ export async function assertUnitPayable(
   part?: string | null,
 ) {
   assertCanView(actor, 'finance');
-  const unit = (await db.select().from(unitEntries).where(eq(unitEntries.id, unitEntryId)))[0];
+  const unit = (await q().select().from(unitEntries).where(eq(unitEntries.id, unitEntryId)))[0];
   if (!unit) throw new PayoutError('not_found');
   if (unit.status === 'paid') throw new PayoutError('already_paid');
   if (unit.status === 'requested') throw new PayoutError('has_request');
-  const open = await db.select({ id: paymentRequests.id }).from(paymentRequests)
+  const open = await q().select({ id: paymentRequests.id }).from(paymentRequests)
     .where(and(eq(paymentRequests.unitEntryId, unitEntryId), inArray(paymentRequests.status, ['pending', 'approved'])))
     .limit(1);
   if (open.length > 0) throw new PayoutError('has_request');
@@ -356,12 +367,33 @@ export async function assertUnitPayable(
 }
 
 /**
+ * ردیفِ دفترِ تازه که یک کارکرد را می‌پردازد (پورتِ `from_unit` ِ فرمِ دفتر).
+ * ⚠️ سنجش، ثبتِ ردیف و قسط در یک تراکنش با قفلِ ردیفِ کارکرد (ممیزیِ ۲۰۲۶-۱۲):
+ * پیش از این دو فرمِ هم‌زمان هر دو کارکرد را «پرداخت‌نشده» می‌دیدند، و اگر ثبتِ
+ * قسط شکست می‌خورد ردیفِ برداشت بی‌کارکرد می‌ماند.
+ * قسط: «از طلب کم شود» اگر به ارزِ خودِ کارکرد است، همان مبلغِ قسط است؛ در ارزِ
+ * دیگر، کلِ مانده.
+ */
+export async function createEntryPayingUnit(actor: Actor, input: EntryInput, unitEntryId: number): Promise<number> {
+  return inTx(async () => {
+    await q().select({ id: unitEntries.id }).from(unitEntries).where(eq(unitEntries.id, unitEntryId)).for('update');
+    const unit = await assertUnitPayable(actor, unitEntryId, { projectId: input.projectId, receiverUserId: input.receiverUserId });
+    const unitPart = input.settledCurrencyId === unit.currencyId
+      ? installmentPart(input.amountSettled, unit.amount, unit.paidAmount)
+      : unit.part;
+    const ledgerId = await createEntry(actor, input);
+    await markUnitPaid(actor, unitEntryId, ledgerId, unitPart);
+    return ledgerId;
+  });
+}
+
+/**
  * یک قسط روی کارکرد، وصل به ردیفِ دفتر — پورتِ `Unit_Entries::mark_paid`.
  * `part` خالی = کلِ مانده (رفتارِ قبلی: کلِ ردیف پرداخت‌شده).
  */
 export async function markUnitPaid(actor: Actor, unitEntryId: number, ledgerId: number, part?: string | null): Promise<void> {
   assertCanView(actor, 'finance');
-  const [before] = await db.select({ status: unitEntries.status, amount: unitEntries.amount, paid: unitEntries.paidAmount })
+  const [before] = await q().select({ status: unitEntries.status, amount: unitEntries.amount, paid: unitEntries.paidAmount })
     .from(unitEntries).where(eq(unitEntries.id, unitEntryId));
   if (!before) throw new PayoutError('not_found');
   const amount = installmentPart(part, before.amount, before.paid);
@@ -375,7 +407,7 @@ export async function markUnitPaid(actor: Actor, unitEntryId: number, ledgerId: 
  */
 export async function listDetachedPayments(actor: Actor) {
   assertCanView(actor, 'finance');
-  const rows = await db.select({
+  const rows = await q().select({
     id: projectPayments.id,
     paidAt: projectPayments.paidAt,
     direction: projectPayments.direction,
@@ -419,7 +451,7 @@ export async function makeRecurringFromEntry(
   opts: { kind: ExpenseKind; unit: string; count: number },
 ) {
   const vendorName = entry.receiverUserId
-    ? (await db.select({ name: users.name }).from(users).where(eq(users.id, entry.receiverUserId)))[0]?.name ?? ''
+    ? (await q().select({ name: users.name }).from(users).where(eq(users.id, entry.receiverUserId)))[0]?.name ?? ''
     : entry.receiverLabel;
   const unit = normalizeUnit(opts.unit);
   const count = Math.max(1, opts.count);
@@ -453,19 +485,35 @@ export async function decideRequest(
   // ⚠️ تأیید/رد تصمیمِ **مالک** است (`manage_options`)؛ حسابدار فقط پرداخت می‌کند.
   assertOwner(actor);
 
-  const rows = await db.select().from(paymentRequests).where(eq(paymentRequests.id, requestId));
+  const rows = await q().select().from(paymentRequests).where(eq(paymentRequests.id, requestId));
   const request = rows[0];
   if (!request) throw new PayoutError('not_found');
 
-  await db.update(paymentRequests).set({
-    status: decision,
-    decisionNote: note,
-    decidedBy: actor.id,
-    decidedAt: new Date(),
-    updatedAt: new Date(),
-  }).where(eq(paymentRequests.id, requestId));
+  /**
+   * ⚠️ فقط از «در انتظار» — و اتمی: `where status = 'pending' … returning`.
+   * پیش از این وضعیتِ قبلی سنجیده نمی‌شد؛ تأییدِ دوباره از تلگرام/MCP می‌توانست
+   * درخواستِ **پرداخت‌شده** را به «تأییدشده» یا «ردشده» برگرداند (ممیزیِ ۲۰۲۶-۱۲).
+   */
+  await inTx(async () => {
+    const updated = await q().update(paymentRequests).set({
+      status: decision,
+      decisionNote: note,
+      decidedBy: actor.id,
+      decidedAt: new Date(),
+      updatedAt: new Date(),
+    }).where(and(eq(paymentRequests.id, requestId), eq(paymentRequests.status, 'pending')))
+      .returning({ id: paymentRequests.id });
+    if (updated.length === 0) throw new EntryGuardError('already_decided');
 
-  await audit(actor, `request.${decision}`, requestId, request.status, decision);
+    await audit(actor, `request.${decision}`, requestId, request.status, decision);
+
+    /**
+     * ⚠️ ردِ درخواستِ کارکرد: کارکرد دیگر درخواستِ باز ندارد و باید از
+     * «درخواست‌شده» بیرون بیاید — وگرنه نه قابلِ درخواستِ دوباره بود و نه در
+     * فهرستِ «پرداختِ مستقیم» دیده می‌شد.
+     */
+    if (decision === 'rejected' && request.unitEntryId) await syncUnit(request.unitEntryId);
+  });
 
   /**
    * پورتِ `payment_decided` — به **خودِ** درخواست‌دهنده.
@@ -504,8 +552,32 @@ export async function payRequest(
   input: { accountId: number; entryDate: string; amount?: string | null },
 ) {
   assertCanManage(actor, 'finance');
+  /**
+   * ⚠️ همه در یک تراکنش با قفلِ ردیفِ درخواست (ممیزیِ ۲۰۲۶-۱۲): دو پرداختِ
+   * هم‌زمان هر دو «تأییدشده» می‌دیدند و دو ردیفِ برداشت می‌ساختند. حالا دومی
+   * منتظرِ اولی می‌ماند و «پرداخت‌شده» می‌بیند؛ شکستِ هر گام ردیفِ دفتر را هم
+   * برمی‌گرداند. اعلان فقط پس از ثبتِ موفق می‌رود.
+   */
+  const done = await inTx(() => payRequestTx(actor, requestId, input));
+  // پورتِ `payment_paid` — عضو باید بداند پولش رفته. نشانی مثلِ تصمیم: `/my-money`.
+  if (done.notifyUserId !== null) {
+    await notify([done.notifyUserId], {
+      type: 'payment.paid',
+      title: 'پرداختِ شما ثبت شد',
+      body: '{amount} — «{project}»',
+      params: { amount: done.amount, project: done.projectTitle },
+      url: '/my-money',
+    });
+  }
+  return { ledgerId: done.ledgerId, closedUnitEntryId: done.closedUnitEntryId };
+}
 
-  const rows = await db.select().from(paymentRequests).where(eq(paymentRequests.id, requestId));
+async function payRequestTx(
+  actor: Actor,
+  requestId: number,
+  input: { accountId: number; entryDate: string; amount?: string | null },
+) {
+  const rows = await q().select().from(paymentRequests).where(eq(paymentRequests.id, requestId)).for('update');
   const request = rows[0];
   if (!request) throw new PayoutError('not_found');
 
@@ -520,9 +592,9 @@ export async function payRequest(
   if (request.status === 'pending' && !isOwner(actor)) throw new PayoutError('not_approved');
   if (request.currencyId === null) throw new PayoutError('no_currency');
 
-  const project = (await db.select({ title: projects.title })
+  const project = (await q().select({ title: projects.title })
     .from(projects).where(eq(projects.id, request.projectId)))[0];
-  const member = (await db.select({ name: users.name })
+  const member = (await q().select({ name: users.name })
     .from(users).where(eq(users.id, request.userId)))[0];
 
   // ردیفِ دفتر — همان گاردهای حسابداری (قفلِ دوره، اعتبارسنجی) اعمال می‌شوند.
@@ -552,7 +624,7 @@ export async function payRequest(
     ledgerId,
   );
 
-  await db.update(paymentRequests).set({
+  await q().update(paymentRequests).set({
     status: 'paid',
     ledgerId,
     // مهرِ تصمیم — بایگانیِ پس از قفل روی همین تاریخ حساب می‌شود.
@@ -570,7 +642,7 @@ export async function payRequest(
    */
   if (result?.closesUnitEntryId) {
     // قسطی به اندازهٔ همین درخواست (= ماندهٔ لحظهٔ درخواست، ۲.۲۵.۰)؛ بیش از مانده بریده می‌شود.
-    const [unit] = await db.select({ amount: unitEntries.amount, paid: unitEntries.paidAmount })
+    const [unit] = await q().select({ amount: unitEntries.amount, paid: unitEntries.paidAmount })
       .from(unitEntries).where(eq(unitEntries.id, result.closesUnitEntryId));
     const remaining = unit ? unitRemaining(unit.amount, unit.paid) : 0;
     const part = Math.min(Number(request.amount), remaining);
@@ -580,18 +652,13 @@ export async function payRequest(
 
   await audit(actor, 'request.paid', requestId, request.status, { ledgerId, result });
 
-  // پورتِ `payment_paid` — عضو باید بداند پولش رفته. نشانی مثلِ تصمیم: `/my-money`.
-  if (request.userId !== actor.id) {
-    await notify([request.userId], {
-      type: 'payment.paid',
-      title: 'پرداختِ شما ثبت شد',
-      body: '{amount} — «{project}»',
-      params: { amount: request.amount, project: project?.title ?? '' },
-      url: '/my-money',
-    });
-  }
-
-  return { ledgerId, closedUnitEntryId: result?.closesUnitEntryId ?? null };
+  return {
+    ledgerId,
+    closedUnitEntryId: result?.closesUnitEntryId ?? null,
+    notifyUserId: request.userId !== actor.id ? request.userId : null,
+    amount: request.amount,
+    projectTitle: project?.title ?? '',
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -601,7 +668,7 @@ export async function payRequest(
 export async function listRecurring(actor: Actor) {
   assertCanView(actor, 'finance');
   const { source, baseCurrencyId } = await rateSource();
-  const rows = await db
+  const rows = await q()
     .select({
       id: recurringExpenses.id,
       title: recurringExpenses.title,
@@ -684,14 +751,14 @@ export async function saveRecurring(actor: Actor, input: RecurringInput) {
   };
 
   if (input.id) {
-    await db.update(recurringExpenses)
+    await q().update(recurringExpenses)
       .set({ ...values, updatedAt: new Date() })
       .where(eq(recurringExpenses.id, input.id));
     await audit(actor, 'recurring.update', input.id, null, values);
     return input.id;
   }
 
-  const rows = await db.insert(recurringExpenses).values(values)
+  const rows = await q().insert(recurringExpenses).values(values)
     .returning({ id: recurringExpenses.id });
   await audit(actor, 'recurring.create', rows[0]!.id, null, values);
   return rows[0]!.id;
@@ -699,7 +766,7 @@ export async function saveRecurring(actor: Actor, input: RecurringInput) {
 
 export async function deleteRecurring(actor: Actor, id: number) {
   assertCanManage(actor, 'finance');
-  await db.delete(recurringExpenses).where(eq(recurringExpenses.id, id));
+  await q().delete(recurringExpenses).where(eq(recurringExpenses.id, id));
   await audit(actor, 'recurring.delete', id);
 }
 
@@ -713,8 +780,13 @@ export async function deleteRecurring(actor: Actor, id: number) {
  */
 export async function payRecurring(actor: Actor, id: number, expectedDue: string | null) {
   assertCanManage(actor, 'finance');
+  // ⚠️ یک تراکنش با قفلِ ردیفِ قالب: دو کلیکِ هم‌زمان هر دو از گاردِ «سررسیدِ
+  // مورد انتظار» رد می‌شدند و یک نوبت دو بار در دفتر می‌نشست (ممیزیِ ۲۰۲۶-۱۲).
+  return inTx(() => payRecurringTx(actor, id, expectedDue));
+}
 
-  const rows = await db.select().from(recurringExpenses).where(eq(recurringExpenses.id, id));
+async function payRecurringTx(actor: Actor, id: number, expectedDue: string | null) {
+  const rows = await q().select().from(recurringExpenses).where(eq(recurringExpenses.id, id)).for('update');
   const expense = rows[0];
   if (!expense) throw new RecurringPayError('not_found');
 
@@ -739,7 +811,7 @@ export async function payRecurring(actor: Actor, id: number, expectedDue: string
 
   if (plan.bookLedger) {
     const vendorName = expense.vendorId
-      ? (await db.select({ name: vendors.name }).from(vendors).where(eq(vendors.id, expense.vendorId)))[0]?.name
+      ? (await q().select({ name: vendors.name }).from(vendors).where(eq(vendors.id, expense.vendorId)))[0]?.name
       : null;
 
     ledgerId = await createEntry(actor, {
@@ -770,11 +842,11 @@ export async function payRecurring(actor: Actor, id: number, expectedDue: string
   }
 
   if (plan.after.type === 'deactivate') {
-    await db.update(recurringExpenses)
+    await q().update(recurringExpenses)
       .set({ isActive: false, updatedAt: new Date() })
       .where(eq(recurringExpenses.id, id));
   } else {
-    await db.update(recurringExpenses)
+    await q().update(recurringExpenses)
       .set({ nextDueDate: plan.after.nextDueDate, updatedAt: new Date() })
       .where(eq(recurringExpenses.id, id));
   }
@@ -803,7 +875,7 @@ export async function bankDirectory(actor: Actor) {
   const showPhone = isOwner(actor);
 
   const [members, debtors, openRequests, unpaidUnits] = await Promise.all([
-    db.selectDistinct({
+    q().selectDistinct({
       id: users.id,
       name: users.name,
       email: users.email,
@@ -820,18 +892,18 @@ export async function bankDirectory(actor: Actor) {
       .orderBy(users.name),
 
     // قراردادی که هنوز مانده دارد.
-    db.execute(sql`
+    q().execute(sql`
       select pm.user_id as id
       from project_members pm
       group by pm.user_id
       having sum(pm.agreed_amount::numeric) > 0
     `),
 
-    db.select({ id: paymentRequests.userId })
+    q().select({ id: paymentRequests.userId })
       .from(paymentRequests)
       .where(inArray(paymentRequests.status, ['pending', 'approved'])),
 
-    db.select({ id: unitEntries.userId })
+    q().select({ id: unitEntries.userId })
       .from(unitEntries)
       .where(inArray(unitEntries.status, ['unpaid', 'requested'])),
   ]);

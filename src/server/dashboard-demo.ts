@@ -112,7 +112,7 @@ export function demoMemberDash(d: MemberDash): MemberDash {
         id: id(10 + i), title: proj(i + 2), thumbnailFileId: null, regDate: dayIso(-90 - i), deadline: dayIso(i * 7 - 3),
         statusName: ['در حالِ انجام', 'طراحی', 'تحویل'].at(i % 3)!, statusGroup: 'active', statusColor: null,
         price: String(2000 + i * 500), currencyCode: 'EUR', paymentStatus: (['unpaid', 'partial', 'paid'] as const).at(i % 3)!,
-        totalDue: 2000 + i * 500, paid: String(i * 400), remaining: 2000 + i * 100, taskCount: 6 + i * 3, percent: (i * 23) % 100, teamMinutes: 600 + i * 240,
+        totalDue: 2000 + i * 500, paid: String(i * 400), remaining: 2000 + i * 100, taskCount: 6 + i * 3, percent: (i * 23) % 100,
       }))],
     },
     tenders: [...d.tenders, ...range(4).map((i) => ({ id: id(40 + i), title: `مناقصهٔ ${proj(i + 3)}`, roleNames: [['طراح'], ['برنامه‌نویس', 'سئو']].at(i % 2)!, myBids: i % 2 }))],

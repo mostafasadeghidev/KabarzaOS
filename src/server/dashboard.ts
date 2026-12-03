@@ -8,10 +8,11 @@ import {
 } from '@/db/schema';
 import { assertCanView, visibleScopes } from '@/domain/access/guard';
 import { canManageSection, canViewSection, type Actor } from '@/domain/access/permissions';
-import { weekdayIndex } from '@/domain/availability/weekly';
+import { addDays, localNow, type LocalNow } from '@/domain/time/local';
+import { localDateSql, zoneFor } from '@/server/time/today';
 import { activeLocale, getT } from '@/i18n/server';
 import { isDeadlineSoon, isOverdueProject } from '@/domain/projects/lifecycle';
-import { activeProjectIdsSince } from '@/server/projects/repository';
+import { activeProjectIdsSince, TASK_DONE_SQL } from '@/server/projects/repository';
 import { countOpenThreads } from '@/domain/projects/threads';
 import { onlineNow, runningTimers } from '@/server/availability/service';
 import { tagLabel } from '@/domain/settings/tag-label';
@@ -46,20 +47,17 @@ export interface ExpenseDue { id: number; title: string; amount: string; due: st
  * ⚠️ پیش از این شنبه هاردکد بود و با نمای «در دسترس بودن» که تنظیم را
  * رعایت می‌کند، دو هفتهٔ متفاوت گزارش می‌شد. شاخصِ ایرانی: ۰ = شنبه.
  */
-async function weekRanges() {
+async function weekRanges(local: LocalNow) {
   const { weekStart } = await getSystemConfig();
   const start0 = weekStart >= 0 && weekStart <= 6 ? weekStart : 0;
-  const now = new Date();
-  const todayIdx = (now.getUTCDay() + 1) % 7; // ایرانی: شنبه = ۰
-  const sinceStart = (todayIdx - start0 + 7) % 7;
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - sinceStart));
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  const shift = (d: Date, days: number) => new Date(d.getTime() + days * 86400000);
+  // ⚠️ روزِ هفتهٔ **محلیِ** بیننده (ممیزیِ ۲۰۲۶-۱۲)، نه `getUTCDay()`.
+  const sinceStart = (local.weekday - start0 + 7) % 7;
+  const start = addDays(local.date, -sinceStart);
   return {
-    from: iso(start),
-    to: iso(shift(start, 6)),
-    prevFrom: iso(shift(start, -7)),
-    prevTo: iso(shift(start, -1)),
+    from: start,
+    to: addDays(start, 6),
+    prevFrom: addDays(start, -7),
+    prevTo: addDays(start, -1),
   };
 }
 
@@ -73,9 +71,12 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
    */
   const t = await getT();
   const scopes = visibleScopes(actor);
-  const week = await weekRanges();
   const now = new Date();
-  const today = now.toISOString().slice(0, 10);
+  // ⚠️ «امروز» در منطقهٔ بیننده (ممیزیِ ۲۰۲۶-۱۲) — پیش از این UTC ِ سرور بود.
+  const zone = await zoneFor(actor);
+  const local = localNow(now, zone);
+  const today = local.date;
+  const week = await weekRanges(local);
 
   const projectRows = await db
     .select({
@@ -116,7 +117,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
    * `upcoming_expenses()`: سررسیدِ گذشته + ۷ روزِ آینده، فقط قالب‌های فعال).
    */
   const canFinanceManage = canManageSection(actor, 'finance');
-  const in7 = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  const in7 = addDays(today, 7);
   const dueRows = canFinanceManage
     ? await db.select({
         id: recurringExpenses.id, title: recurringExpenses.title, amount: recurringExpenses.amount,
@@ -218,8 +219,8 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   /* ---------------- پیشرفتِ این هفته ---------------- */
   const doneTasks = (from: string, to: string) =>
     one(db.select({ n }).from(tasks).leftJoin(tags, eq(tags.id, tasks.statusTagId))
-      .where(and(inProjects, isNull(tasks.deletedAt), eq(tags.statusGroup, 'complete'),
-        between(sql`${tasks.updatedAt}::date`, from, to))));
+      .where(and(inProjects, isNull(tasks.deletedAt), TASK_DONE_SQL,
+        between(localDateSql(tasks.updatedAt, zone), from, to))));
 
   /**
    * «کامنتِ حل‌شده» — پورتِ `resolved_between`: هر ردیفی که در بازه **بسته شده**
@@ -230,7 +231,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   const resolvedComments = (from: string, to: string) =>
     one(db.select({ n }).from(comments)
       .where(and(inComments,
-        between(sql`${comments.closedAt}::date`, from, to))));
+        between(localDateSql(comments.closedAt, zone), from, to))));
 
   const loggedMinutes = async (from: string, to: string) => {
     const rows = await db
@@ -251,21 +252,23 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
    * نمودارِ کوچک (۳.۱۲.۰): همان سه عدد، روزبه‌روز در ۷ روزِ گذشته. یک کوئریِ گروه‌بندی‌شده
    * برای هر کدام — نه هفت کوئری.
    */
-  const last7 = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - (6 - i) * 86400000).toISOString().slice(0, 10));
+  const last7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  const tDay = localDateSql(tasks.updatedAt, zone);
+  const cDay = localDateSql(comments.closedAt, zone);
   const series = (rows: Array<{ d: string; n: number }>) => {
     const by = new Map(rows.map((r) => [String(r.d).slice(0, 10), Number(r.n)]));
     return last7.map((d) => by.get(d) ?? 0);
   };
   const [tDays, cDays, mDays] = await Promise.all([
-    db.select({ d: sql<string>`${tasks.updatedAt}::date::text`, n })
+    db.select({ d: sql<string>`${tDay}::text`, n })
       .from(tasks).leftJoin(tags, eq(tags.id, tasks.statusTagId))
-      .where(and(inProjects, isNull(tasks.deletedAt), eq(tags.statusGroup, 'complete'),
-        between(sql`${tasks.updatedAt}::date`, last7[0]!, last7[6]!)))
-      .groupBy(sql`${tasks.updatedAt}::date`),
-    db.select({ d: sql<string>`${comments.closedAt}::date::text`, n })
+      .where(and(inProjects, isNull(tasks.deletedAt), TASK_DONE_SQL,
+        between(tDay, last7[0]!, last7[6]!)))
+      .groupBy(tDay),
+    db.select({ d: sql<string>`${cDay}::text`, n })
       .from(comments)
-      .where(and(inComments, between(sql`${comments.closedAt}::date`, last7[0]!, last7[6]!)))
-      .groupBy(sql`${comments.closedAt}::date`),
+      .where(and(inComments, between(cDay, last7[0]!, last7[6]!)))
+      .groupBy(cDay),
     db.select({ d: sql<string>`${timelogs.logDate}::text`, n: sql<number>`coalesce(sum(${timelogs.minutes}),0)::int` })
       .from(timelogs)
       .where(and(ids.length ? inArray(timelogs.projectId, ids) : sql`false`, between(timelogs.logDate, last7[0]!, last7[6]!)))
@@ -284,7 +287,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
    * کسانی که **امروز** برنامهٔ کاری دارند — پورتِ `users_available_on()`.
    * ⚠️ روزِ هفته ایرانی است (۰ = شنبه)، نه `getDay()` ِ جاوااسکریپت.
    */
-  const todayWeekday = weekdayIndex(new Date());
+  const todayWeekday = local.weekday;
 
   const [weekMeetings, awayToday, activeTeam, assignedMembers, scheduledToday] = await Promise.all([
     /**
@@ -330,13 +333,13 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   /* ---------------- ریسک و نیازمندِ توجه ---------------- */
   // پورتِ داشبوردِ افزونه: پروژهٔ راکد = در حال انجام، بدونِ ساعت/تسک/کامنت/ویرایش در ۱۴ روز.
   const STALL_DAYS = 14;
-  const since = new Date(Date.parse(`${today}T00:00:00Z`) - STALL_DAYS * 86400000).toISOString().slice(0, 10);
+  const since = addDays(today, -STALL_DAYS);
   const recentlyActive = await activeProjectIdsSince(since);
   // شمارِ تسک‌های باز به‌ازای پروژه — برای آمارِ «تسکِ باز روی همهٔ پروژه‌ها».
   const openTaskRows = ids.length
     ? await db.select({ projectId: tasks.projectId, n })
         .from(tasks).leftJoin(tags, eq(tags.id, tasks.statusTagId))
-        .where(and(inProjects, isNull(tasks.deletedAt), sql`coalesce(${tags.statusGroup},'') <> 'complete'`))
+        .where(and(inProjects, isNull(tasks.deletedAt), sql`not ${TASK_DONE_SQL}`))
         .groupBy(tasks.projectId)
     : [];
   const dayDiff = (a: string, b: string) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
@@ -404,7 +407,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
     .sort((a, b) => b.count - a.count);
 
   /** ساعتِ کاریِ اعضا در ۳۰ روزِ گذشته — یک کوئریِ گروهی (R-PERF-01). */
-  const from30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const from30 = addDays(today, -30);
   const memberRows = chartIds.length
     ? await db
         .select({ id: users.id, name: users.name, minutes: sql<number>`coalesce(sum(${timelogs.minutes}),0)::int` })
@@ -424,7 +427,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
    * روندِ هفتگیِ ساعتِ تیم — شش پنجرهٔ ۷روزه.
    * همهٔ بازه‌ها در یک کوئری گرفته می‌شوند، نه شش کوئریِ جدا.
    */
-  const from42 = new Date(Date.now() - 41 * 86400000).toISOString().slice(0, 10);
+  const from42 = addDays(today, -41);
   const dailyRows = chartIds.length
     ? await db
         .select({ day: timelogs.logDate, minutes: sql<number>`coalesce(sum(${timelogs.minutes}),0)::int` })
@@ -438,7 +441,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   for (let w = 5; w >= 0; w -= 1) {
     let minutes = 0;
     for (let d = 0; d < 7; d += 1) {
-      const day = new Date(Date.now() - (w * 7 + d) * 86400000).toISOString().slice(0, 10);
+      const day = addDays(today, -(w * 7 + d));
       minutes += byDay.get(day) ?? 0;
     }
     weeklyTrend.push({

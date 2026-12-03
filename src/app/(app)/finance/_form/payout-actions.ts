@@ -15,6 +15,7 @@ import { getT } from '@/i18n/server';
 import { INSTALLMENT_MESSAGES, UnitInstallmentError } from '@/domain/team-money/unit-installments';
 import { ltr } from '@/i18n/bidi';
 import { MemberAccountError, MEMBER_ACCOUNT_MESSAGES } from '@/domain/team-money/member-account';
+import { ENTRY_GUARD_ERRORS, EntryGuardError } from '@/domain/finance/entry-guards';
 
 /** اقدام‌های پرداخت‌ها و هزینه‌های دوره‌ای. */
 
@@ -47,6 +48,7 @@ async function explain(error: unknown, fallback: string): Promise<string> {
     return 'نرخِ ارز برای این تبدیل ثبت نشده است. نرخ را در تنظیمات اضافه کنید یا مبلغِ واقعی از حساب را بنویسید.';
   }
   if (error instanceof UnitInstallmentError) return INSTALLMENT_MESSAGES[error.code];
+  if (error instanceof EntryGuardError) return ENTRY_GUARD_ERRORS[error.code];
   if (error instanceof AccountError) return accountMessage(error.code);
   if (error instanceof MemberAccountError) return MEMBER_ACCOUNT_MESSAGES[error.code];
   if (error instanceof LedgerValidationError) return 'اطلاعاتِ ردیفِ دفتر کامل نیست.';

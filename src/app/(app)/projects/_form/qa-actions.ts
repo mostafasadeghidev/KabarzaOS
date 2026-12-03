@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireActor } from '@/server/auth';
 import { applyQa, approveBid, toggleQaItem, withdrawBid } from '@/server/projects/service';
 import { ForbiddenError } from '@/domain/access/guard';
+import { FrozenProjectError } from '@/server/projects/authority';
 import type { QaAudience } from '@/domain/projects/qa';
 
 /**
@@ -51,6 +52,7 @@ export async function toggleQaAction(qaId: number): Promise<QaActionState> {
     const projectId = await toggleQaItem(actor, qaId);
     revalidatePath(`/projects/${projectId}`);
   } catch (error) {
+    if (error instanceof FrozenProjectError) return { error: 'این پروژه بایگانی/بسته است و تغییر نمی‌پذیرد.' };
     if (error instanceof ForbiddenError) return { error: 'اجازهٔ تغییرِ چک‌لیست ندارید.' };
     return { error: 'تیک ثبت نشد.' };
   }
@@ -64,8 +66,11 @@ export async function approveBidAction(bidId: number, projectId: number): Promis
     revalidatePath(`/projects/${projectId}`);
     revalidatePath('/projects');
   } catch (error) {
+    if (error instanceof ForbiddenError && error.required === 'tender.money') {
+      return { error: 'تأییدِ پیشنهاد (و ثبتِ مبلغِ آن) با مدیرِ مالی یا مدیرِ کلِ پروژه‌هاست.' };
+    }
     if (error instanceof ForbiddenError) {
-      // تنها دلیلِ ممنوعیت در این مسیر، بسته‌بودنِ مناقصه است.
+      // دلیلِ دیگرِ ممنوعیت در این مسیر، بسته‌بودنِ مناقصه است.
       return { error: 'مناقصه دیگر باز نیست؛ پس از شروعِ کار برنده عوض نمی‌شود.' };
     }
     return { error: 'پیشنهاد تأیید نشد.' };

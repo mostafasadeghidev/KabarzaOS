@@ -10,6 +10,7 @@ import { primeTranslations, t } from '@/i18n/server';
 import { PageHeader, PageShell } from '@/components/page-shell';
 import { pageTitle } from '@/i18n/page-title';
 import { headers } from 'next/headers';
+import { originFromHeaders } from '@/server/mcp/origin';
 import { listTokens } from '@/server/mcp/tokens';
 import { listGrants } from '@/server/mcp/oauth';
 import { listAiConnections } from '@/server/ai/connections';
@@ -57,9 +58,7 @@ export default async function ProfilePage() {
    * نشانیِ اتصالِ MCP: `APP_URL` اگر تنظیم شده (پشتِ پراکسی همین درست است)،
    * وگرنه از سرآیندهای همین درخواست.
    */
-  const h = await headers();
-  const origin = (process.env.APP_URL ?? '').replace(/\/$/, '')
-    || `${h.get('x-forwarded-proto') ?? 'http'}://${h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost'}`;
+  const origin = originFromHeaders(await headers());
 
   return (
     <PageShell>

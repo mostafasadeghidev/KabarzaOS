@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/db/client';
 import {
   currencies, ledger, paymentRequests, projectMembers, projectPayments, projects, unitEntries,
@@ -7,7 +7,7 @@ import { membershipProjectIds } from '@/server/projects/authority';
 import { rateSource } from '@/server/finance/service';
 import { unitPaidOf, unitRemaining } from '@/domain/team-money/unit-installments';
 import {
-  paidDisplay, paymentStatus, rowValueIn, summarizeProject, type PaymentStatus,
+  contractBalance, paidDisplay, paymentStatus, rowValueIn, summarizeProject, type PaymentStatus,
 } from '@/domain/team-money/payments';
 import type { Actor } from '@/domain/access/permissions';
 import { isUnitMember } from '@/domain/projects/pay-type';
@@ -166,7 +166,9 @@ export async function getMyMoney(actor: Actor) {
       .where(and(
         eq(projectMembers.userId, actor.id),
         inArray(projectMembers.projectId, memberIds),
-      )),
+      ))
+      // ترتیبِ ثبت — اولین ردیفِ ارزدار ارزِ قرارداد است (R-TEAM-05، `contractBalance`).
+      .orderBy(asc(projectMembers.id)),
 
     memberIds.length === 0 ? [] : db
       .select(paymentColumns)
@@ -268,9 +270,6 @@ export async function getMyMoney(actor: Actor) {
     const contractCurrencyId = rows.find((r) => r.currencyId !== null)?.currencyId ?? project?.currencyId ?? null;
     const contractCode = rows.find((r) => r.currencyId === contractCurrencyId)?.currencyCode
       ?? project?.currencyCode ?? null;
-    const agreed = rows
-      .filter((r) => (r.currencyId ?? project?.currencyId ?? null) === contractCurrencyId)
-      .reduce((sum, r) => sum + zero(r.agreedAmount), 0);
 
     /**
      * ⚠️ جمعِ پرداختی در ارزِ **قرارداد** حساب می‌شود، نه جمعِ خامِ مبالغ:
@@ -278,10 +277,21 @@ export async function getMyMoney(actor: Actor) {
      * (پورتِ `total_member_payout($target_currency)`). نبودِ نرخ → مبلغِ خام
      * می‌ماند تا ردیف ناپدید نشود.
      */
-    const payoutLines = memberPayments
-      .filter((p) => p.projectId === projectId)
-      .map((p) => lineOf(p, source, contractCurrencyId, codes));
-    const paid = payoutLines.reduce((sum, l) => sum + zero(l.counted ?? l.amount), 0);
+    const myPayouts = memberPayments.filter((p) => p.projectId === projectId);
+    const payoutLines = myPayouts.map((p) => lineOf(p, source, contractCurrencyId, codes));
+    /**
+     * ⚠️ توافق و پرداختی با **همان** `contractBalance` ِ صفحهٔ پروژه و درخواستِ
+     * پرداخت (ممیزیِ ۲۰۲۶-۱۲): پیش از این ردیف‌های عضویتِ ارزِ دیگر بی‌صدا
+     * کنار گذاشته می‌شدند و «مانده»ٔ اینجا با جاهای دیگر نمی‌خواند.
+     */
+    const { agreed, paid } = contractBalance({
+      memberRows: rows.map((r) => ({ agreed: r.agreedAmount ?? '0', currencyId: r.currencyId })),
+      payouts: myPayouts.map((p) => ({
+        amount: p.amount, currencyId: p.currencyId, amountSettled: p.amountSettled, settledCurrencyId: p.settledCurrencyId,
+      })),
+      projectCurrencyId: project?.currencyId ?? null,
+      source,
+    });
 
     const myUnits = units.filter((u) => u.projectId === projectId);
     // قسط‌ها (۲.۲۵.۰): پرداخت‌شده = جمعِ قسط‌ها؛ پرداخت‌نشده = مانده‌ها.

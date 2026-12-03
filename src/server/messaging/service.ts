@@ -11,7 +11,7 @@ import { can, type Actor, type Role } from '@/domain/access/permissions';
 import { ForbiddenError } from '@/domain/access/guard';
 import {
   canRead, canReply, cooldownRemaining, isPeerRole, isRateLimited, planCompose,
-  streamFingerprint, type Audience,
+  streamFingerprint, unknownRecipients, type Audience,
 } from '@/domain/messaging/threads';
 import {
   counterpartAvatarId, counterpartLabel, personAvatarId, personLabel, readUpTo, type LabelContext,
@@ -307,11 +307,17 @@ function snippetOf(body: string): string {
   return plain.length > SNIPPET ? `${plain.slice(0, SNIPPET)}…` : plain;
 }
 
-export async function openThread(actor: Actor, threadId: number) {
+/**
+ * `markRead: false` (MCP و دستیارِ تلگرام): فقط خواندن، بی هیچ اثرِ جانبی — نه رسیدِ
+ * خواندن، نه خواندنِ اعلان‌ها، نه ردیفِ رسیدِ گروه. پیش از این ابزارِ `read_thread`
+ * گفتگو را «خوانده» می‌کرد و کاربر پیامی را که خودش ندیده بود در برنامه نخوانده نمی‌دید.
+ */
+export async function openThread(actor: Actor, threadId: number, opts: { markRead?: boolean } = {}) {
+  const markRead = opts.markRead !== false;
   const access = await accessThread(actor, threadId);
   if (!access.readable) throw new ThreadNotFoundError();
   const { thread, group } = access;
-  if (group) await ensureReadRows(actor.id, [threadId]);
+  if (group && markRead) await ensureReadRows(actor.id, [threadId]);
 
   const [rows, states] = await Promise.all([
     db.select(MESSAGE_FIELDS)
@@ -325,12 +331,12 @@ export async function openThread(actor: Actor, threadId: number) {
   // رسیدِ خواندن تا آخرین پیام جلو می‌رود.
   const lastId = rows.at(-1)?.id;
   // ⚠️ مالکی که به‌جای عضو می‌بیند (۲.۵۳.۰) رسیدِ خواندن و اعلان‌های او را دست نمی‌زند.
-  if (lastId && !actor.viewOnly) {
+  if (lastId && markRead && !actor.viewOnly) {
     await db.update(threadUsers)
       .set({ lastReadMessageId: lastId, updatedAt: new Date() })
       .where(and(eq(threadUsers.threadId, threadId), eq(threadUsers.userId, actor.id)));
   }
-  if (!actor.viewOnly) await markReadForTarget(actor, '/messages', threadId);
+  if (markRead && !actor.viewOnly) await markReadForTarget(actor, '/messages', threadId);
 
   const t = await getT();
   const members = access.members ?? [];
@@ -373,6 +379,18 @@ export async function openThread(actor: Actor, threadId: number) {
       mentionedIdsIn(rows.map((r) => r.body)).map((id) => [id, personLabel(id, ctx, t)]),
     ) as Record<number, string>,
   };
+}
+
+/**
+ * این نفر خبرِ زندهٔ این گفتگو را بگیرد؟ (`/api/live`) — همان گاردِ خواندنِ
+ * `accessThread`، بی هیچ اثرِ جانبی (نه رسیدِ خواندن، نه ردیفِ عضویت).
+ */
+export async function canSeeThread(actor: Actor, threadId: number): Promise<boolean> {
+  try {
+    return (await accessThread(actor, threadId)).readable;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -636,15 +654,16 @@ export async function resolveAudience(
 async function notifyMessage(
   actor: Actor,
   recipientIds: number[],
-  input: { kind: 'new' | 'reply'; body: string; url: string },
+  input: { kind: 'new' | 'reply'; body: string; url: string; messageId: number },
 ): Promise<void> {
   await notifyFrom(actor, recipientIds, {
     type: 'message.received',
     named: input.kind === 'new' ? 'پیام جدید از {name}' : 'پاسخِ تازه از {name}',
     masked: input.kind === 'new' ? 'پیام جدید از مدیریت' : 'پاسخِ تازه از مدیریت',
     // ۲.۴۰.۰: متنِ کاملِ پیام (تا ۱۰۰۰) — در تلگرام خودِ پیام خوانده شود، نه فقط ۱۲۰ نویسهٔ اولش.
-    body: input.body.slice(0, 1000),
+    body: messageNotificationBody(input.body),
     url: input.url,
+    messageId: input.messageId,
   });
 }
 
@@ -659,6 +678,7 @@ async function notifyFrom(
   input: {
     type: string; named: string; masked: string; body: string; url: string;
     params?: Record<string, string | number>; channels?: NotifyInput['channels'];
+    messageId?: number;
   },
 ): Promise<void> {
   const ids = [...new Set(recipientIds.filter((id) => id !== actor.id))];
@@ -669,7 +689,7 @@ async function notifyFrom(
     managementIds(),
   ]);
   const name = nameRow[0]?.name ?? '';
-  const base = { type: input.type, body: input.body, url: input.url, channels: input.channels };
+  const base = { type: input.type, body: input.body, url: input.url, channels: input.channels, messageId: input.messageId };
 
   const plain = mgmt.has(actor.id) ? ids.filter((id) => !mgmt.has(id)) : [];
   const withName = ids.filter((id) => !plain.includes(id));
@@ -694,6 +714,7 @@ async function notifyGroup(
   members: number[],
   body: string,
   mentions: { ids: number[]; all: boolean },
+  messageId: number,
 ): Promise<void> {
   const muted = await mutedMembers(group.id);
   const recipients = groupRecipients({
@@ -701,12 +722,7 @@ async function notifyGroup(
     mentionedIds: mentions.ids, mentionAll: mentions.all,
   });
 
-  // متنِ اعلان بی‌توکن؛ مدیرِ منشن‌شده برای همه «مدیریت» است (گیرندگان متفاوت‌اند).
-  const mgmt = await managementIds();
-  const names = new Map((await db.select({ id: users.id, name: users.name }).from(users)
-    .where(inArray(users.id, [...new Set([0, ...mentions.ids])]))).map((r) => [r.id, r.name]));
-  const snippet = mentionsToPlain(body, (id) => (mgmt.has(id) ? MANAGEMENT : names.get(id) ?? '#'), ALL_LABEL)
-    .slice(0, 400);
+  const snippet = await groupSnippet(body, mentions.ids);
   const where = groupLabel(group);
   const url = `/messages/${group.id}`;
 
@@ -714,7 +730,7 @@ async function notifyGroup(
     type: 'message.mention',
     named: '{name} در «{where}» از شما نام برد',
     masked: 'مدیریت در «{where}» از شما نام برد',
-    params: { where }, body: snippet, url,
+    params: { where }, body: snippet, url, messageId,
   });
 
   const quiet = await recentlyNotified(group.id, recipients.group);
@@ -722,9 +738,26 @@ async function notifyGroup(
     type: 'message.group',
     named: 'پیامِ تازه از {name} در گروهِ «{where}»',
     masked: 'پیامِ تازه از مدیریت در گروهِ «{where}»',
-    params: { where }, body: snippet, url,
+    params: { where }, body: snippet, url, messageId,
     channels: { email: false },
   });
+}
+
+/** متنِ اعلانِ پیامِ دونفره/مدیریت — ۲.۴۰.۰: متنِ کامل تا ۱۰۰۰ نویسه. */
+function messageNotificationBody(body: string): string {
+  return body.slice(0, 1000);
+}
+
+/**
+ * متنِ اعلانِ پیامِ گروهی: بی‌توکن؛ مدیرِ منشن‌شده برای همه «مدیریت» است (گیرندگان
+ * متفاوت‌اند). مشترکِ ارسال و ویرایش — اعلانِ پیامِ ویرایش‌شده همین متن را می‌گیرد.
+ */
+async function groupSnippet(body: string, mentionIds: readonly number[]): Promise<string> {
+  const mgmt = await managementIds();
+  const names = new Map((await db.select({ id: users.id, name: users.name }).from(users)
+    .where(inArray(users.id, [...new Set([0, ...mentionIds])]))).map((r) => [r.id, r.name]));
+  return mentionsToPlain(body, (id) => (mgmt.has(id) ? MANAGEMENT : names.get(id) ?? '#'), ALL_LABEL)
+    .slice(0, 400);
 }
 
 /** متنِ مبدأ؛ اعلان به زبانِ هر گیرنده ترجمه می‌شود. */
@@ -745,6 +778,12 @@ export async function compose(
   if (body === '') throw new ForbiddenError('message.empty');
   assertTextLength(body);
 
+  // ⚠️ فقط کسانی که در فهرستِ گیرنده‌های همین فرستنده‌اند — همان فهرستِ فرم و MCP.
+  const allowed = new Set((await getRecipients(actor)).map((r) => r.id));
+  if (unknownRecipients(input.recipientIds, allowed, actor.id).length > 0) {
+    throw new ForbiddenError('message.bad_recipients');
+  }
+
   await assertNotRateLimited(actor);
 
   const [managers, owners] = await Promise.all([managerIds(), ownerIds()]);
@@ -758,6 +797,7 @@ export async function compose(
 
   const created = await db.transaction(async (tx) => {
     const ids: number[] = [];
+    const messageIds: number[] = [];
     for (const t of plan.threads) {
       const rows = await tx.insert(threads).values({
         creatorId: actor.id,
@@ -768,8 +808,9 @@ export async function compose(
       await tx.insert(threadUsers).values(
         t.participantIds.map((userId) => ({ threadId, userId })),
       );
-      await tx.insert(messages).values({ threadId, fromUserId: actor.id, body });
+      const [m] = await tx.insert(messages).values({ threadId, fromUserId: actor.id, body }).returning({ id: messages.id });
       ids.push(threadId);
+      messageIds.push(m!.id);
     }
 
     // رشته‌های یک ارسالِ چندنفره با شناسهٔ اولی گروه می‌شوند.
@@ -778,7 +819,7 @@ export async function compose(
         .set({ broadcastId: ids[0]! })
         .where(inArray(threads.id, ids));
     }
-    return ids;
+    return { ids, messageIds };
   });
 
   await touchSent(actor);
@@ -786,10 +827,10 @@ export async function compose(
   // R-NOTIF-01 — از همان دروازه؛ شکستش ارسالِ پیام را نمی‌شکند.
   for (let i = 0; i < plan.threads.length; i += 1) {
     await notifyMessage(actor, [plan.threads[i]!.recipientId], {
-      kind: 'new', body, url: `/messages/${created[i]}`,
+      kind: 'new', body, url: `/messages/${created.ids[i]}`, messageId: created.messageIds[i]!,
     });
   }
-  return created;
+  return created.ids;
 }
 
 /**
@@ -817,7 +858,7 @@ function unmaskForPeer(peer: boolean, ctx: LabelContext): LabelContext {
  * اعلانِ پیامِ عضو به عضو — همیشه با نامِ فرستنده. ⚠️ از `notifyFrom` نمی‌گذرد:
  * عضوی که مجوزِ «ارسال» دارد آنجا «مدیریت» شمرده و نامش ماسک می‌شد.
  */
-async function notifyPeer(actor: Actor, ids: readonly number[], kind: 'new' | 'reply', body: string, url: string) {
+async function notifyPeer(actor: Actor, ids: readonly number[], kind: 'new' | 'reply', body: string, url: string, messageId: number) {
   const to = ids.filter((id) => id !== actor.id);
   if (to.length === 0) return;
   const [me] = await db.select({ name: users.name }).from(users).where(eq(users.id, actor.id));
@@ -825,8 +866,9 @@ async function notifyPeer(actor: Actor, ids: readonly number[], kind: 'new' | 'r
     type: 'message.received',
     title: kind === 'new' ? 'پیام جدید از {name}' : 'پاسخِ تازه از {name}',
     params: { name: me?.name ?? '' },
-    body: body.slice(0, 1000),
+    body: messageNotificationBody(body),
     url,
+    messageId,
   });
 }
 
@@ -872,7 +914,7 @@ export async function messagePeer(actor: Actor, recipientId: number, body: strin
   assertTextLength(text);
   await assertNotRateLimited(actor);
 
-  const threadId = await db.transaction(async (tx) => {
+  const { threadId, messageId } = await db.transaction(async (tx) => {
     // گفتگوی موجودِ همین دو نفر (هر دو هنوز در آن) — نه رشتهٔ تکراری.
     const existing = await tx.execute(sql`
       select t.id from threads t
@@ -889,13 +931,13 @@ export async function messagePeer(actor: Actor, recipientId: number, body: strin
       id = rows[0]!.id;
       await tx.insert(threadUsers).values([{ threadId: id, userId: actor.id }, { threadId: id, userId: recipientId }]);
     }
-    await tx.insert(messages).values({ threadId: id, fromUserId: actor.id, body: text });
+    const [m] = await tx.insert(messages).values({ threadId: id, fromUserId: actor.id, body: text }).returning({ id: messages.id });
     await tx.update(threads).set({ updatedAt: sql`now()` }).where(eq(threads.id, id));
-    return id;
+    return { threadId: id, messageId: m!.id };
   });
 
   await touchSent(actor);
-  await notifyPeer(actor, [recipientId], 'new', text, `/messages/${threadId}`);
+  await notifyPeer(actor, [recipientId], 'new', text, `/messages/${threadId}`, messageId);
   return threadId;
 }
 
@@ -912,6 +954,8 @@ export async function messagePeer(actor: Actor, recipientId: number, body: strin
 export async function contactManagement(actor: Actor, body: string): Promise<number> {
   const text = noMentions(body).trim();
   if (text === '') throw new ForbiddenError('message.empty');
+  // همان سقفِ طولِ بقیهٔ پیام‌ها — پیش از این «پیام به مدیریت» سقف نداشت.
+  assertTextLength(text);
 
   await assertNotRateLimited(actor);
 
@@ -920,7 +964,7 @@ export async function contactManagement(actor: Actor, body: string): Promise<num
   const managers = (await managerIds()).filter((id) => id !== actor.id);
   if (managers.length === 0) throw new ForbiddenError('message.no_recipients');
 
-  const threadId = await db.transaction(async (tx) => {
+  const { threadId, messageId } = await db.transaction(async (tx) => {
     const rows = await tx.insert(threads).values({
       creatorId: actor.id,
       allowReply: true,
@@ -930,8 +974,8 @@ export async function contactManagement(actor: Actor, body: string): Promise<num
     await tx.insert(threadUsers).values(
       [actor.id, ...managers].map((userId) => ({ threadId: id, userId })),
     );
-    await tx.insert(messages).values({ threadId: id, fromUserId: actor.id, body: text });
-    return id;
+    const [m] = await tx.insert(messages).values({ threadId: id, fromUserId: actor.id, body: text }).returning({ id: messages.id });
+    return { threadId: id, messageId: m!.id };
   });
 
   await touchSent(actor);
@@ -939,8 +983,9 @@ export async function contactManagement(actor: Actor, body: string): Promise<num
   await notify(managers, {
     type: 'message.received',
     title: 'پیام به مدیریت',
-    body: text.slice(0, 1000),
+    body: messageNotificationBody(text),
     url: `/messages/${threadId}`,
+    messageId,
   });
 
   return threadId;
@@ -1001,14 +1046,15 @@ export async function reply(actor: Actor, threadId: number, body: string, replyT
   // ساختِ رشته با now() ِ دیتابیس مهر می‌خورد و دو ساعتِ متفاوت ترتیب را به‌هم می‌زد.
   await db.update(threads).set({ updatedAt: sql`now()` }).where(eq(threads.id, threadId));
 
+  const messageId = rows[0]!.id;
   if (group) {
-    await notifyGroup(actor, group, access.members ?? [], text, clean);
+    await notifyGroup(actor, group, access.members ?? [], text, clean, messageId);
   } else if (thread.peer) {
-    await notifyPeer(actor, thread.participantIds, 'reply', text, `/messages/${threadId}`);
+    await notifyPeer(actor, thread.participantIds, 'reply', text, `/messages/${threadId}`, messageId);
   } else {
     // همهٔ شرکت‌کنندگان جز خودِ نویسنده.
     await notifyMessage(actor, thread.participantIds, {
-      kind: 'reply', body: text, url: `/messages/${threadId}`,
+      kind: 'reply', body: text, url: `/messages/${threadId}`, messageId,
     });
   }
   return rows[0]!.id;
@@ -1044,6 +1090,14 @@ export async function editMessage(actor: Actor, messageId: number, body: string)
 
   const editedAt = new Date();
   await db.update(messages).set({ body: text, editedAt }).where(eq(messages.id, messageId));
+  /*
+   * اعلان‌هایی که از همین پیام آمده‌اند متنِ تازه را می‌گیرند — پیش از این متنِ قدیمی
+   * (شاید همان چیزی که نویسنده خواسته پاکش کند) در زنگوله می‌ماند. ویرایش اعلانِ تازه نمی‌فرستد.
+   */
+  const notifBody = group
+    ? await groupSnippet(text, 'ids' in clean ? clean.ids : [])
+    : messageNotificationBody(text);
+  await db.update(notifications).set({ body: notifBody }).where(eq(notifications.messageId, messageId));
   return { threadId: row.threadId, body: text, editedAt };
 }
 
@@ -1258,6 +1312,8 @@ export async function unreadMessageCount(actor: Actor): Promise<number> {
    * ⚠️ گروهِ بی‌صدا شمرده نمی‌شود، و گروهی که این نفر دیگر عضوش نیست (ردیفِ
    * رسیدش مانده) هم نه. عضویت فقط وقتی سنجیده می‌شود که اصلاً پیامِ گروهیِ
    * خوانده‌نشده‌ای باشد — مسیرِ معمولِ صفحه همان یک کوئری می‌ماند.
+   * ⚠️ «دیدن به‌جای کاربر»: رشته‌های peer (پیامِ خصوصیِ عضو با عضو) شمرده نمی‌شوند —
+   * صندوق هم آن‌ها را نشان نمی‌دهد (`listThreads`).
    */
   const rows = await db.execute(sql`
     select tu.thread_id, t.kind, count(m.id)::int as n
@@ -1267,6 +1323,7 @@ export async function unreadMessageCount(actor: Actor): Promise<number> {
       and m.id > coalesce(tu.last_read_message_id, 0)
       and m.from_user_id <> ${actor.id}
     where tu.user_id = ${actor.id} and not tu.muted
+      ${actor.viewOnly ? sql`and not t.peer` : sql``}
     group by tu.thread_id, t.kind
   `);
   const list = (rows as unknown as Array<{ thread_id: number; kind: string; n: number }>)
@@ -1419,7 +1476,11 @@ export async function deleteGroupMessage(actor: Actor, messageId: number): Promi
   if (!access.readable || !access.group) throw new ThreadNotFoundError();
   const allowed = row.fromUserId === actor.id || isManager(actor) || await managesGroupProject(actor, access.group);
   if (!allowed) throw new ForbiddenError('message.delete');
-  await db.delete(messages).where(eq(messages.id, messageId));
+  // اعلان‌های همین پیام (منشن، «پیامِ تازه در گروه») هم می‌روند — متنِ پاک‌شده در زنگوله نماند.
+  await db.transaction(async (tx) => {
+    await tx.delete(notifications).where(eq(notifications.messageId, messageId));
+    await tx.delete(messages).where(eq(messages.id, messageId));
+  });
   return row.threadId;
 }
 

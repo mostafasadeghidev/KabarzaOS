@@ -81,43 +81,72 @@ function endRecord(count: number, cdSize: number, cdOffset: number): Buffer {
   return e;
 }
 
-/** بایگانی را جریانی می‌سازد. خطای خواندنِ یک فایل کلِ جریان را می‌بندد (دانلودِ ناقص، نه zip ِ خراب ِ بی‌صدا). */
-export function zipStream(entries: readonly ZipEntry[]): ReadableStream<Uint8Array> {
+/**
+ * تکه‌های بایگانی، یکی‌یکی. ⚠️ مولّد است تا مصرف‌کننده (`pull`) تعیین کند کِی تکهٔ
+ * بعدی خوانده شود — بی این، همهٔ فایل‌ها با سرعتِ مخزن در صفِ جریان می‌ریختند و
+ * دانلودِ کُند (یا رهاشده) چند گیگابایت را در حافظهٔ سرور نگه می‌داشت.
+ */
+async function* zipChunks(entries: readonly ZipEntry[]): AsyncGenerator<Uint8Array> {
   let offset = 0;
   const written: Written[] = [];
+  for (const e of entries) {
+    const name = Buffer.from(e.name, 'utf8');
+    const t = dosTime(e.date);
+    const start = offset;
+    const header = localHeader(name, t);
+    offset += header.length;
+    yield new Uint8Array(header);
+    let crc = 0;
+    let size = 0;
+    const reader = (await e.open()).getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        crc = crc32(value, crc);
+        size += value.byteLength;
+        if (offset + value.byteLength > ZIP_MAX_TOTAL) throw new Error('zip.too_large');
+        offset += value.byteLength;
+        yield value;
+      }
+    } finally {
+      // دانلودِ لغوشده (یا خطا) ← جریانِ مخزن هم بسته شود، نه رها.
+      await reader.cancel().catch(() => {});
+    }
+    const desc = descriptor(crc, size);
+    offset += desc.length;
+    yield new Uint8Array(desc);
+    written.push({ name, crc, size, offset: start, t });
+  }
+  const cdStart = offset;
+  for (const w of written) {
+    const c = centralEntry(w);
+    offset += c.length;
+    yield new Uint8Array(c);
+  }
+  yield new Uint8Array(endRecord(written.length, offset - cdStart, cdStart));
+}
+
+/**
+ * بایگانی را جریانی می‌سازد — با فشارِ برگشتی: هر `pull` فقط یک تکه می‌خواند.
+ * خطای خواندنِ یک فایل کلِ جریان را می‌بندد (دانلودِ ناقص، نه zip ِ خراب ِ بی‌صدا).
+ */
+export function zipStream(entries: readonly ZipEntry[]): ReadableStream<Uint8Array> {
+  const chunks = zipChunks(entries);
   return new ReadableStream<Uint8Array>({
-    async start(controller) {
+    async pull(controller) {
       try {
-        const push = (b: Buffer) => { controller.enqueue(new Uint8Array(b)); offset += b.length; };
-        for (const e of entries) {
-          const name = Buffer.from(e.name, 'utf8');
-          const t = dosTime(e.date);
-          const start = offset;
-          push(localHeader(name, t));
-          let crc = 0;
-          let size = 0;
-          const reader = (await e.open()).getReader();
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            crc = crc32(value, crc);
-            size += value.byteLength;
-            if (offset + value.byteLength > ZIP_MAX_TOTAL) throw new Error('zip.too_large');
-            controller.enqueue(value);
-            offset += value.byteLength;
-          }
-          push(descriptor(crc, size));
-          written.push({ name, crc, size, offset: start, t });
-        }
-        const cdStart = offset;
-        for (const w of written) push(centralEntry(w));
-        push(endRecord(written.length, offset - cdStart, cdStart));
-        controller.close();
+        const { done, value } = await chunks.next();
+        if (done) controller.close();
+        else controller.enqueue(value);
       } catch (error) {
         controller.error(error);
       }
     },
-  });
+    async cancel() {
+      await chunks.return(undefined);
+    },
+  }, { highWaterMark: 1 });
 }
 
 /** نامِ تکراری ← «نام (۲).ext»؛ اسلش و نویسه‌های مسیر حذف (بی پیمایشِ مسیر هنگامِ بازکردن). */

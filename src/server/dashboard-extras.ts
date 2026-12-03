@@ -13,7 +13,8 @@ import { myLogs, myTotals, timerState } from '@/server/timelogs/service';
 import { getSystemConfig } from '@/server/settings/system-service';
 import { listAbsences } from '@/server/availability/absence-service';
 import { getWeek } from '@/server/availability/service';
-import { weekdayIndex } from '@/domain/availability/weekly';
+import { addDays } from '@/domain/time/local';
+import { localNowFor, todayFor } from '@/server/time/today';
 import { getMyMoney, myMoneyTotals } from '@/server/finance/my-money';
 import { membershipProjectIds } from '@/server/projects/authority';
 import * as repo from '@/server/projects/repository';
@@ -26,8 +27,7 @@ import * as repo from '@/server/projects/repository';
  * می‌دهد `null` می‌شود و کارتش اصلاً ساخته نمی‌شود — یک بخشِ خراب کلِ داشبورد را نمی‌خواباند.
  */
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-const addDays = (n: number) => iso(new Date(Date.now() + n * 86400000));
+
 async function safe<T>(on: boolean, run: () => Promise<T>): Promise<T | null> {
   if (!on) return null;
   try { return await run(); } catch { return null; }
@@ -43,7 +43,8 @@ export interface AccessRisk { userId: number; name: string; memberState: string;
 export interface BackupGlance { ok: boolean | null; running: boolean; at: string | null; error: string | null; failsInRow: number }
 
 export async function getAdminExtras(actor: Actor) {
-  const today = iso(new Date());
+  // ⚠️ «امروز» ِ بیننده (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const [receivables, payroll, loans, renewals, qaTicks, access, backup] = await Promise.all([
     // طلب از کارفرماها — همان گزارشِ «کارفرمایان»، فقط آن‌ها که مانده دارند، بیشترین اول.
     safe(canViewSection(actor, 'reports'), async () => {
@@ -72,7 +73,7 @@ export async function getAdminExtras(actor: Actor) {
     }),
     // تمدیدِ اشتراک‌ها و هزینه‌های دوره‌ای تا ۳۰ روزِ آینده (و عقب‌افتاده‌ها).
     safe(canViewSection(actor, 'finance'), async () => {
-      const in30 = addDays(30);
+      const in30 = addDays(today, 30);
       const rows = await listRecurring(actor);
       return rows
         .filter((r) => r.isActive && r.nextDueDate && r.nextDueDate <= in30)
@@ -140,7 +141,8 @@ export interface UnitCard {
 
 export async function getMemberExtras(actor: Actor) {
   const isMember = actor.roles.includes('member');
-  const today = iso(new Date());
+  const local = await localNowFor(actor);
+  const today = local.date;
   const [resume, mentions, leave, schedule, money, weekMinutes, units, replies] = await Promise.all([
     safe(isMember, async (): Promise<ResumeInfo> => {
       const [state, logs] = await Promise.all([timerState(actor), myLogs(actor, { perPage: 1 })]);
@@ -168,8 +170,7 @@ export async function getMemberExtras(actor: Actor) {
     // برنامهٔ هفتگی: امروز و فردا.
     safe(isMember, async () => {
       const week = await getWeek(actor.id);
-      const now = new Date();
-      const idx = weekdayIndex(now);
+      const idx = local.weekday;
       return { today: week.get(idx) ?? [], tomorrow: week.get((idx + 1) % 7) ?? [], hasAny: [...week.values()].some((s) => s.length > 0) };
     }),
     // «پولِ من» — کارتِ پیش‌فرض‌خاموش (۳.۸.۳ از جلوی چشم برداشته شد).

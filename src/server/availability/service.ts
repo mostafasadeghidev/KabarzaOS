@@ -3,6 +3,8 @@ import { presenceFor, presenceSeenFor } from '@/server/people/presence-service';
 import { avatarsFor } from '@/server/files/service';
 import { getSystemConfig } from '@/server/settings/system-service';
 import { managedOfficeIds } from '@/server/team/service';
+import { zonesFor } from '@/server/time/today';
+import { localNow } from '@/domain/time/local';
 import { db } from '@/db/client';
 import { tagName } from '@/db/tag-name';
 import { currentLocale } from '@/i18n/server';
@@ -14,7 +16,7 @@ import { can, canManageSection, type Actor } from '@/domain/access/permissions';
 import type { PresenceState } from '@/domain/people/presence';
 import { ForbiddenError } from '@/domain/access/guard';
 import {
-  planWeek, slotsByWeekday, slotsSpan, weekdayIndex, type Slot,
+  planWeek, slotsByWeekday, slotsSpan, type Slot,
 } from '@/domain/availability/weekly';
 import {
   cellState, elapsedMinutes, isAvailableNow, sortOnline, type CellState,
@@ -159,7 +161,15 @@ export async function matrixForIds(
   if (people.length === 0) return [];
 
   const ids = people.map((p) => p.id);
-  const today = at.toISOString().slice(0, 10);
+  /*
+   * ⚠️ «امروز» و «الان» ِ هر شخص در منطقهٔ خودش (ممیزیِ ۲۰۲۶-۱۲): برنامهٔ هفتگی به ساعتِ محلیِ
+   * اوست. پیش از این `toISOString()`/`getDay()` ِ سرور (UTC) بود و در تهران تا ۳:۳۰ صبح روزِ قبل.
+   */
+  const zones = await zonesFor(ids);
+  const localOf = new Map(ids.map((id) => [id, localNow(at, zones.get(id) ?? 'UTC')]));
+  const dates = [...new Set([...localOf.values()].map((l) => l.date))].sort();
+  const minToday = dates[0]!;
+  const maxToday = dates[dates.length - 1]!;
   const locale = await currentLocale();
 
   /**
@@ -192,12 +202,12 @@ export async function matrixForIds(
      * ⚠️ مرتب بر اساسِ **دیرترین پایان**: کسی که دو مرخصیِ همپوشان دارد،
      * «تا …» باید دورترین تاریخ را بگوید، نه اولی که دستمان آمد.
      */
-    db.select({ userId: absences.userId, toDate: absences.toDate })
+    db.select({ userId: absences.userId, fromDate: absences.fromDate, toDate: absences.toDate })
       .from(absences)
       .where(and(
         inArray(absences.userId, ids),
-        lte(absences.fromDate, today),
-        gte(absences.toDate, today),
+        lte(absences.fromDate, maxToday),
+        gte(absences.toDate, minToday),
       ))
       // ⚠️ تساویِ تاریخِ پایان با شناسهٔ بزرگ‌تر شکسته می‌شود تا انتخاب قطعی
       // بماند؛ وگرنه دو مرخصیِ هم‌پایان هر بار می‌توانند جوابِ متفاوت بدهند.
@@ -219,7 +229,12 @@ export async function matrixForIds(
   for (const r of slots) byUser.set(r.userId, [...(byUser.get(r.userId) ?? []), r]);
 
   const leaveUntil = new Map<number, string>();
-  for (const r of leaveRows) if (!leaveUntil.has(r.userId)) leaveUntil.set(r.userId, r.toDate);
+  for (const r of leaveRows) {
+    const today = localOf.get(r.userId)?.date ?? minToday;
+    // بازهٔ کوئری اجتماعِ «امروز» ِ همه است؛ اینجا با «امروز» ِ خودِ شخص می‌سنجیم.
+    if (r.fromDate > today || r.toDate < today) continue;
+    if (!leaveUntil.has(r.userId)) leaveUntil.set(r.userId, r.toDate);
+  }
 
   const officesOf = new Map<number, number[]>();
   for (const r of officeRows) {
@@ -231,7 +246,6 @@ export async function matrixForIds(
     rolesOf.set(r.userId, [...(rolesOf.get(r.userId) ?? []), { id: r.tagId, name: r.name }]);
   }
 
-  const todayIdx = weekdayIndex(at);
   // «آخرین حضور» — یک کوئری برای همه (R-PERF-01)، فقط وقتی حضور روشن است.
   const lastOnline = system.presenceEnabled
     ? new Map((await db.select({ id: users.id, at: users.lastOnlineAt }).from(users).where(inArray(users.id, ids)))
@@ -250,7 +264,9 @@ export async function matrixForIds(
       avatarFileId: avatars.get(p.id) ?? null,
       // ⚠️ نقشهٔ خالی یعنی «برنامه‌ای نداده»، نه «تمام هفته آزاد».
       hasSchedule: byUser.has(p.id),
-      availableNow: isAvailableNow({ days, today: todayIdx, onLeave, now: at }),
+      availableNow: isAvailableNow({
+        days, today: localOf.get(p.id)!.weekday, onLeave, now: at, zone: zones.get(p.id),
+      }),
       onLeave,
       leaveUntil: leaveUntil.get(p.id) ?? null,
       officeIds: officesOf.get(p.id) ?? [],

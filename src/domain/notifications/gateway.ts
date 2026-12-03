@@ -64,6 +64,8 @@ const CATEGORY_OF: Record<string, NotifyCategory> = {
 
   // جلسه و یادآور
   'meeting.invited': 'meetings',
+  // ویرایشِ زمانِ جلسه (ممیزیِ ۲۰۲۶-۱۲) — همان دستهٔ دعوت.
+  'meeting.updated': 'meetings',
   'meeting_soon': 'meetings',
   'reminder': 'meetings',
 

@@ -4,18 +4,22 @@
 # سورس جدا build می‌شود؛ و ایمیجِ نهایی فقط خروجیِ standalone را دارد
 # (نه node_modules ِ کامل، نه سورس) — حدودِ ۲۰۰MB به‌جای ۱.5GB.
 
-FROM node:22-slim AS deps
+# ⚠️ پایه با نسخهٔ دقیق و digest (نه node:22-slim ِ شناور): ساختِ ایمیج تکرارپذیر
+# است و ایمیجِ پایهٔ دست‌کاری‌شده در رجیستری بی‌صدا وارد نمی‌شود. برای وصلهٔ امنیتیِ
+# تازهٔ Node هر سه FROM را با هم به تگ و digest ِ تازه ببر (docs/DEPLOY.md).
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS deps
 WORKDIR /app
 # ⚠️ slim، نه alpine: openssl ِ musl روی بعضی میزبان‌ها (WSL2 همین ماشین)
 # با ERR_SSL_CIPHER_OPERATION_FAILED می‌شکند و sharp هم باینریِ glibc دارد.
 # نصبِ مستقیمِ pnpm به‌جای corepack — بدونِ وابستگی به دانلودِ امضا.
-RUN npm install -g pnpm@11
+# ⚠️ نسخهٔ دقیق، همان packageManager ِ package.json.
+RUN npm install -g pnpm@11.21.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
-FROM node:22-slim AS build
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /app
-RUN npm install -g pnpm@11
+RUN npm install -g pnpm@11.21.0
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # ⚠️ بررسیِ TypeScript ِ داخلِ `next build` پرمصرف‌ترین بخشِ ساخت است. GitHub
@@ -27,7 +31,7 @@ ENV SKIP_TYPECHECK=${SKIP_TYPECHECK}
 # ⚠️ برای build به دیتابیس نیازی نیست — همهٔ صفحه‌ها dynamic اند.
 RUN pnpm build
 
-FROM node:22-slim AS run
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS run
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -100,7 +104,8 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 #   /app/data        رازهای ساخته‌شده
 #   /app/backups     فایل‌های پشتیبانِ روی خودِ سرور (والیومِ جدا از رازها)
 #   /app/.next/cache کشِ بهینه‌سازیِ تصویرِ Next (فاکتور از next/image)
-RUN mkdir -p /app/data /app/backups /app/.next/cache  && chown -R node:node /app/data /app/backups /app/.next
+#   /app/cron        فقط رازِ زمان‌بند، برای کانتینرِ cron (والیومِ cron_secret)
+RUN mkdir -p /app/data /app/backups /app/cron /app/.next/cache  && chown -R node:node /app/data /app/backups /app/cron /app/.next
 
 VOLUME ["/app/data", "/app/backups"]
 USER node

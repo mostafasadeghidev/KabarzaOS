@@ -7,6 +7,7 @@ import {
   generateToken, hashToken, isScope, looksLikeToken, rateWindow, scopesFor, tokenPrefix, type TokenScope,
 } from '@/domain/mcp/tokens';
 import { loadActor } from '@/server/auth';
+import { credentialStillValid } from '@/domain/auth/session';
 import type { UploadBlob } from '@/server/files/service';
 
 /**
@@ -137,6 +138,10 @@ export async function authenticateToken(raw: string, now = Date.now()): Promise<
 
   const loaded = await loadActor(key.userId);
   if (!loaded || loaded.user.memberState !== 'active') return { ok: false, reason: 'inactive' };
+  // ⚠️ توکنی که پیش از تغییرِ رمز یا «خروج از همهٔ دستگاه‌ها» ساخته شده دیگر پذیرفته نیست —
+  // `revokeAllAccess` باطلشان می‌کند، این دفاعِ دوم است. توکنِ OAuth هنگامِ تمدید از نو
+  // ساخته می‌شود و تمدید خودش همین را می‌سنجد (`refreshGrant`).
+  if (!credentialStillValid(key.createdAt, loaded.user.sessionsValidAfter)) return { ok: false, reason: 'invalid' };
 
   if (now - (lastStamp.get(key.id) ?? 0) > 60_000) {
     lastStamp.set(key.id, now);

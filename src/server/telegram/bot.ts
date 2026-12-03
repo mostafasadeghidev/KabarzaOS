@@ -19,7 +19,7 @@ import { createTranslator, type Translator } from '@/i18n/translate';
 import { loadMessages } from '@/i18n/server';
 import { loadActor } from '@/server/auth';
 import { linkTelegramChat } from '@/server/people/profile-service';
-import { addComment, listProjects, myTasks } from '@/server/projects/service';
+import { addComment, getTaskDetail, listProjects, myTasks } from '@/server/projects/service';
 import { reply as replyInThread } from '@/server/messaging/service';
 import { addAttachment, type UploadBlob } from '@/server/files/service';
 import { addTaskNote } from '@/server/projects/service';
@@ -29,7 +29,7 @@ import { listAbsences as listTeamAbsences } from '@/server/activity/service';
 import { decideRequest, listRequests } from '@/server/finance/payouts';
 import { canManageSection, canViewSection } from '@/domain/access/permissions';
 import { MUTABLE_REMINDERS } from '@/server/notifications/service';
-import { groupLocale, linkProjectGroup, openButton } from './group';
+import { groupLocale, groupNamer, linkProjectGroup, openButton } from './group';
 import { answerJoinRequest, forgetGroup, migrateGroup, projectOfGroup, setupGroup } from './group-members';
 import { canViewProject, isClientOnly } from '@/server/projects/authority';
 import { listMeetings, listReminders } from '@/server/meetings/service';
@@ -50,7 +50,7 @@ import { clock, imageMessage, parseLoomUrl, quotedVoiceMessage, videoMessage, wi
 import { downloadSmall, extractVideo, extractVideoBytes, loomVideo, type ExtractedVideo } from '@/server/ai/media';
 import {
   bullet, bulletHtml, clip, code, dueHtml, esc, heading, hint, hm, HTML, isParseError, mdToHtml,
-  moreHtml, NL, splitHtml, stripHtml, subline, truncateHtml, whenHtml,
+  moreHtml, NL, splitHtml, stripHtml, subline, truncateHtml, whenHtml, wrapLongLines,
 } from './format';
 
 /**
@@ -1168,13 +1168,19 @@ async function projectTitle(actor: Actor, id: number): Promise<string> {
   return row?.title ?? `#${id}`;
 }
 
-/** نامِ تسک با همان احتیاط: پروژه‌اش دیده شود و اگر خصوصی است مالِ خودِ کاربر باشد. */
+/**
+ * نامِ تسک با همان گاردِ برنامه (`getTaskDetail`): پروژه دیده شود، تسکِ خصوصی
+ * فقط برای سازنده/مسئول/مدیرِ همان پروژه، و تسکِ «پنهان از کارفرما» نه برای
+ * کارفرما. ⚠️ نسخهٔ دست‌سازِ قبلی `clientHidden` را نمی‌سنجید و تسک‌های حذف‌شده
+ * را هم نام می‌برد.
+ */
 async function taskTitle(actor: Actor, id: number): Promise<string> {
-  const [t] = await db.select({ title: tasks.title, projectId: tasks.projectId, isPrivate: tasks.isPrivate, assignedTo: tasks.assignedTo, createdBy: tasks.createdBy })
-    .from(tasks).where(eq(tasks.id, id));
-  if (!t || !(await canViewProject(actor, t.projectId))) return `#${id}`;
-  if (t.isPrivate && t.assignedTo !== actor.id && t.createdBy !== actor.id && !actor.privateAccess) return `#${id}`;
-  return t.title;
+  try {
+    return (await getTaskDetail(actor, id)).task.title;
+  } catch {
+    // «ممنوع» و «یافت نشد» یکی‌اند — وجودِ تسکِ پنهان لو نمی‌رود.
+    return `#${id}`;
+  }
 }
 
 function explainError(tr: Translator, error: unknown): string {
@@ -1283,7 +1289,16 @@ const ARG_LABELS: Record<string, string> = {
   start_seconds: 'لحظهٔ ویدیو', end_seconds: 'تا لحظهٔ', video_url: 'لینکِ ویدیو', source: 'منبع', attach: 'پیوست', area: 'بخش',
 };
 
-async function describeArgs(actor: Actor, tr: Translator, args: Record<string, unknown>): Promise<string[]> {
+/**
+ * ابزارهای پیام: متنِ پیام در تأیید **کامل** نشان داده می‌شود — کاربر باید دقیقاً همان چیزی
+ * را تأیید کند که فرستاده می‌شود (تا ۵۰۰۰ نویسه؛ `send` متنِ بلند را چند تکه می‌کند).
+ */
+const FULL_TEXT_TOOLS = new Set(['send_message', 'reply_message', 'message_management']);
+
+/** نامِ شخص در پیامِ تأیید — در گروهِ پروژه با دیدِ کارفرما ماسک می‌شود (۳.۲۶.۰). */
+type Namer = (userId: number | null, name: string | null) => string;
+
+async function describeArgs(actor: Actor, tr: Translator, args: Record<string, unknown>, fullText = false, namer?: Namer): Promise<string[]> {
   const lines: string[] = [];
   const pid = typeof args.project_id === 'number' ? args.project_id : null;
   // «• برچسب: <b>مقدار</b>» — مقدار پررنگ تا پیش از «بله» با یک نگاه دیده شود.
@@ -1294,11 +1309,16 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
   const ids = Array.isArray(args.recipient_user_ids) ? args.recipient_user_ids.filter((x): x is number => typeof x === 'number') : [];
   if (ids.length > 0) {
     const rows = await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, ids));
-    lines.push(row(tr('به'), ids.map((id) => rows.find((r) => r.id === id)?.name ?? `#${id}`).join(tr('، '))));
+    lines.push(row(tr('به'), ids.map((id) => {
+      const name = rows.find((r) => r.id === id)?.name ?? null;
+      return (namer ? namer(id, name) : name) || `#${id}`;
+    }).join(tr('، '))));
   }
   if (typeof args.assignee_user_id === 'number') {
     const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, args.assignee_user_id));
-    lines.push(row(tr('مسئول'), u?.name ?? `#${args.assignee_user_id}`));
+    // ⚠️ پیامِ «بله» در گروه برای همه دیده می‌شود: نامِ واقعیِ مسئول نه، نقش/برچسبِ ماسک‌شده.
+    const name = u?.name ?? null;
+    lines.push(row(tr('مسئول'), (namer ? namer(args.assignee_user_id, name) : name) || `#${args.assignee_user_id}`));
   }
   const skip = new Set(['project_id', 'task_id', 'recipient_user_ids', 'assignee_user_id']);
   for (const [k, v] of Object.entries(args)) {
@@ -1307,7 +1327,7 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
     const label = ARG_LABELS[k] ? tr(ARG_LABELS[k]!) : k;
     // ثانیهٔ ویدیو ← «۱:۲۴»، نه «84».
     const value = k.endsWith('_seconds') && typeof v === 'number' ? clock(v) : String(typeof v === 'object' ? JSON.stringify(v) : v);
-    lines.push(row(label, clip(value, 300)));
+    lines.push(row(label, fullText && k === 'text' ? wrapLongLines(value) : clip(value, 300)));
   }
   return lines;
 }
@@ -1316,10 +1336,11 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
  * چند کار در یک تأیید (۲.۳۴.۰): یک خط برای هر کار — عنوان و لحظهٔ ویدیو؛ پروژهٔ
  * مشترک یک بار بالای فهرست.
  */
-async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args: Record<string, unknown> }>): Promise<string[]> {
+async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args: Record<string, unknown> }>, scope?: GroupScope): Promise<string[]> {
+  const namer = scope ? await groupNamer(scope.projectId, who.tr, who.locale) : undefined;
   if (items.length === 1) {
     const [only] = items;
-    return [`🛠 ${esc(who.tr(WRITE_TITLES[only!.tool] ?? only!.tool))}`, ...(await describeArgs(who.actor, who.tr, only!.args))];
+    return [`🛠 ${esc(who.tr(WRITE_TITLES[only!.tool] ?? only!.tool))}`, ...(await describeArgs(who.actor, who.tr, only!.args, FULL_TEXT_TOOLS.has(only!.tool), namer))];
   }
   const lines: string[] = [];
   const pid = items[0]!.args.project_id;
@@ -1329,7 +1350,8 @@ async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args
   for (const [i, item] of items.entries()) {
     const label = String(item.args.title ?? item.args.text ?? item.args.name ?? '').trim();
     const at = typeof item.args.start_seconds === 'number' ? ` · ⏱ ${clock(item.args.start_seconds)}` : '';
-    lines.push(`${i + 1}. ${esc(who.tr(WRITE_TITLES[item.tool] ?? item.tool))}${label ? `: <b>${esc(clip(label, 120))}</b>` : ''}${at}`);
+    const shown = FULL_TEXT_TOOLS.has(item.tool) ? wrapLongLines(label) : clip(label, 120);
+    lines.push(`${i + 1}. ${esc(who.tr(WRITE_TITLES[item.tool] ?? item.tool))}${shown ? `: <b>${esc(shown)}</b>` : ''}${at}`);
   }
   return lines;
 }
@@ -1371,7 +1393,7 @@ async function deliver(chatId: number, who: Who, result: AgentResult, opts: AiOp
         heading('❓', result.items.length > 1
           ? who.tr('این {count} کار انجام شود؟', { count: result.items.length })
           : who.tr('این کار انجام شود؟')),
-        ...(await describeBatch(who, result.items)),
+        ...(await describeBatch(who, result.items, opts.scope)),
       ];
       await send(chatId, `${lines.join(NL)}${blind}`, [[
         { text: `✅ ${who.tr('بله')}`, callback_data: `a:y:${result.id}` },
@@ -2177,12 +2199,14 @@ let commandsRegistered = false;
 
 export async function handleUpdate(update: TgUpdate): Promise<void> {
   if (typeof update?.update_id !== 'number' || seen.has(update.update_id)) return;
+  // ⚠️ پیش از هر await: تلگرام همان به‌روزرسانی را دوباره می‌فرستد و اولین بار (ثبتِ دستورها)
+  // فاصله‌ای بود که نسخهٔ دوم هم از گاردِ بالا رد می‌شد و دو بار پردازش می‌شد.
+  seen.add(update.update_id);
   if (!commandsRegistered) {
     // یک بار در هر فرایند — منوی «/» ِ تلگرام به زبانِ پیش‌فرضِ سامانه.
     commandsRegistered = true;
     await registerCommands().catch(() => {});
   }
-  seen.add(update.update_id);
   if (seen.size > 2000) seen.delete(seen.values().next().value as number);
   try {
     if (update.message) await onMessage(update.message);

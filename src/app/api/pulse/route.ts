@@ -4,6 +4,7 @@ import { notifications } from '@/db/schema';
 import { routeActor } from '@/server/auth';
 import { getSystemConfig } from '@/server/settings/system-service';
 import { mailUnreadCount } from '@/server/corp-mail/mailbox';
+import { unreadMessageCount } from '@/server/messaging/service';
 
 /**
  * نبضِ زنده — پورتِ `ajax_pulse()`.
@@ -27,24 +28,18 @@ export async function GET() {
       .from(notifications)
       .where(and(eq(notifications.userId, actor.id), eq(notifications.isRead, false))),
     /**
-     * پیامِ خوانده‌نشده — همان تعریفِ صندوق: بعد از رسیدِ خواندن، و فرستنده
-     * خودم نباشم.
+     * پیامِ خوانده‌نشده — **همان** تابعِ بجِ سایدبار: گروهِ بی‌صدا و گروهی که دیگر عضوش
+     * نیست شمرده نمی‌شود. پیش از این کوئریِ جدایی اینجا بود و عدد بعد از هر نبض با عددِ
+     * اولِ صفحه فرق می‌کرد.
      */
-    db.execute(sql`
-      select count(m.id)::int as n
-      from thread_users tu
-      join messages m on m.thread_id = tu.thread_id
-        and m.id > coalesce(tu.last_read_message_id, 0)
-        and m.from_user_id <> ${actor.id}
-      where tu.user_id = ${actor.id}
-    `),
+    unreadMessageCount(actor),
     // ۳.۲.۰ — نخوانده‌های صندوقِ شرکتی، از پایگاه‌داده (زمان‌بند تازه‌اش می‌کند).
     mailUnreadCount(actor.id),
   ]);
 
   return Response.json({
     notif: notif[0]?.n ?? 0,
-    msg: Number((msg as unknown as Array<{ n: number }>)[0]?.n ?? 0),
+    msg,
     mail,
   });
 }

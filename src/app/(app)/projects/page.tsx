@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import { redirect } from 'next/navigation';
 import { UserAvatar } from '@/components/user-avatar';
 import { currentActor } from '@/server/auth';
@@ -39,6 +40,8 @@ export default async function ProjectsPage({
 
   const actor = await currentActor();
   if (!actor) redirect('/login');
+  // ⚠️ «امروز» ِ بیننده (منطقهٔ خودش)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const todayLocal = await todayFor(actor);
 
   let projects;
   try {
@@ -112,7 +115,7 @@ export default async function ProjectsPage({
           canUsePrivate: formOptions.canUsePrivate,
           officeRequired: formOptions.officeRequired,
           canEditMoney: formOptions.canSetMoney,
-          today: new Date().toISOString().slice(0, 10),
+          today: todayLocal,
           // بخش‌های اولیه فقط در همین فرمِ ساخت لازم‌اند.
           bootstrap: {
             people: formOptions.people.map((p) => ({ value: p.id, label: p.name, media: <UserAvatar userId={p.id} name={p.name} size="xs" /> })),
@@ -146,7 +149,7 @@ export default async function ProjectsPage({
           projects={projects}
           tabs={tabs}
           initialTab={activeTab(tabs)}
-          today={new Date().toISOString().slice(0, 10)}
+          today={todayLocal}
           statuses={statuses}
           cardOptions={cardOptions}
         />

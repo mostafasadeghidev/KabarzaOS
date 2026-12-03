@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -6,7 +5,7 @@ import { ImageResponse } from 'next/og';
 import {
   APPLE_ICON_SIZE, ICON_BACKGROUND, ICON_FOREGROUND, iconLetter, normalizeIconSize, type IconSize,
 } from '@/domain/brand/icon';
-import { companyLogoImage } from '@/server/files/service';
+import { companyLogoRef } from '@/server/files/service';
 import { MAX_INPUT_PIXELS } from '@/server/files/preview';
 import { brandIdentity } from '@/server/setup/public-brand';
 
@@ -95,17 +94,23 @@ async function fromLetter(name: string, size: IconSize): Promise<Response> {
 
 /**
  * ⚠️ مسیر بی‌ورود است: پیش از این هر درخواست لوگو را از نو با sharp می‌ساخت و
- * رگبارِ درخواست پردازنده را می‌گرفت (۲.۵۷.۰). حالا هر اندازه یک بار برای
- * همان لوگو ساخته می‌شود؛ عوض شدنِ لوگو کلیدِ تازه می‌سازد.
+ * رگبارِ درخواست پردازنده را می‌گرفت (۲.۵۷.۰). بعد کلید از هشِ **بایت‌ها** شد —
+ * یعنی هر درخواست هنوز کلِ لوگو را از مخزن (یا فضای ابری) می‌خواند. حالا کلید
+ * شناسهٔ فایلِ لوگوست: بایت‌ها فقط بارِ اول برای هر اندازه خوانده می‌شوند، و
+ * لوگوی ناخوانا (`null`) هم کش می‌شود تا هر درخواست دوباره امتحانش نکند.
  */
-const iconCache = new Map<string, Promise<Buffer>>();
-function cachedLogoIcon(logo: Buffer, size: IconSize): Promise<Buffer> {
-  const key = `${size}:${createHash('sha256').update(logo).digest('hex')}`;
+const iconCache = new Map<string, Promise<Buffer | null>>();
+function cachedLogoIcon(logo: { fileId: number; load: () => Promise<Buffer> }, size: IconSize): Promise<Buffer | null> {
+  const key = `${size}:${logo.fileId}`;
   let hit = iconCache.get(key);
   if (!hit) {
     if (iconCache.size > 16) iconCache.clear();
-    hit = fromLogo(logo, size);
-    hit.catch(() => iconCache.delete(key));
+    hit = logo.load()
+      .then((bytes) => fromLogo(bytes, size)
+        // قالبی که sharp نمی‌خواند (مثلاً HEIC) — حرفِ اول، نه خطا؛ و همین نتیجه کش می‌شود.
+        .catch(() => null))
+      // خطای خواندن از مخزن (قطعیِ گذرا) کش نمی‌شود.
+      .catch((error: unknown) => { iconCache.delete(key); throw error; });
     iconCache.set(key, hit);
   }
   return hit;
@@ -119,14 +124,10 @@ export async function GET(request: Request) {
     ? 'public, max-age=31536000, immutable'
     : 'public, max-age=3600';
 
-  const logo = await companyLogoImage().catch(() => null);
+  const logo = await companyLogoRef().catch(() => null);
   if (logo) {
-    try {
-      const png = await cachedLogoIcon(logo, size);
-      return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': cache } });
-    } catch {
-      // قالبی که sharp نمی‌خواند (مثلاً HEIC) — به حرفِ اول برمی‌گردیم، نه خطا.
-    }
+    const png = await cachedLogoIcon(logo, size).catch(() => null);
+    if (png) return new Response(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': cache } });
   }
 
   const { name } = await brandIdentity();

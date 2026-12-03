@@ -6,6 +6,8 @@ import { FileRejected, rejectMessage } from '@/domain/files/upload';
 import { FrozenProjectError } from '@/server/projects/authority';
 import { UploadConflict, UploadNotFound } from './chunked';
 import { getT } from '@/i18n/server';
+import { isSameOrigin } from '@/domain/auth/origin';
+import { publicOrigin } from '@/server/mcp/origin';
 
 /**
  * گاردِ مشترکِ مسیرهای `/api/uploads` (۳.۱۰.۰).
@@ -15,11 +17,8 @@ import { getT } from '@/i18n/server';
 export async function uploadActor(request: Request): Promise<Actor | Response> {
   // ⚠️ فقط درخواستِ تغییردهنده: مرورگر روی GET ِ هم‌مبدأ سرآیندِ Origin نمی‌فرستد.
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    const origin = request.headers.get('origin');
-    const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
-    let same = false;
-    try { same = !!origin && !!host && new URL(origin).host === host; } catch { same = false; }
-    if (!same) return new Response(null, { status: 403 });
+    // ⚠️ مبدأ از `APP_URL` (یا `host`)، نه از `x-forwarded-host` ِ دست‌کاری‌پذیر — `domain/auth/origin`.
+    if (!isSameOrigin(request.headers.get('origin'), publicOrigin(request))) return new Response(null, { status: 403 });
   }
   const session = await currentSession();
   if (!session || session.actor.viewOnly || session.memberState !== 'active') return new Response(null, { status: 403 });
@@ -34,6 +33,7 @@ export async function uploadError(error: unknown): Promise<Response> {
   if (error instanceof UploadNotFound) return json(404, 'این آپلود دیگر وجود ندارد؛ دوباره انتخابش کنید.');
   if (error instanceof UploadConflict) {
     if (error.code === 'too_many') return json(429, 'آپلودهای نیمه‌کارهٔ شما زیاد است؛ چندتا را تمام یا لغو کنید.');
+    if (error.code === 'daily_quota') return json(429, 'سقفِ حجمِ آپلودِ روزانهٔ شما پر شده است؛ فردا دوباره تلاش کنید.');
     return json(409, 'ترتیبِ تکه‌ها به‌هم ریخت؛ آپلود از سر گرفته می‌شود.', true);
   }
   if (error instanceof FrozenProjectError) return json(423, 'این پروژه بایگانی/بسته است و تغییر نمی‌پذیرد.');

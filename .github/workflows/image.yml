@@ -20,16 +20,19 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: true
 
+# ⚠️ اکشن‌ها با SHA ِ کامیت سنجاق‌اند (نسخه در کامنت)، نه تگِ شناورِ v4: تگ را
+# می‌شود جابه‌جا کرد و این کار GITHUB_TOKEN ِ با دسترسیِ نوشتنِ بسته را دارد.
+
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # ⚠️ بی `version`: نسخه از `packageManager` ِ package.json خوانده می‌شود. هر دو با هم
       # خطای «Multiple versions of pnpm specified» می‌دهند (اولین اجرای ۲.۴۰.۱ همین‌جا ایستاد).
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -47,15 +50,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Version from package.json
         id: version
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -63,7 +66,7 @@ jobs:
 
       - name: Tags
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           # ⚠️ نامِ ایمیج باید حروفِ کوچک باشد؛ نامِ مخزن KabarzaOS است.
           images: ghcr.io/${{ github.repository_owner }}/kabarzaos
@@ -73,13 +76,13 @@ jobs:
             type=sha,format=short
             type=ref,event=tag
 
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           platforms: linux/amd64
           push: true
-          # ⚠️ همیشه آخرین `node:22-slim` (۲.۴۴.۱): با کشِ قدیمیِ پایه، ایمیج وصلهٔ
-          # امنیتیِ تازهٔ Node را نمی‌گرفت (ساختِ محلی ۲۲.۲۳.۳ داد، نه ۲۲.۲۳.۴).
+          # ⚠️ پایه حالا با digest در Dockerfile سنجاق است؛ pull فقط کشِ محلیِ کهنه را
+          # کنار می‌گذارد. وصلهٔ امنیتیِ Node = بردنِ تگ و digest ِ FROM ها به نسخهٔ تازه.
           pull: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

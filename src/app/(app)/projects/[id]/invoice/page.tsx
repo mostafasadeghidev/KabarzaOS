@@ -71,7 +71,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           )}
           {data.rateMissing > 0 && (
             <span className="text-xs text-destructive">
-              {t('{n} ردیف نرخِ تبدیل به ارزِ پروژه ندارد و صفر شمرده شده.', { n: data.rateMissing })}
+              {t('{n} ردیف نرخِ تبدیل به ارزِ پروژه ندارد و با مبلغِ اسمی شمرده شده.', { n: data.rateMissing })}
             </span>
           )}
           <PrintButton />

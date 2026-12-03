@@ -3,9 +3,10 @@ import { assertNotFrozen, canManageProject, isClientOnly, projectRelation } from
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import {
-  attachments, company, files, ledger, onboardingTasks, projectClients, projectMembers, projectPayments, projects, userAvatars, userRoles, users,
+  accounts, attachments, company, files, ledger, onboardingTasks, projectClients, projectMembers, projectPayments, projects, userAvatars, userRoles, users,
 } from '@/db/schema';
 import { canSeeAvatar, type AccountRole } from '@/domain/people/avatar';
+import { canSeeAccount } from '@/domain/finance/accounts';
 import { can, canManageSection, type Actor } from '@/domain/access/permissions';
 import { filterVisibleFor, ForbiddenError, visibleScopes } from '@/domain/access/guard';
 import {
@@ -127,8 +128,14 @@ export interface ServedFile {
  * *کدام* فایل را می‌بیند — پورتِ مستقیمِ `can_view_attachment()`.
  */
 export async function canViewFile(actor: Actor, fileId: number): Promise<boolean> {
-  // مالک و کاربرانِ مالی همیشه.
-  if (actor.roles.includes('owner') || can(actor, 'finance.view')) return true;
+  /**
+   * فقط مالک همه‌چیز را می‌بیند.
+   * ⚠️ پیش‌تر `finance.view` هم این میان‌بر را داشت؛ یعنی حسابدارِ محدود (تگِ
+   * «فقط حساب‌های اساین‌شده») هر فایلی — حتی پیوستِ تسکِ خصوصی و رسیدِ حساب‌های
+   * دیگر — را با حدسِ شناسه می‌گرفت. حالا کاربرِ مالی فقط رسیدِ حساب‌های دامنهٔ
+   * خودش را می‌بیند (`receiptVisible`)؛ مدیرِ مالی دامنه‌اش همهٔ حساب‌هاست.
+   */
+  if (actor.roles.includes('owner')) return true;
 
   /**
    * لوگوی شرکت — برای **هر کاربرِ واردشده**.
@@ -268,13 +275,29 @@ async function receiptVisible(actor: Actor, fileId: number): Promise<boolean> {
   const rows = await db
     .select({
       id: ledger.id,
+      accountId: ledger.accountId,
+      accountScope: accounts.scope,
       payerUserId: ledger.payerUserId,
       receiverUserId: ledger.receiverUserId,
     })
     .from(ledger)
+    .innerJoin(accounts, eq(accounts.id, ledger.accountId))
     .where(sql`${fileId} = any(${ledger.receiptIds})`);
 
   if (rows.length === 0) return false;
+
+  /**
+   * کاربرِ مالی ← رسیدِ تراکنشی که حسابش در دامنهٔ اوست (همان گاردِ دفترکل:
+   * scope ِ خصوصی + `accountScope`/`canSeeAccount`).
+   */
+  if (can(actor, 'finance.view')) {
+    const { accountScope } = await import('@/server/finance/service');
+    const scope = await accountScope(actor);
+    const scopes = visibleScopes(actor);
+    for (const row of rows) {
+      if (scopes.includes(row.accountScope as 'company' | 'private') && canSeeAccount(row.accountId, scope)) return true;
+    }
+  }
 
   for (const row of rows) {
     if (row.payerUserId === actor.id || row.receiverUserId === actor.id) return true;
@@ -400,8 +423,9 @@ export async function assertCanAttach(actor: Actor, projectId: number): Promise<
 
 export async function listAttachments(actor: Actor, projectId: number) {
   await assertProjectAccess(actor, projectId);
-  // ⚠️ همان شکل‌دهندهٔ صفحهٔ پروژه — دو مسیرِ موازی نمی‌سازیم.
-  return projectRepo.listAttachments(projectId);
+  // ⚠️ همان شکل‌دهنده و همان ماسکِ نامِ صفحهٔ پروژه — دو مسیرِ موازی نمی‌سازیم.
+  const { maskedProjectAttachments } = await import('@/server/projects/service');
+  return maskedProjectAttachments(actor, projectId);
 }
 
 /**
@@ -813,11 +837,24 @@ export async function companyLogoDataUrl(): Promise<string | null> {
  * نسخهٔ اصلی بر پیش‌نمایش مقدم است: آیکونِ ۵۱۲ پیکسلی از پیش‌نمایشِ کوچک تار می‌شد.
  */
 export async function companyLogoImage(): Promise<Buffer | null> {
+  const ref = await companyLogoRef();
+  return ref ? ref.load() : null;
+}
+
+/**
+ * شناسهٔ فایلِ لوگو + خوانندهٔ تنبلِ بایت‌هایش — برای کشِ `/brand-icon`.
+ * ⚠️ فایلِ ذخیره‌شده هرگز درجا عوض نمی‌شود (لوگوی تازه = ردیفِ تازه)، پس شناسه
+ * کلیدِ کشِ کافی است و بایت‌ها فقط بارِ اول خوانده می‌شوند.
+ */
+export async function companyLogoRef(): Promise<{ fileId: number; load: () => Promise<Buffer> } | null> {
   const [row] = await db.select({ logoFileId: company.logoFileId }).from(company).where(eq(company.id, 1));
   if (!row?.logoFileId) return null;
   const [file] = await db.select().from(files).where(eq(files.id, row.logoFileId));
   if (!file || !file.mime.startsWith('image/')) return null;
   const original = file.mime !== 'image/svg+xml';
   if (!original && !file.previewKey) return null;
-  return Buffer.from(await getObject(original ? file.storageKey : file.previewKey!));
+  return {
+    fileId: file.id,
+    load: async () => Buffer.from(await getObject(original ? file.storageKey : file.previewKey!)),
+  };
 }

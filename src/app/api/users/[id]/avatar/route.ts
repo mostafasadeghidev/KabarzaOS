@@ -1,4 +1,4 @@
-import { currentActor } from '@/server/auth';
+import { routeActor } from '@/server/auth';
 import { FileNotFoundError, serveUserAvatar } from '@/server/files/service';
 import { openObject } from '@/server/files/storage';
 
@@ -14,7 +14,8 @@ const CACHE = 'private, max-age=300';
 const CACHE_MISSING = 'private, max-age=30';
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const actor = await currentActor();
+  // عضوِ سابقِ «فقط مالی» پوستهٔ محدودش را با آواتار می‌بیند؛ گارد در `serveUserAvatar`.
+  const actor = await routeActor({ allowOffboarded: true });
   if (!actor) return new Response(null, { status: 403 });
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return new Response(null, { status: 400 });

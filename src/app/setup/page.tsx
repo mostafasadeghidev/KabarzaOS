@@ -3,6 +3,7 @@ import { isInstalled } from '@/server/setup/service';
 import { publicBrand } from '@/server/setup/public-brand';
 import { PublicShell } from '@/components/public-shell';
 import { SetupChooser } from './setup-chooser';
+import { setupCodeRequired } from '@/server/setup/setup-code';
 
 /**
  * ⚠️ گاردِ سرور، نه فقط پنهان‌کردنِ لینک: اگر سامانه نصب شده باشد این
@@ -15,7 +16,8 @@ export default async function SetupPage() {
   const brand = await publicBrand();
   return (
     <PublicShell brand={brand} width="lg">
-      <SetupChooser />
+      {/* کدِ نصب از لاگِ کانتینر — اولین بار همین‌جا ساخته و چاپ می‌شود (setup-code.ts). */}
+      <SetupChooser codeRequired={await setupCodeRequired()} />
     </PublicShell>
   );
 }

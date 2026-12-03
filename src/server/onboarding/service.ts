@@ -336,6 +336,8 @@ export async function startOnboarding(actor: Actor, userId: number): Promise<{ a
   });
 
   let updated = 0;
+  // انجام‌دهندگانِ تازهٔ کارهای موجود — مثلِ کارِ تازه اعلان می‌گیرند (ممیزیِ ۲۰۲۶-۱۲).
+  const reassigned: Array<number | null> = [];
   const tz = (await getSystemConfig()).timezone || 'UTC';
   for (const task of stale) {
     if (toAddIds.has(task.itemId!)) continue;
@@ -353,11 +355,20 @@ export async function startOnboarding(actor: Actor, userId: number): Promise<{ a
     };
     const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => task[k] !== next[k]);
     if (!changed) continue;
-    await db.update(onboardingTasks).set({ ...next, updatedAt: new Date() }).where(eq(onboardingTasks.id, task.id));
+    /*
+     * ⚠️ موعدِ تازه ← مهرِ «یادآوریِ عقب‌افتادگی فرستاده شد» صفر می‌شود (ممیزیِ ۲۰۲۶-۱۲)؛ وگرنه کاری
+     * که یک بار عقب افتاده و موعدش جلو رفته بود، با عقب‌افتادنِ دوباره هیچ یادآوری نمی‌گرفت.
+     */
+    const dueMoved = task.dueDate !== next.dueDate;
+    await db.update(onboardingTasks)
+      .set({ ...next, ...(dueMoved ? { overdueNotifiedAt: null } : {}), updatedAt: new Date() })
+      .where(eq(onboardingTasks.id, task.id));
+    if (task.assigneeUserId !== next.assigneeUserId) reassigned.push(next.assigneeUserId);
     updated++;
   }
   if (toAdd.length === 0) {
     if (updated > 0) await audit(actor, 'onboarding.sync', 'user', userId, null, { added: 0, updated });
+    if (reassigned.length > 0) await announce(actor, person, reassigned, false);
     return { added: 0, updated };
   }
 
@@ -378,7 +389,7 @@ export async function startOnboarding(actor: Actor, userId: number): Promise<{ a
   const inserted = await db.insert(onboardingTasks).values(rows).onConflictDoNothing()
     .returning({ assignee: onboardingTasks.assigneeUserId });
   await audit(actor, 'onboarding.start', 'user', userId, null, { added: inserted.length, updated });
-  await announce(actor, person, inserted.map((r) => r.assignee), existing.length === 0);
+  await announce(actor, person, [...inserted.map((r) => r.assignee), ...reassigned], existing.length === 0);
   return { added: inserted.length, updated };
 }
 

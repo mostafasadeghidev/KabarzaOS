@@ -59,6 +59,11 @@ export interface NotifyInput {
    * سامانه می‌رفت و عضوِ شهرِ دیگر ساعتِ اشتباه می‌گرفت.
    */
   times?: Record<string, Date | string>;
+  /**
+   * پیامی که این اعلان از آن آمده — حذفِ پیام اعلان را می‌برد و ویرایشش متنِ
+   * اعلان را تازه می‌کند (`notifications.message_id`).
+   */
+  messageId?: number;
 }
 
 /**
@@ -168,7 +173,7 @@ export async function notify(userIds: number[], input: NotifyInput): Promise<num
     for (const p of inApp) {
       const row = byId.get(p.userId);
       const text = await render(localeOf(row ?? { locale: null }), row?.timezone);
-      values.push({ userId: p.userId, type: input.type, title: text.title, body: text.body, url: input.url ?? '' });
+      values.push({ userId: p.userId, type: input.type, title: text.title, body: text.body, url: input.url ?? '', messageId: input.messageId ?? null });
     }
     await db.insert(notifications).values(values);
     /**
@@ -453,15 +458,32 @@ export async function sendTelegramTestToSelf(actor: Actor, text: string): Promis
  * در حالتِ تیره فرقش دیده نمی‌شد و کاربر گزارش داد «خواندمش ولی هنوز در فهرست است». حالا خوانده‌شده
  * از زنگوله می‌رود؛ سابقهٔ کامل در صفحهٔ «همهٔ اعلان‌ها» است.
  */
+/**
+ * «دیدن به‌جای کاربر» (۲.۵۳.۰): اعلانِ پیامِ خصوصیِ عضو با عضو پنهان.
+ *
+ * ⚠️ خودِ رشته‌های peer در صندوق برای viewOnly پنهان‌اند (`listThreads`)، ولی متنِ پیام
+ * در **اعلانش** (زنگوله و صفحهٔ اعلان‌ها) هنوز دیده می‌شد. پیوندِ اعلانِ پیام
+ * `/messages/<id>` است؛ اگر آن رشته peer باشد کنار می‌رود. ⚠️ نامِ جدول‌ها صریح‌اند
+ * (تلهٔ زیرپرسشِ sql در select ِ بی‌join).
+ */
+function hidePeerForViewOnly(actor: Actor) {
+  if (!actor.viewOnly) return undefined;
+  return sql`not ("notifications"."type" like 'message.%' and exists (
+    select 1 from "threads" pt
+    where pt.peer and pt.id = substring("notifications"."url" from '^/messages/([0-9]+)')::int
+  ))`;
+}
+
 export async function listNotifications(actor: Actor, limit = 30) {
+  const where = and(eq(notifications.userId, actor.id), eq(notifications.isRead, false), hidePeerForViewOnly(actor));
   const [rows, unread] = await Promise.all([
     db.select().from(notifications)
-      .where(and(eq(notifications.userId, actor.id), eq(notifications.isRead, false)))
+      .where(where)
       .orderBy(desc(notifications.id))
       .limit(limit),
     db.select({ n: sql<number>`count(*)::int` })
       .from(notifications)
-      .where(and(eq(notifications.userId, actor.id), eq(notifications.isRead, false))),
+      .where(where),
   ]);
   return { items: rows, unread: unread[0]?.n ?? 0 };
 }
@@ -479,7 +501,7 @@ export const FEED_LIMIT = 200;
  * ⚠️ شرطِ «مالِ خودم» در خودِ کوئری است؛ شناسهٔ کاربر از نشست می‌آید، نه از آدرس.
  */
 export async function listNotificationFeed(actor: Actor, options: { showAll: boolean }) {
-  const mine = eq(notifications.userId, actor.id);
+  const mine = and(eq(notifications.userId, actor.id), hidePeerForViewOnly(actor));
   const [rows, unread] = await Promise.all([
     db.select().from(notifications)
       .where(options.showAll ? mine : and(mine, eq(notifications.isRead, false)))

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { db } from '@/db/client';
+import { inTx, q } from './tx';
 import {
   auditLog, currencies, ledger, memberAccountEntries, projectMembers, projectPayments, projects,
   recurringExpenses, tags, userRoles, users,
@@ -27,7 +27,7 @@ import { createEntry, currentLockDate, deleteEntry, rateSource } from './service
  */
 
 async function audit(actor: Actor, action: string, objectId: number, after?: unknown) {
-  await db.insert(auditLog).values({
+  await q().insert(auditLog).values({
     actorType: 'user', actorId: actor.id, action, objectType: 'member_account', objectId,
     before: null, after: after ?? null,
   });
@@ -35,7 +35,7 @@ async function audit(actor: Actor, action: string, objectId: number, after?: unk
 
 /** عضوِ فعالِ تیم — قرض و هدیه فقط برای اعضاست، نه کارفرما. */
 export async function assertMember(userId: number): Promise<string> {
-  const rows = await db.select({ name: users.name }).from(users)
+  const rows = await q().select({ name: users.name }).from(users)
     .innerJoin(userRoles, eq(userRoles.userId, users.id))
     .where(and(eq(users.id, userId), eq(userRoles.role, 'member'), isNull(users.deletedAt)))
     .limit(1);
@@ -44,12 +44,12 @@ export async function assertMember(userId: number): Promise<string> {
 }
 
 export async function tagBySlug(slug: string): Promise<number[]> {
-  const rows = await db.select({ id: tags.id }).from(tags).where(eq(tags.slug, slug)).limit(1);
+  const rows = await q().select({ id: tags.id }).from(tags).where(eq(tags.slug, slug)).limit(1);
   return rows.map((r) => r.id);
 }
 
 export async function currencyCode(id: number): Promise<string> {
-  return (await db.select({ code: currencies.code }).from(currencies).where(eq(currencies.id, id)))[0]?.code ?? '';
+  return (await q().select({ code: currencies.code }).from(currencies).where(eq(currencies.id, id)))[0]?.code ?? '';
 }
 
 export async function eurOf(amount: string, currencyId: number): Promise<string> {
@@ -59,7 +59,7 @@ export async function eurOf(amount: string, currencyId: number): Promise<string>
 
 /** ماندهٔ بدهیِ یک عضو در یک ارز. */
 export async function balanceOf(userId: number, currencyId: number): Promise<number> {
-  const rows = await db.select({
+  const rows = await q().select({
     kind: memberAccountEntries.kind, amount: memberAccountEntries.amount, currencyId: memberAccountEntries.currencyId,
   }).from(memberAccountEntries).where(and(
     eq(memberAccountEntries.userId, userId), eq(memberAccountEntries.currencyId, currencyId),
@@ -157,9 +157,9 @@ export async function recordCash(actor: Actor, raw: CashInput): Promise<number> 
     skipMirror: true,
   });
 
-  const [ledgerRow] = await db.select({ amountEur: ledger.amountEur }).from(ledger).where(eq(ledger.id, ledgerId));
+  const [ledgerRow] = await q().select({ amountEur: ledger.amountEur }).from(ledger).where(eq(ledger.id, ledgerId));
   const share = shareOf(amount, sharePct);
-  const [row] = await db.insert(memberAccountEntries).values({
+  const [row] = await q().insert(memberAccountEntries).values({
     userId: raw.userId,
     kind: raw.kind,
     amount: share,
@@ -191,9 +191,9 @@ export async function chargeFromRecurring(
   if (!(Number(expense.amount) > 0)) return null;
   const share = shareOf(expense.amount, expense.chargePct);
   const ledgerEur = ledgerId
-    ? (await db.select({ amountEur: ledger.amountEur }).from(ledger).where(eq(ledger.id, ledgerId)))[0]?.amountEur ?? null
+    ? (await q().select({ amountEur: ledger.amountEur }).from(ledger).where(eq(ledger.id, ledgerId)))[0]?.amountEur ?? null
     : null;
-  const [row] = await db.insert(memberAccountEntries).values({
+  const [row] = await q().insert(memberAccountEntries).values({
     userId: expense.chargeUserId,
     kind: 'charge',
     amount: share,
@@ -238,7 +238,7 @@ export async function recordOffset(actor: Actor, raw: OffsetInput): Promise<numb
   await assertMember(raw.userId);
   assertWithinBalance(await balanceOf(raw.userId, raw.currencyId), amount);
 
-  const [membership] = await db.select({ currencyId: projectMembers.currencyId, title: projects.title, projectCurrency: projects.currencyId })
+  const [membership] = await q().select({ currencyId: projectMembers.currencyId, title: projects.title, projectCurrency: projects.currencyId })
     .from(projectMembers).innerJoin(projects, eq(projects.id, projectMembers.projectId))
     .where(and(eq(projectMembers.projectId, raw.projectId), eq(projectMembers.userId, raw.userId))).limit(1);
   if (!membership) throw new MemberAccountError('not_project_member');
@@ -248,7 +248,7 @@ export async function recordOffset(actor: Actor, raw: OffsetInput): Promise<numb
   const note = raw.note.trim();
   const eur = await eurOf(amount, raw.currencyId);
 
-  const [payment] = await db.insert(projectPayments).values({
+  const [payment] = await q().insert(projectPayments).values({
     projectId: raw.projectId,
     userId: raw.userId,
     ledgerId: null,
@@ -265,7 +265,7 @@ export async function recordOffset(actor: Actor, raw: OffsetInput): Promise<numb
     note: paymentNote(['کسر از بدهی', note].filter(Boolean).join(' — '), membership.title),
   }).returning({ id: projectPayments.id });
 
-  const [row] = await db.insert(memberAccountEntries).values({
+  const [row] = await q().insert(memberAccountEntries).values({
     userId: raw.userId,
     kind: 'offset',
     amount,
@@ -294,7 +294,7 @@ export async function recordForgive(
   await assertMember(raw.userId);
   assertWithinBalance(await balanceOf(raw.userId, raw.currencyId), amount);
   const note = raw.note.trim();
-  const [row] = await db.insert(memberAccountEntries).values({
+  const [row] = await q().insert(memberAccountEntries).values({
     userId: raw.userId,
     kind: 'forgive',
     amount,
@@ -310,6 +310,35 @@ export async function recordForgive(
 }
 
 /**
+ * گاردِ حذفِ ردیف‌های دفتر از **دفترکل** — همان قاعدهٔ «بیش از مانده»ٔ
+ * `deleteMemberEntry`: حذفِ ردیفِ نقدیِ قرض (یا هزینهٔ عضو) بدهی را کم می‌کند و
+ * اگر بخشی از آن قبلاً بازپرداخت/کسر شده باشد، مانده منفی می‌شد. پیش از این
+ * حذفِ مستقیم از دفترکل این گارد را دور می‌زد (ممیزیِ ۲۰۲۶-۱۲).
+ */
+export async function assertLedgerDeletable(ledgerIds: readonly number[]): Promise<void> {
+  if (ledgerIds.length === 0) return;
+  const linked = await q().select({
+    userId: memberAccountEntries.userId, currencyId: memberAccountEntries.currencyId,
+    kind: memberAccountEntries.kind, amount: memberAccountEntries.amount,
+  }).from(memberAccountEntries).where(and(
+    inArray(memberAccountEntries.ledgerId, [...ledgerIds]),
+    inArray(memberAccountEntries.kind, ['loan', 'charge']),
+  ));
+  // جمعِ بدهیِ حذف‌شونده برای هر عضو و ارز — چند ردیفِ یک گروه با هم سنجیده می‌شوند.
+  const removed = new Map<string, { userId: number; currencyId: number; amount: number }>();
+  for (const r of linked) {
+    const key = `${r.userId}:${r.currencyId}`;
+    const cur = removed.get(key) ?? { userId: r.userId, currencyId: r.currencyId, amount: 0 };
+    cur.amount += Number(r.amount);
+    removed.set(key, cur);
+  }
+  for (const r of removed.values()) {
+    const balance = await balanceOf(r.userId, r.currencyId);
+    if (balance - r.amount < -0.005) throw new MemberAccountError('over_balance');
+  }
+}
+
+/**
  * حذف.
  * ⚠️ قرض/هدیه/بازپرداخت با **ردیفِ دفترشان** حذف می‌شوند (همان قفلِ دوره و مجوزِ
  * حساب)؛ آن ردیف فقط به خاطرِ همین ثبت ساخته شده بود. ولی «هزینه» فقط بدهی را
@@ -318,7 +347,7 @@ export async function recordForgive(
  */
 export async function deleteMemberEntry(actor: Actor, id: number): Promise<void> {
   assertCanManage(actor, 'finance');
-  const [row] = await db.select().from(memberAccountEntries).where(eq(memberAccountEntries.id, id));
+  const [row] = await q().select().from(memberAccountEntries).where(eq(memberAccountEntries.id, id));
   if (!row) throw new MemberAccountError('not_found');
   // قسطی که از حقوق کم شد، با پرداختِ همان ماه می‌رود — جدا حذفش خالصِ حقوق را به هم می‌زد.
   if (row.salaryPaymentId) throw new MemberAccountError('linked_salary');
@@ -332,10 +361,10 @@ export async function deleteMemberEntry(actor: Actor, id: number): Promise<void>
     await deleteEntry(actor, row.ledgerId); // cascade همین ردیف را هم می‌برد.
   } else if (row.paymentId) {
     assertDeletable(await currentLockDate(), row.entryDate);
-    await db.delete(projectPayments).where(eq(projectPayments.id, row.paymentId));
+    await q().delete(projectPayments).where(eq(projectPayments.id, row.paymentId));
   } else {
     assertDeletable(await currentLockDate(), row.entryDate);
-    await db.delete(memberAccountEntries).where(eq(memberAccountEntries.id, id));
+    await q().delete(memberAccountEntries).where(eq(memberAccountEntries.id, id));
   }
   await audit(actor, 'member_account.delete', id, { kind: row.kind, userId: row.userId, amount: row.amount });
 }
@@ -379,7 +408,7 @@ const lineColumns = {
 };
 
 async function loadLines(userId?: number): Promise<AccountLine[]> {
-  const rows = await db.select(lineColumns).from(memberAccountEntries)
+  const rows = await q().select(lineColumns).from(memberAccountEntries)
     .leftJoin(currencies, eq(currencies.id, memberAccountEntries.currencyId))
     .leftJoin(projects, eq(projects.id, memberAccountEntries.projectId))
     .leftJoin(recurringExpenses, eq(recurringExpenses.id, memberAccountEntries.recurringExpenseId))
@@ -404,11 +433,11 @@ export async function listMemberAccounts(actor: Actor) {
   assertCanView(actor, 'finance');
   const [lines, members, memberships] = await Promise.all([
     loadLines(),
-    db.selectDistinct({ id: users.id, name: users.name }).from(users)
+    q().selectDistinct({ id: users.id, name: users.name }).from(users)
       .innerJoin(userRoles, eq(userRoles.userId, users.id))
       .where(and(eq(userRoles.role, 'member'), isNull(users.deletedAt)))
       .orderBy(asc(users.name)),
-    db.selectDistinct({ userId: projectMembers.userId, projectId: projects.id, title: projects.title })
+    q().selectDistinct({ userId: projectMembers.userId, projectId: projects.id, title: projects.title })
       .from(projectMembers).innerJoin(projects, eq(projects.id, projectMembers.projectId))
       .orderBy(desc(projects.id)),
   ]);
@@ -418,7 +447,7 @@ export async function listMemberAccounts(actor: Actor) {
   // عضوِ رفته‌ای که هنوز ردیف دارد هم باید بماند — بدهی‌اش با رفتن پاک نمی‌شود.
   const known = new Set(members.map((m) => m.id));
   const missing = [...byUser.keys()].filter((id) => !known.has(id));
-  const former = missing.length === 0 ? [] : await db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, missing));
+  const former = missing.length === 0 ? [] : await q().select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, missing));
 
   const today = new Date().toISOString().slice(0, 10);
   const people = [...members, ...former].map((m) => {

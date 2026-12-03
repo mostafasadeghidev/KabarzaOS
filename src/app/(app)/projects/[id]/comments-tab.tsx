@@ -20,6 +20,7 @@ import { useActionToast, useResultToast } from '@/components/ui/toast';
 import { useT, useTimeZone } from '@/i18n/client';
 import { formatDateTime } from '@/i18n/datetime';
 import { useConfirm } from '@/components/ui/confirm';
+import { useKeepOnError } from '@/components/use-keep-on-error';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RichText } from '@/components/media/rich-text';
 import { MediaGallery, type MediaEntry } from '@/components/media/media-gallery';
@@ -73,8 +74,10 @@ function when(value: Date | string | null | undefined, tz: string): string {
   return formatDateTime(value, tz);
 }
 
-function SendButton({ label }: { label: string }) {
-  const { pending } = useFormStatus();
+function SendButton({ label, pending: busy }: { label: string; pending?: boolean }) {
+  const status = useFormStatus();
+  // فرمِ «پاک‌نشو» (useKeepOnError) وضعیت را از useActionState می‌دهد، نه useFormStatus.
+  const pending = busy ?? status.pending;
   const tr = useT();
   return (
     <Button type="submit" size="sm" disabled={pending}>
@@ -163,14 +166,16 @@ function Composer({
   rows: number;
   onDone?: () => void;
 }) {
-  const [state, formAction] = useActionState<TabActionState, FormData>(async (prev, data) => {
+  const [state, formAction, pending] = useActionState<TabActionState, FormData>(async (prev, data) => {
     const result = await addCommentAction(prev, data);
     if (result.ok) onDone?.();
     return result;
   }, {});
   useActionToast(state, { success: 'ثبت شد.' });
+  // ⚠️ با خطا متن و پیوست‌ها می‌مانند؛ فقط ثبتِ موفق فرم را خالی می‌کند (ممیزیِ ۲۰۲۶-۱۲).
+  const keep = useKeepOnError(formAction, state, (s) => !!s.ok);
   return (
-    <form action={formAction} className="grid gap-2">
+    <form ref={keep.ref} onSubmit={keep.onSubmit} className="grid gap-2">
       <input type="hidden" name="projectId" value={projectId} />
       {parentId !== null && <input type="hidden" name="parentId" value={parentId} />}
       {/* ⚠️ متن اجباری نیست: کامنتِ فقط‌اسکرین‌شات هم کامنت است (سرور هر دو خالی را رد می‌کند). */}
@@ -180,7 +185,7 @@ function Composer({
           <Textarea name="body" rows={rows} placeholder={placeholder} data-tour="comment-input" />
         </FormFileDrop>
       </div>
-      <div data-tour="comment-send" className="flex justify-end"><SendButton label={buttonLabel} /></div>
+      <div data-tour="comment-send" className="flex justify-end"><SendButton label={buttonLabel} pending={pending} /></div>
     </form>
   );
 }

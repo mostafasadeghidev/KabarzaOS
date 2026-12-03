@@ -20,11 +20,13 @@ export function isAvailableNow(input: {
   today: number;
   onLeave: boolean;
   now: Date;
+  /** منطقهٔ زمانیِ خودِ شخص — بازه‌های برنامه به ساعتِ محلیِ اوست. */
+  zone?: string;
 }): boolean {
   if (input.onLeave) return false;
   const slots = input.days.get(input.today);
   if (slots === undefined) return false;
-  return isNowWithin(slots, input.now);
+  return isNowWithin(slots, input.now, input.zone);
 }
 
 /**
