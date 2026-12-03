@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { sessionSecret } from '@/server/session-secret';
 
 /**
  * رازِ سرآیندِ وب‌هوکِ ربات — از رازِ نشست و توکنِ ربات؛ با عوض‌شدنِ توکن
@@ -6,6 +7,7 @@ import { createHmac } from 'node:crypto';
  * کلِ سرویس‌ها را با خودش بکشد.
  */
 export function webhookSecret(botToken: string): string {
-  const secret = process.env.SESSION_SECRET || 'dev-only-secret-not-for-production-use';
+  // ⚠️ بی SESSION_SECRET در production خطا (نه رازِ ثابتِ قابلِ حدس) — `sessionSecret`.
+  const secret = sessionSecret();
   return createHmac('sha256', secret).update(`telegram-webhook|${botToken}`).digest('base64url');
 }
