@@ -8,6 +8,7 @@
  */
 
 import { createTranslator, type Translator } from '@/i18n/translate';
+import { localNow } from '@/domain/time/local';
 
 /** بدونِ مترجم همان فارسیِ مبدأ برمی‌گردد — کلید خودِ متنِ فارسی است. */
 const SOURCE: Translator = createTranslator({});
@@ -21,8 +22,14 @@ export interface Slot {
   to: string;
 }
 
-/** روزِ هفتهٔ ایرانیِ یک تاریخ. */
-export function weekdayIndex(at: Date): number {
+/**
+ * روزِ هفتهٔ ایرانیِ یک لحظه.
+ *
+ * ⚠️ با `zone` در همان منطقه حساب می‌شود (ممیزیِ ۲۰۲۶-۱۲): `getDay()` ِ سرور روزِ UTC است و
+ * در تهران از نیمه‌شب تا ۳:۳۰ روزِ قبل را می‌داد. بی `zone` فقط برای کدِ مرورگر (منطقهٔ دستگاه).
+ */
+export function weekdayIndex(at: Date, zone?: string): number {
+  if (zone) return localNow(at, zone).weekday;
   // getDay(): ۰ = یکشنبه … ۶ = شنبه ← ایرانی: شنبه = ۰
   return (at.getDay() + 1) % 7;
 }
@@ -102,12 +109,15 @@ export function slotsSpan(slots: readonly Slot[]): string {
   return slots.length > 1 ? `${span} …` : span;
 }
 
-/** آیا این لحظه داخلِ بازه‌های آن روز است؟ فهرستِ خالی = تمام روز. */
-export function isNowWithin(slots: readonly Slot[], now: Date): boolean {
+/**
+ * آیا این لحظه داخلِ بازه‌های آن روز است؟ فهرستِ خالی = تمام روز.
+ * ⚠️ ساعت در `zone` (منطقهٔ خودِ شخص) — نه `getHours()` ِ سرور که UTC است.
+ */
+export function isNowWithin(slots: readonly Slot[], now: Date, zone?: string): boolean {
   if (slots.length === 0) return true;
-  const hh = String(now.getHours()).padStart(2, '0');
-  const mm = String(now.getMinutes()).padStart(2, '0');
-  const current = `${hh}:${mm}`;
+  const current = zone
+    ? localNow(now, zone).time
+    : `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   return slots.some((s) => current >= s.from && current <= s.to);
 }
 

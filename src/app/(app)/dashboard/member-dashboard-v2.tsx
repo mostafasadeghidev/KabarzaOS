@@ -6,6 +6,7 @@ import {
 import { ClaimTaskButton } from '../tasks/inbox-claim';
 import { t } from '@/i18n/server';
 import { formatDateTime } from '@/i18n/datetime';
+import { addDays } from '@/domain/time/local';
 import { cn } from '@/lib/utils';
 import { ExpandableList } from '@/components/ui/expandable-list';
 import { CardHelp } from '@/components/ui/card-help';
@@ -120,7 +121,7 @@ function MiniStat({ value, label, href, tone }: { value: number; label: string; 
 }
 
 export function MemberDashboardV2({
-  data, tasks, comments, userId, timeLog, myWeek, teamCards, extra = [],
+  data, tasks, comments, userId, timeLog, myWeek, teamCards, extra = [], todayIso,
 }: {
   /** کارت‌های تازهٔ عضو (extra-widgets.tsx) — ادامهٔ کار، منشن، مرخصی، هدفِ ساعت، پولِ من. */
   extra?: WidgetDef[];
@@ -128,12 +129,14 @@ export function MemberDashboardV2({
   tasks: MemberTasks | null;
   comments: CommentRow[];
   userId: number;
+  /** «امروز» ِ بیننده از سرور. */
+  todayIso: string;
   timeLog: React.ReactNode;
   myWeek: React.ReactNode;
   teamCards: React.ReactNode;
 }) {
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const in7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  // ⚠️ «امروز» از سرور، در منطقهٔ خودِ کاربر (ممیزیِ ۲۰۲۶-۱۲) — نه UTC.
+  const in7 = addDays(todayIso, 7);
 
   // کارهای من: سررسیدِ گذشته اول، بعد نزدیک‌ترین سررسید، بعد بی‌سررسیدها.
   const active = [...(tasks?.active ?? [])].sort((a, b) => {

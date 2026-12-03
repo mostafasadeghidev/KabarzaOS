@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import { redirect } from 'next/navigation';
 import { currentActor } from '@/server/auth';
 import { myTasks, taskableProjects } from '@/server/projects/service';
@@ -30,6 +31,8 @@ export default async function MyTasksPage() {
 
   const actor = await currentActor();
   if (!actor) redirect('/login');
+  // ⚠️ «امروز» ِ بیننده (منطقهٔ خودش)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const todayLocal = await todayFor(actor);
 
   const inbox = await myTasks(actor);
 
@@ -134,7 +137,7 @@ export default async function MyTasksPage() {
         inbox={inboxPanel}
         inboxCount={active.length + waiting.length}
         projects={projects}
-        today={new Date().toISOString().slice(0, 10)}
+        today={todayLocal}
       />
     </PageShell>
   );

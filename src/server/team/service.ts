@@ -19,7 +19,9 @@ import {
 } from '@/domain/access/office-scope';
 import { avatarsFor } from '@/server/files/service';
 import { matrixForIds, rowCells } from '@/server/availability/service';
-import { weekOrder, weekdayIndex, WEEKDAYS } from '@/domain/availability/weekly';
+import { weekOrder, WEEKDAYS } from '@/domain/availability/weekly';
+import { addDays } from '@/domain/time/local';
+import { localNowFor, todayFor } from '@/server/time/today';
 import { getSystemConfig } from '@/server/settings/system-service';
 import { canManageLeave, listAbsences } from '@/server/availability/absence-service';
 import { alias } from 'drizzle-orm/pg-core';
@@ -352,7 +354,8 @@ export async function teamTasks(actor: Actor, filter: TeamTaskFilter = {}) {
   const none = { rows: [], forMember: null, total: 0, allCount: 0, statusCounts: [], page: 1, perPage, totalPages: 1 };
   if (scope.projectIds.length === 0) return none;
 
-  const today = new Date().toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const locale = await currentLocale();
   const base = [
     inArray(tasks.projectId, scope.projectIds),
@@ -467,10 +470,8 @@ function taskFilterConditions(filter: TeamTaskFilter, today: string) {
   else if (filter.due === 'overdue') out.push(lt(tasks.dueDate, today));
   else if (filter.due === 'today') out.push(eq(tasks.dueDate, today));
   else if (filter.due === 'week') {
-    const week = new Date(`${today}T12:00:00Z`);
-    week.setUTCDate(week.getUTCDate() + 7);
     out.push(gte(tasks.dueDate, today));
-    out.push(lte(tasks.dueDate, week.toISOString().slice(0, 10)));
+    out.push(lte(tasks.dueDate, addDays(today, 7)));
   }
   return out;
 }
@@ -595,7 +596,8 @@ export async function teamMembers(actor: Actor, input: { range?: string; from?: 
   if (period.from) conditions.push(gte(timelogs.logDate, period.from));
   if (period.to) conditions.push(lte(timelogs.logDate, period.to));
 
-  const today = new Date().toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const locale = await currentLocale();
   const everyone = [...new Set([...scope.officeMembers, ...scope.monitorable])];
   const [people, hours, roleRows, leaveRows, openRows, avatars] = await Promise.all([
@@ -634,7 +636,7 @@ export async function teamMembers(actor: Actor, input: { range?: string; from?: 
   const officeSet = new Set(scope.officeMembers);
   const officePeople = people.filter((p) => officeSet.has(p.id));
   const matrixRows = await matrixForIds(officePeople.map((p) => ({ id: p.id, name: p.name })));
-  const todayIdx = weekdayIndex(new Date());
+  const todayIdx = (await localNowFor(actor)).weekday;
 
   return {
     members: officePeople.map((p) => ({
@@ -781,7 +783,7 @@ export async function teamMember(
   for (const m of memberships) if (m.roleName) rolesByProject.set(m.id, [...(rolesByProject.get(m.id) ?? []), m.roleName]);
 
   const order = weekOrder(system.weekStart);
-  const todayIdx = weekdayIndex(new Date());
+  const todayIdx = (await localNowFor(actor)).weekday;
 
   return {
     person: me ? { ...me, roleNames: roleRows.map((r) => r.name), avatarFileId: (await avatarsFor([me.id])).get(me.id) ?? null } : null,

@@ -25,6 +25,8 @@ import { DashPrefsProvider } from './dash-prefs';
 import { getDashPrefs } from '@/server/dashboard-prefs';
 import { timerState } from '@/server/timelogs/service';
 import { getAdminExtras, getClientExtras, getMemberExtras } from '@/server/dashboard-extras';
+import { zoneFor } from '@/server/time/today';
+import { todayIn } from '@/domain/time/local';
 
 export const generateMetadata = pageTitle('نمای کلی');
 
@@ -38,11 +40,13 @@ export const generateMetadata = pageTitle('نمای کلی');
  * پیش‌تر «شنبه ۷ شهریور ۱۴۰۵» می‌دید — با ارقامِ فارسی — که نه فقط ترجمه‌نشده
  * که ناخواناست (R-I18N-12).
  */
-function todayLabel(): string {
+function todayLabel(timeZone: string): string {
   return new Intl.DateTimeFormat(intlTag(activeLocale()), {
     weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
     // ⚠️ ارقامِ لاتین — همان قراردادِ `.num` در بقیهٔ اپ؛ دو نظامِ رقم در یک صفحه نه.
     numberingSystem: 'latn',
+    // ⚠️ روزِ **بیننده**، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+    timeZone,
   }).format(new Date());
 }
 
@@ -62,6 +66,9 @@ export default async function DashboardPage({
 
   const actor = await currentActor();
   if (!actor) redirect('/login');
+  // «امروز» ِ بیننده یک بار در سرور — کارت‌ها همین را می‌گیرند تا با UTC ِ سرور یا ساعتِ دستگاه نلغزند.
+  const zone = await zoneFor(actor);
+  const todayIso = todayIn(new Date(), zone);
 
   // فیلترِ دفتر روی نمودارهای ساعت (پورتِ `kt_office`) — نامعتبر = همه.
   const { office, demo: demoParam } = await searchParams;
@@ -119,7 +126,7 @@ export default async function DashboardPage({
             <PageShell>
               <PageHeader
                 title={t('سلام، {name}', { name: session?.name ?? '' })}
-                description={todayLabel()}
+                description={todayLabel(zone)}
                 actions={headerLinks}
               />
               <DashPrefsProvider initial={prefs} readOnly={!!actor.viewOnly}>
@@ -128,6 +135,7 @@ export default async function DashboardPage({
                 tasks={tasks}
                 comments={threads}
                 userId={actor.id}
+                todayIso={todayIso}
                 teamCards={teamCards}
                 timeLog={showLog ? <DashboardTimeLog actor={actor} part="log" /> : null}
                 myWeek={<DashboardTimeLog actor={actor} part="week" />}
@@ -153,11 +161,11 @@ export default async function DashboardPage({
           <PageShell>
             <PageHeader
               title={t('سلام، {name}', { name: session?.name ?? '' })}
-              description={todayLabel()}
+              description={todayLabel(zone)}
               actions={headerLinks}
             />
             <DashPrefsProvider initial={prefs} readOnly={!!actor.viewOnly}>
-              <ClientDashboardV2 data={own} extras={cx} review={review} assigned={assigned} userId={actor.id} />
+              <ClientDashboardV2 data={own} extras={cx} review={review} assigned={assigned} userId={actor.id} todayIso={todayIso} />
             </DashPrefsProvider>
             <LiveRefresh />
           </PageShell>
@@ -188,7 +196,7 @@ export default async function DashboardPage({
     <PageShell>
       <PageHeader
         title={t('سلام، {name}', { name: session?.name ?? '' })}
-        description={todayLabel()}
+        description={todayLabel(zone)}
         actions={<>
           {DEMO_ALLOWED && <Link href={demo ? '/dashboard' : '/dashboard?demo=1'} className="text-xs text-muted-foreground hover:underline">{demo ? t('دادهٔ واقعی') : t('دادهٔ نمایشی')}</Link>}
         </>}
@@ -201,6 +209,7 @@ export default async function DashboardPage({
         returnStatusId={back?.id ?? null}
         canReports={canViewSection(actor, 'reports')}
         userId={actor.id}
+        todayIso={todayIso}
         extra={adminExtraWidgets(ax)}
       />
       </DashPrefsProvider>

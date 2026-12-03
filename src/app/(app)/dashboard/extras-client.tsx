@@ -20,7 +20,8 @@ import { Input } from '@/components/ui/input';
 import { Hint } from '@/components/ui/tooltip';
 import { useToast } from '@/components/ui/toast';
 import { useLiveEvents } from '@/components/live';
-import { useT } from '@/i18n/client';
+import { useT, useTimeZone } from '@/i18n/client';
+import { todayIn } from '@/domain/time/local';
 import { cn } from '@/lib/utils';
 import type { ClientQa, TalkProject, TalkThread } from '@/server/dashboard-extras';
 
@@ -370,7 +371,9 @@ export function UnitQuickForm({ userId, projects }: { userId: number; projects: 
   const [projectId, setProjectId] = useState<number | null>(projects[0]?.id ?? null);
   const [quantity, setQuantity] = useState('1');
   const [note, setNote] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  // «امروز» در منطقهٔ کاربر، نه UTC (ممیزیِ ۲۰۲۶-۱۲).
+  const timeZone = useTimeZone();
+  const [date, setDate] = useState(() => todayIn(new Date(), timeZone));
   const [pending, start] = useTransition();
   const project = projects.find((p) => p.id === projectId) ?? null;
   const submit = () => {

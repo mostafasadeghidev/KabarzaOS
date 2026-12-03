@@ -1,3 +1,4 @@
+import { systemToday } from '@/server/time/today';
 import { tagName } from '@/db/tag-name';
 import { currentLocale } from '@/i18n/server';
 import { asc, and, desc, eq, inArray, isNull, ne, sql, or, gte, lte } from 'drizzle-orm';
@@ -305,7 +306,11 @@ export async function listProjects(
     kidsByParent.set(r.parentId, list);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  /*
+   * ⚠️ «امروز» ِ برنامه (منطقهٔ سامانه)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲): در تهران از نیمه‌شب
+   * تا ۳:۳۰ صبح ددلاینِ دیروز هنوز «گذشته» دیده نمی‌شد. ددلاینِ پروژه مشترکِ تیم است، پس منطقهٔ سامانه.
+   */
+  const today = await systemToday();
 
   // ⚠️ خودِ خلاصه (قیمت و پرداختی‌ها) از فهرست بیرون می‌ماند؛ فقط «سبک شده؟» (۲.۵۷.۰).
   return rows.map(({ lightenSummary, ...r }) => ({

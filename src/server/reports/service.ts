@@ -1,3 +1,4 @@
+import { systemToday, todayFor } from '@/server/time/today';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, or, SQL } from 'drizzle-orm';
 import { convert } from '@/domain/currency/rates';
 import { rateSource, closingDatesQuery, closingRowsQuery } from '@/server/finance/service';
@@ -292,7 +293,8 @@ async function rateBannerData() {
     baseCode: rows.find((c) => c.id === baseCurrencyId)?.code ?? 'EUR',
     currencies: rows,
     find: (from, to) => source.find(from, to),
-    today: new Date().toISOString().slice(0, 10),
+    // «امروز» ِ برنامه (منطقهٔ سامانه) — نرخ‌ها مشترک‌اند، نه شخصی (ممیزیِ ۲۰۲۶-۱۲).
+    today: await systemToday(),
   });
 }
 
@@ -721,7 +723,8 @@ export async function getUnitsReport(actor: Actor) {
 export async function getAttendanceReport(actor: Actor) {
   assertCanView(actor, 'reports');
 
-  const today = new Date().toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const [leaves, scheduled, members] = await Promise.all([
     // پورتِ افزونه: فقط دارندگانِ نقشِ عضو و فقط بازه‌های امروز به بعد، صعودی.
     db.selectDistinct({
@@ -866,7 +869,8 @@ export async function getMemberDetail(actor: Actor, userId: number) {
     };
   });
 
-  const today = new Date().toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const today = await todayFor(actor);
   const locale = await currentLocale();
   const priority = alias(tags, 'priority_tag');
   const settledCur = alias(currencies, 'settled_cur');

@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import { redirect } from 'next/navigation';
 import { UserAvatar } from '@/components/user-avatar';
 import { currentActor } from '@/server/auth';
@@ -47,6 +48,8 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
 
   const actor = await currentActor();
   if (!actor) redirect('/login');
+  // ⚠️ «امروز» ِ بیننده (منطقهٔ خودش)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const todayLocal = await todayFor(actor);
 
   const params = await searchParams;
   const tab: TeamTab = (TEAM_TABS as readonly string[]).includes(params.tab ?? '')
@@ -77,7 +80,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                 canUsePrivate: form.canUsePrivate,
                 officeRequired: form.officeRequired,
                 canEditMoney: form.canSetMoney,
-                today: new Date().toISOString().slice(0, 10),
+                today: todayLocal,
                 bootstrap: {
                   people: form.people.map((p) => ({ value: p.id, label: p.name, media: <UserAvatar userId={p.id} name={p.name} size="xs" /> })),
                   clients: form.clientPeople.map((c) => ({ value: c.id, label: c.name, media: <UserAvatar userId={c.id} name={c.name} size="xs" /> })),

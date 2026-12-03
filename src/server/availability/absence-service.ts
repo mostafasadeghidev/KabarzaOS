@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { absences, auditLog, userOffices, userRoles, users } from '@/db/schema';
@@ -72,7 +73,8 @@ export async function listAbsences(
 
   const conditions = [eq(absences.userId, userId)];
   if (options.upcomingOnly) {
-    conditions.push(gte(absences.toDate, options.today ?? new Date().toISOString().slice(0, 10)));
+    // ⚠️ «امروز» ِ خودِ صاحبِ مرخصی، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+    conditions.push(gte(absences.toDate, options.today ?? await todayFor(userId)));
   }
 
   return db

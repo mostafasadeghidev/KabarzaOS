@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import { redirect } from 'next/navigation';
 import { UserAvatar } from '@/components/user-avatar';
 import Link from 'next/link';
@@ -52,6 +53,8 @@ export default async function TeamMemberPage({
 
   const actor = await currentActor();
   if (!actor) redirect('/login');
+  // ⚠️ «امروز» ِ بیننده (منطقهٔ خودش)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const todayLocal = await todayFor(actor);
 
   const userId = Number((await params).id);
   const query = await searchParams;
@@ -132,7 +135,7 @@ export default async function TeamMemberPage({
     }
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocal;
   const range = (data.period.range ?? 'week') as RangeKey;
   const period = { range, from: data.period.from ?? '', to: data.period.to ?? '' };
   const stats = [
