@@ -48,6 +48,35 @@ describe('zipStream — بایگانیِ جریانی', () => {
     expect(zip.readUInt16LE(e.offset + 6) & 0x0800).toBe(0x0800);
   });
 
+  it('فشارِ برگشتی: فایلِ بعدی تا خوانده‌نشدنِ تکه‌ها باز نمی‌شود', async () => {
+    const opened: string[] = [];
+    const entry = (name: string) => ({
+      name, date: new Date('2026-11-17T10:00:00'),
+      open: async () => { opened.push(name); return new Response('x'.repeat(10)).body!; },
+    });
+    const reader = zipStream([entry('a'), entry('b'), entry('c')]).getReader();
+    await reader.read(); // سرآیندِ a
+    // چند میکروتسک فرصت — جریانِ push-محور در این فاصله همهٔ فایل‌ها را باز می‌کرد.
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(opened.length).toBeLessThanOrEqual(1);
+    await reader.cancel();
+  });
+
+  it('لغوِ دانلود جریانِ فایلِ در حالِ خواندن را هم می‌بندد', async () => {
+    let cancelled = false;
+    const reader = zipStream([{
+      name: 'big', date: new Date(),
+      open: async () => new ReadableStream<Uint8Array>({
+        pull(c) { c.enqueue(new Uint8Array(8)); },
+        cancel() { cancelled = true; },
+      }),
+    }]).getReader();
+    await reader.read();
+    await reader.read();
+    await reader.cancel();
+    expect(cancelled).toBe(true);
+  });
+
   it('بایگانیِ خالی معتبر است', async () => {
     const zip = await bytes(zipStream([]));
     expect(zip.length).toBe(22);

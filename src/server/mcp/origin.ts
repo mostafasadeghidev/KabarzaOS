@@ -1,17 +1,31 @@
+import { resolvePublicOrigin } from '@/domain/auth/origin';
+
 /**
  * نشانیِ عمومیِ سایت برای OAuth و MCP (۲.۸.۰).
  *
  * ⚠️ `APP_URL` اولویت دارد: پشتِ پراکسی (nginx/Caddy) سرآیندِ `host` ممکن است
  * نشانیِ داخلیِ کانتینر باشد و اپ‌های بیرونی با آن به جایی نمی‌رسند.
+ * ⚠️ در production `x-forwarded-host` نادیده گرفته می‌شود (`domain/auth/origin`).
  */
 export function publicOrigin(req?: Request): string {
-  const configured = (process.env.APP_URL ?? '').replace(/\/$/, '');
-  if (configured) return configured;
-  if (!req) return 'http://localhost:3000';
-  const url = new URL(req.url);
-  const proto = req.headers.get('x-forwarded-proto') ?? url.protocol.replace(':', '');
-  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? url.host;
-  return `${proto}://${host}`;
+  if (!req) return resolvePublicOrigin({
+    appUrl: process.env.APP_URL, production: process.env.NODE_ENV === 'production',
+    forwardedProto: null, forwardedHost: null, host: null, urlProtocol: 'http', urlHost: 'localhost:3000',
+  });
+  return originFromHeaders(req.headers, new URL(req.url));
+}
+
+/** همان، از سرآیندها (برای صفحه‌های سرور که `Request` ندارند). */
+export function originFromHeaders(h: Headers, url?: URL): string {
+  return resolvePublicOrigin({
+    appUrl: process.env.APP_URL,
+    production: process.env.NODE_ENV === 'production',
+    forwardedProto: h.get('x-forwarded-proto'),
+    forwardedHost: h.get('x-forwarded-host'),
+    host: h.get('host'),
+    urlProtocol: url ? url.protocol.replace(':', '') : 'http',
+    urlHost: url ? url.host : 'localhost',
+  });
 }
 
 /** سرآیندهای CORS برای نقطه‌های عمومیِ OAuth — بعضی اپ‌ها از مرورگر صدا می‌زنند. */
