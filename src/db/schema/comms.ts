@@ -147,8 +147,14 @@ export const notifications = pgTable('notifications', {
   url: text('url').notNull().default(''),
   isRead: boolean('is_read').notNull().default(false),
   createdAt: ts('created_at').notNull().defaultNow(),
+  /**
+   * پیامی که این اعلان از آن آمده (مهاجرتِ ۰۰۹۲) — تا حذفِ پیام اعلانش را هم ببرد و
+   * ویرایشش متنِ اعلان را تازه کند. پاک‌سازیِ دوره‌ایِ پیام‌ها فقط خالی‌اش می‌کند.
+   */
+  messageId: fk('message_id').references(() => messages.id, { onDelete: 'set null' }),
 }, (t) => [
   index('notifications_user_ix').on(t.userId, t.isRead, t.id),
+  index('notifications_message_ix').on(t.messageId).where(sql`${t.messageId} is not null`),
   // پاک‌سازیِ سن‌محور (مهاجرت ۰۰۲۴).
   index('notifications_created_ix').on(t.createdAt),
 ]);

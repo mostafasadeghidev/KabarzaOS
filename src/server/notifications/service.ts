@@ -59,6 +59,11 @@ export interface NotifyInput {
    * سامانه می‌رفت و عضوِ شهرِ دیگر ساعتِ اشتباه می‌گرفت.
    */
   times?: Record<string, Date | string>;
+  /**
+   * پیامی که این اعلان از آن آمده — حذفِ پیام اعلان را می‌برد و ویرایشش متنِ
+   * اعلان را تازه می‌کند (`notifications.message_id`).
+   */
+  messageId?: number;
 }
 
 /**
@@ -168,7 +173,7 @@ export async function notify(userIds: number[], input: NotifyInput): Promise<num
     for (const p of inApp) {
       const row = byId.get(p.userId);
       const text = await render(localeOf(row ?? { locale: null }), row?.timezone);
-      values.push({ userId: p.userId, type: input.type, title: text.title, body: text.body, url: input.url ?? '' });
+      values.push({ userId: p.userId, type: input.type, title: text.title, body: text.body, url: input.url ?? '', messageId: input.messageId ?? null });
     }
     await db.insert(notifications).values(values);
     /**
