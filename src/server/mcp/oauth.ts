@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, isNull, lt } from 'drizzle-orm';
 import { db } from '@/db/client';
-import { apiKeys, auditLog, oauthClients, oauthCodes, oauthGrants } from '@/db/schema';
+import { apiKeys, auditLog, oauthClients, oauthCodes, oauthGrants, users } from '@/db/schema';
+import { credentialStillValid } from '@/domain/auth/session';
 import type { Actor } from '@/domain/access/permissions';
 import { generateToken, hashToken, scopesFor, tokenPrefix, type TokenScope } from '@/domain/mcp/tokens';
 import {
@@ -22,6 +23,16 @@ export class OAuthError extends Error {
     super(message);
     this.name = 'OAuthError';
   }
+}
+
+/**
+ * کد/اتصالی که پیش از `sessions_valid_after` ِ صاحبش ساخته شده دیگر پذیرفته نیست
+ * (تغییرِ رمز یا «خروج از همهٔ دستگاه‌ها»). ⚠️ بی این، اتصالِ وبی که مهاجم ساخته بود
+ * با تمدیدِ چرخشی برای همیشه زنده می‌ماند.
+ */
+async function issuedBeforeCutoff(userId: number, createdAt: Date): Promise<boolean> {
+  const [u] = await db.select({ after: users.sessionsValidAfter }).from(users).where(eq(users.id, userId));
+  return !u || !credentialStillValid(createdAt, u.after);
 }
 
 async function audit(userId: number, action: string, objectId: number, after?: unknown) {
@@ -114,6 +125,7 @@ export async function exchangeCode(p: { code: string; clientId: string; redirect
   if (!code || code.clientId !== client.id || code.usedAt || code.expiresAt < new Date()) throw new OAuthError('invalid_grant');
   if (code.redirectUri !== p.redirectUri) throw new OAuthError('invalid_grant', 'redirect_uri mismatch');
   if (!verifyPkce(p.codeVerifier, code.codeChallenge)) throw new OAuthError('invalid_grant', 'PKCE verification failed');
+  if (await issuedBeforeCutoff(code.userId, code.createdAt)) throw new OAuthError('invalid_grant');
 
   // ⚠️ «مصرف‌شده» پیش از صدورِ توکن — دو درخواستِ هم‌زمان دو اتصال نمی‌سازند.
   const [claimed] = await db.update(oauthCodes).set({ usedAt: new Date() })
@@ -141,6 +153,7 @@ export async function refreshGrant(p: { refreshToken: string; clientId: string }
   if (!grant || grant.clientId !== client.id || grant.revokedAt || grant.refreshExpiresAt < new Date()) {
     throw new OAuthError('invalid_grant');
   }
+  if (await issuedBeforeCutoff(grant.userId, grant.createdAt)) throw new OAuthError('invalid_grant');
   const refresh = randomSecret('kbzr_');
   const [rotated] = await db.update(oauthGrants).set({
     refreshHash: sha256(refresh),

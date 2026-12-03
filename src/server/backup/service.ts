@@ -5,7 +5,8 @@ import { db } from '@/db/client';
 import { auditLog, users } from '@/db/schema';
 import type { Actor } from '@/domain/access/permissions';
 import { assertOwner } from '@/domain/access/guard';
-import { verifyPassword } from '@/domain/auth/password';
+import { verifyReauth } from '@/server/auth/reauth';
+import { sessionSecret } from '@/server/session-secret';
 import {
   normalizeRetention, validateDestination, type DestinationInput, type Retention,
 } from '@/domain/backup/plan';
@@ -176,11 +177,12 @@ export async function startBackupNow(actor: Actor): Promise<void> {
 const TOKEN_TTL_MS = 5 * 60 * 1000;
 
 function sign(payload: string): string {
-  return createHmac('sha256', process.env.SESSION_SECRET ?? '').update(`backup-download|${payload}`).digest('base64url');
+  // ⚠️ بی SESSION_SECRET در production خطا؛ پیش از این با کلیدِ خالی امضا می‌شد (پیوندِ جعلی).
+  return createHmac('sha256', sessionSecret()).update(`backup-download|${payload}`).digest('base64url');
 }
 
 export class DownloadError extends Error {
-  constructor(readonly code: 'bad_password' | 'not_found') {
+  constructor(readonly code: 'bad_password' | 'not_found' | 'throttled') {
     super(`backup download: ${code}`);
     this.name = 'DownloadError';
   }
@@ -194,7 +196,11 @@ export async function issueDownloadToken(actor: Actor, name: string, password: s
   assertOwner(actor);
   if (!localBackupPath(name)) throw new DownloadError('not_found');
   const [user] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, actor.id));
-  if (!user?.hash || !(await verifyPassword(user.hash, password))) throw new DownloadError('bad_password');
+  if (!user?.hash) throw new DownloadError('bad_password');
+  // ⚠️ حدسِ رمز از نشستِ باز شمرده می‌شود (همان سقفِ ورود) — `verifyReauth`.
+  const check = await verifyReauth(actor.id, user.hash, password);
+  if (check === 'throttled') throw new DownloadError('throttled');
+  if (check !== 'ok') throw new DownloadError('bad_password');
   const exp = Date.now() + TOKEN_TTL_MS;
   const payload = `${actor.id}|${name}|${exp}`;
   return `${Buffer.from(payload).toString('base64url')}.${sign(payload)}`;

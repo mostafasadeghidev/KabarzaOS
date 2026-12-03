@@ -24,7 +24,9 @@ git clone https://github.com/mostafasadeghidev/KabarzaOS.git && cd KabarzaOS
 docker compose up -d --build
 ```
 
-Then open the address. The **setup wizard** creates the owner account.
+Then open the address. The **setup wizard** creates the owner account; it
+asks for the one-time **setup code** from the container log (see
+[First user](#first-user)).
 
 Updating is the same command:
 
@@ -124,6 +126,7 @@ Everything required is generated. This table is for manual setups.
 
 | Variable | Required | Notes |
 |---|---|---|
+| `SETUP_CODE` | — | One-time code the setup wizard and restore-before-setup ask for. Empty = generated, printed in the log and kept in `app_data/setup_code` |
 | `APP_URL` | recommended | Public address; used in notification, invitation and password-reset links |
 | `SESSION_SECRET` | — | Generated on first boot, kept in `app_data` |
 | `CRON_SECRET` | — | Same; the `cron` service reads the same file |
@@ -145,14 +148,34 @@ Everything required is generated. This table is for manual setups.
 
 ## First user
 
-Open the address and the wizard asks for name, surname, email, username
-and password, then signs you in. After that the route is closed
-permanently. For scripted installs see `POST /api/setup` in
-[`ACCOUNTS.md`](ACCOUNTS.md).
+Open the address and the wizard asks for the **setup code**, name, surname,
+email, username and password, then signs you in. After that the route is
+closed permanently. For scripted installs see `POST /api/setup` in
+[`ACCOUNTS.md`](ACCOUNTS.md) (it uses the `x-setup-secret` header instead of
+the setup code).
 
-⚠️ **Do this immediately after deploying.** Until a user exists, anyone
-who knows the address can claim ownership — the same model the previous system and
-Gitea use.
+**The setup code.** While the system has no users, the app generates a
+random one-time code the first time the wizard is opened and prints it to
+the container log:
+
+```bash
+docker compose logs app | grep "setup code"
+# [setup] setup code: ABCD-EFGH-JKMN-PQRS-TUVW  (also in /app/data/setup_code)
+```
+
+It is also stored in the `app_data` volume as `setup_code`
+(`docker compose exec app cat /app/data/setup_code`). In Coolify or
+Portainer, read it from the app's log view. The code is printed again after
+every restart until it is used, and it is deleted once the owner is created
+or a restore completes. Set `SETUP_CODE` in the environment to choose it
+yourself (for example in automated deployments). Dashes, spaces and case do
+not matter.
+
+Without the code, whoever reached the address first could claim ownership
+or replace the database with their own backup; now only someone who can
+read the server's log or volume can. In development (`NODE_ENV` other than
+`production`) no code is generated and the wizard does not ask for one,
+unless you set `SETUP_CODE` or create the file yourself.
 
 ---
 
@@ -332,7 +355,9 @@ the image.
 
 **Restore without a terminal (Coolify, Portainer…):** deploy as usual and
 open the address. Under the setup form, choose «Restore from a backup
-file», pick the `.kbzbak` file and enter its passphrase. The wizard
+file», enter the setup code from the container log (see
+[First user](#first-user)), pick the `.kbzbak` file and enter its
+passphrase. The wizard
 uploads it in chunks (it works behind proxies with a request-size limit),
 shows what the backup contains, and restores after you confirm. The app
 then restarts itself — this needs the compose file's

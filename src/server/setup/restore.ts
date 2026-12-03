@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { isInstalled } from './service';
+import { checkSetupCode, consumeSetupCode } from './setup-code';
 
 /**
  * بازگردانی از ویزاردِ نصب — برای سرورِ تازه‌ای که ترمینال ندارد (Coolify، Portainer…).
@@ -44,7 +45,7 @@ interface Slot {
 }
 
 export type RestoreFailure =
-  | 'installed' | 'busy' | 'token' | 'offset' | 'phase' | 'empty' | 'size'
+  | 'installed' | 'busy' | 'token' | 'setup_code' | 'offset' | 'phase' | 'empty' | 'size'
   | 'bad_passphrase' | 'not_backup' | 'too_new' | 'tool_failed';
 
 export class RestoreError extends Error {
@@ -107,9 +108,14 @@ export const MAX_RESTORE_CHUNK = 9 * 1024 * 1024;
 /** سقفِ کلِ فایلِ پشتیبان. */
 export const MAX_RESTORE_BYTES = 20 * 1024 * 1024 * 1024;
 
-/** شروعِ یک بارگذاریِ تازه. ژتون فقط همین‌جا برگردانده می‌شود. */
-export async function beginRestore(): Promise<string> {
+/**
+ * شروعِ یک بارگذاریِ تازه. ژتون فقط همین‌جا برگردانده می‌شود.
+ * ⚠️ کدِ نصب لازم است (مثلِ ویزارد): بی آن هر بازدیدکننده‌ای می‌توانست پشتیبانِ خودش
+ * را — با حساب‌ها و رمزهای خودش — جای دیتابیسِ سرورِ تازه بگذارد.
+ */
+export async function beginRestore(setupCode: string): Promise<string> {
   if (await isInstalled()) throw new RestoreError('installed');
+  if (!(await checkSetupCode(setupCode))) throw new RestoreError('setup_code');
   const slot = current();
   if (slot && !expired(slot)) throw new RestoreError('busy');
 
@@ -213,6 +219,7 @@ export async function applyRestore(token: string, passphrase: string): Promise<v
       }
       slot.phase = 'done';
       await fs.rm(/*turbopackIgnore: true*/ DIR(), { recursive: true, force: true }).catch(() => undefined);
+      await consumeSetupCode();
       // ⚠️ فقط در محیطِ تولید (کانتینر با restart: unless-stopped). در توسعه
       // بستنِ پردازه یعنی سرورِ توسعه می‌میرد و کسی بالایش نمی‌آورد.
       if (process.env.NODE_ENV === 'production') {

@@ -77,3 +77,12 @@ export function sessionStillValid(issuedAt: number | undefined, validAfter: Date
 export function wholeSecondNow(now: Date = new Date()): Date {
   return new Date(Math.floor(now.getTime() / 1000) * 1000);
 }
+
+/**
+ * توکن/اتصالی که در `createdAt` ساخته شده هنوز پذیرفته است؟ — همان قاعدهٔ نشست
+ * (به ثانیه، اکید) برای توکنِ MCP، اتصالِ OAuth و کدِ اجازه.
+ * ⚠️ هر چیزی که پیش از تغییرِ رمز یا «خروج از همه‌جا» ساخته شده، دیگر در را باز نمی‌کند.
+ */
+export function credentialStillValid(createdAt: Date, validAfter: Date | null): boolean {
+  return sessionStillValid(Math.floor(createdAt.getTime() / 1000), validAfter);
+}

@@ -375,8 +375,8 @@ function PersonDialogBody({
                 id="p-password"
                 name="password"
                 autoComplete="new-password"
-                minLength={8}
-                placeholder={tr("دستِ‌کم ۸ نویسه")}
+                minLength={10}
+                placeholder={tr("دستِ‌کم ۱۰ نویسه")}
               />
               <FieldDescription>
                 {tr("خالی بگذارید و بعداً از دکمهٔ «رمزِ ورود» تعیینش کنید؛ تا آن موقع این فرد نمی‌تواند وارد شود.")}

@@ -4,15 +4,14 @@ import { accounts, currencies, offices, userRoles, users } from '@/db/schema';
 import { hashPassword, checkPasswordPolicy } from '@/domain/auth/password';
 import { isValidUsername, normalizeIdentifier } from '@/domain/auth/login';
 import { isRestoring } from './restore';
+import { consumeSetupCode } from './setup-code';
 
 /**
  * نصبِ اولیه — ساختِ مالکِ اول روی دیتابیسِ خالی.
  *
- * ⚠️ تنها قفلِ این مسیر «هیچ کاربری وجود ندارد» است، نه یک راز. همان
- * الگویی که سامانهٔ قبلی و Gitea دارند: کسی که سامانه را تازه بالا آورده باید
- * بتواند بدونِ ترمینال حسابش را بسازد. در عوض، **پنجرهٔ بینِ دیپلوی و
- * نصب باید کوتاه باشد** — تا وقتی کسی ثبت نشده، هر کسی که آدرس را بداند
- * می‌تواند مالک شود. بعد از اولین کاربر، این مسیر برای همیشه بسته است.
+ * قفل‌ها: «هیچ کاربری وجود ندارد» + **کدِ نصب** (ویزارد؛ `setup-code.ts`) یا رازِ
+ * سرآیند (مسیرِ API). ⚠️ پیش از کدِ نصب هر کسی که نشانیِ سرورِ تازه را زودتر از
+ * صاحبش باز می‌کرد مالک می‌شد. بعد از اولین کاربر، این مسیر برای همیشه بسته است.
  */
 
 export type SetupFailure =
@@ -32,6 +31,9 @@ export class SetupError extends Error {
     this.name = 'SetupError';
   }
 }
+
+/** کلیدِ قفلِ مشورتیِ نصب (عددِ دلبخواهِ ثابت؛ با قفل‌های دیگرِ برنامه یکی نیست). */
+const SETUP_LOCK_KEY = 74_210_001;
 
 /** آیا سامانه از قبل نصب شده؟ (حتی یک کاربر = بله) */
 export async function isInstalled(): Promise<boolean> {
@@ -81,8 +83,13 @@ export async function installOwner(input: SetupInput): Promise<number> {
   const fullName = lastName === '' ? firstName : `${firstName} ${lastName}`;
 
   return db.transaction(async (tx) => {
-    // ⚠️ دوباره داخلِ تراکنش: بینِ بررسیِ اول و اینجا ممکن است کسی سبقت
-    // بگیرد. شاخصِ یکتای دیتابیس آخرین سدّ است.
+    /*
+     * ⚠️ قفلِ سراسری پیش از شمارش: در READ COMMITTED دو نصبِ هم‌زمان هر دو «صفر کاربر»
+     * می‌دیدند و با ایمیل/نامِ کاربریِ متفاوت **دو مالک** می‌ساختند (شاخصِ یکتا فقط
+     * تکرارِ همان ایمیل را می‌گیرد). قفلِ تراکنشی با پایانِ تراکنش خودش آزاد می‌شود.
+     */
+    await tx.execute(raw`select pg_advisory_xact_lock(${SETUP_LOCK_KEY})`);
+    // دوباره داخلِ تراکنش و پشتِ قفل: نفرِ دوم اینجا کاربرِ نفرِ اول را می‌بیند.
     const guard = await tx.select({ n: raw<number>`count(*)::int` }).from(users);
     if ((guard[0]?.n ?? 0) > 0) throw new SetupError('already_installed');
 
@@ -96,6 +103,10 @@ export async function installOwner(input: SetupInput): Promise<number> {
     await tx.insert(userRoles).values({ userId: row!.id, role: 'owner' });
     await seedStarterOffice(tx);
     return row!.id;
+  }).then(async (id) => {
+    // کدِ نصب یک‌بارمصرف است.
+    await consumeSetupCode();
+    return id;
   });
 }
 

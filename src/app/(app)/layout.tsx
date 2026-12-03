@@ -28,7 +28,7 @@ import { setLocale } from './_actions/locale';
 import { markAllReadAction, markReadAction } from './_actions/notifications';
 import { listNotifications } from '@/server/notifications/service';
 import { TelegramNudge } from '@/components/telegram-nudge';
-import { shouldShowTelegramNudge } from './_actions/telegram-nudge';
+import { shouldShowTelegramNudge } from '@/server/telegram/nudge';
 import { hasTeamScope } from '@/server/team/service';
 import { hasTeamAvailability, seesTeamPresence } from '@/server/availability/service';
 import { NotificationBell } from '@/components/notification-bell';

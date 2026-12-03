@@ -5,6 +5,7 @@ import { db } from '@/db/client';
 import { auditLog, tagRelations, userOffices, userPermissions, userRoles, users } from '@/db/schema';
 import { canManageSection, canViewSection, type Actor, type Role } from '@/domain/access/permissions';
 import { checkPasswordPolicy, hashPassword } from '@/domain/auth/password';
+import { revokeAllAccess } from '@/server/auth/revoke';
 import { isValidUsername, normalizeIdentifier } from '@/domain/auth/login';
 import {
   hiddenTabsFrom, hideRowsFor, isStorablePermission, levelsOf, permissionsFor, REPORT_TABS,
@@ -740,6 +741,8 @@ export async function setPersonPassword(
     // ⚠️ رمزی که مدیر عوض می‌کند همهٔ نشست‌های آن عضو را می‌بندد (۲.۵۷.۰).
     .set({ passwordHash: await hashPassword(password), sessionsValidAfter: wholeSecondNow(), updatedAt: new Date() })
     .where(eq(users.id, userId));
+  // …و توکن‌های MCP، اتصال‌های وب و پیوندِ تلگرامِ او هم بسته می‌شوند.
+  await revokeAllAccess(userId);
 
   await audit(actor, 'person.password', userId, null, { changed: true });
 }

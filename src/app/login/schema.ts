@@ -7,6 +7,10 @@ import { z } from 'zod';
  * همین اسکیما بعداً برای مسیرِ API هم استفاده می‌شود — یک‌بار نوشتن،
  * دو جا مصرف (ARCHITECTURE.md).
  */
+/** سقفِ طولِ شناسه و رمزِ ورود. */
+export const LOGIN_IDENTIFIER_MAX = 300;
+export const LOGIN_PASSWORD_MAX = 200;
+
 export const loginSchema = z.object({
   /**
    * ⚠️ شناسه، نه ایمیل: ورود با نامِ کاربری هم ممکن است. اینجا اول
@@ -14,8 +18,12 @@ export const loginSchema = z.object({
    * پیش از رسیدن به منطقِ ورود. تنها اعتبارسنجیِ درست در این لایه
    * «خالی نباشد» است؛ تصمیمِ واقعی در `attemptLogin` گرفته می‌شود.
    */
-  email: z.string().trim().min(1, 'ایمیل یا نام کاربری را وارد کنید'),
-  password: z.string().min(1, 'رمز عبور را وارد کنید'),
+  email: z.string().trim().min(1, 'ایمیل یا نام کاربری را وارد کنید')
+    // ⚠️ سقف: شناسهٔ چندمگابایتی به کوئری و کلیدِ شمارنده می‌رفت (۳۰۰ برای ایمیلِ بلند هم بس است).
+    .max(LOGIN_IDENTIFIER_MAX, 'ایمیل یا رمز عبور نادرست است.'),
+  password: z.string().min(1, 'رمز عبور را وارد کنید')
+    // ⚠️ سقف: argon2 روی رمزِ مگابایتی پردازنده را می‌سوزاند (DoS). پیامِ عمومی، بی سرنخ.
+    .max(LOGIN_PASSWORD_MAX, 'ایمیل یا رمز عبور نادرست است.'),
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;

@@ -44,6 +44,7 @@ const MESSAGES: Record<string, string> = {
   busy: 'یک پشتیبان‌گیری در جریان است؛ کمی بعد دوباره امتحان کنید.',
   // دانلود
   bad_password: 'رمزِ ورود درست نیست.',
+  throttled: 'تلاش‌های ناموفق زیاد شد؛ ۱۵ دقیقهٔ دیگر دوباره امتحان کنید.',
 };
 
 function explain(error: unknown, fallback: string): string {
