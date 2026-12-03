@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isMoneyKey, redactMoney } from './group-redact';
+import { isMoneyKey, redactMoney, stripMoneyKeys } from './group-redact';
 
 describe('پالایهٔ پول در گروه (۲.۵۷.۰)', () => {
   it('کلیدهای مالی را می‌شناسد و بقیه را نه', () => {
@@ -20,5 +20,12 @@ describe('پالایهٔ پول در گروه (۲.۵۷.۰)', () => {
 
   it('متنِ ساده دست نمی‌خورد', () => {
     expect(redactMoney('a comment was posted')).toBe('a comment was posted');
+  });
+
+  it('stripMoneyKeys — before/after ِ «فعالیت» برای غیرِ مدیرِ مالی', () => {
+    expect(stripMoneyKeys({ title: 'سایت', price: '5000', members: [{ userId: 3, agreedAmount: '200' }] }))
+      .toEqual({ title: 'سایت', members: [{ userId: 3 }] });
+    expect(stripMoneyKeys(null)).toBeNull();
+    expect(stripMoneyKeys(true)).toBe(true);
   });
 });

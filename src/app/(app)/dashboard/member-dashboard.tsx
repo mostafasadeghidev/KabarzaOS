@@ -13,18 +13,12 @@ import { Panel } from '@/components/page-shell';
 import { Button } from '@/components/ui/button';
 
 /**
- * بلوکِ کارفرما (کارت‌ها + جدولِ پروژه‌ها **با** قیمت / وضعیتِ پرداخت / مانده / تعدادِ تسک / پیشرفت /
- * ساعتِ تیم) — کارتِ «پروژه‌های من» در داشبوردِ تازه از آن استفاده می‌کند.
+ * بلوکِ کارفرما (کارت‌ها + جدولِ پروژه‌ها **با** قیمت / وضعیتِ پرداخت / مانده / تعدادِ تسک / پیشرفت)
+ * — «ساعتِ تیم» برای کارفرما نیست (مثلِ صفحهٔ پروژه) — کارتِ «پروژه‌های من» در داشبوردِ تازه از آن استفاده می‌کند.
  * ⚠️ نمای کاملِ قدیمیِ عضو/کارفرما (MemberDashboardView) در ۳.۱۸.۱ با «نمای قبلی» برداشته شد.
  */
 
 type MoneyLines = Array<{ currencyCode: string; total: string }>;
-
-function hours(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m === 0 ? String(h) : `${h}:${String(m).padStart(2, '0')}`;
-}
 
 const PAY_LABELS: Record<string, string> = {
   unpaid: 'پرداخت‌نشده',
@@ -97,7 +91,6 @@ export function ClientBlock({ data, unread, showUnread, money }: { data: ClientS
                 <TableHead numeric>{t('مانده')}</TableHead>
                 <TableHead numeric>{t('تعداد تسک‌ها')}</TableHead>
                 <TableHead numeric>{t('درصد پیشرفت')}</TableHead>
-                <TableHead numeric>{t('ساعت کاری تیم')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -125,7 +118,6 @@ export function ClientBlock({ data, unread, showUnread, money }: { data: ClientS
                   </TableNumericCell>
                   <TableNumericCell>{p.taskCount}</TableNumericCell>
                   <TableNumericCell>{p.percent}%</TableNumericCell>
-                  <TableNumericCell>{hours(p.teamMinutes)}</TableNumericCell>
                 </TableRow>
               ))}
             </TableBody>

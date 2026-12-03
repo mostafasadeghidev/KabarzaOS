@@ -19,7 +19,7 @@ import { createTranslator, type Translator } from '@/i18n/translate';
 import { loadMessages } from '@/i18n/server';
 import { loadActor } from '@/server/auth';
 import { linkTelegramChat } from '@/server/people/profile-service';
-import { addComment, listProjects, myTasks } from '@/server/projects/service';
+import { addComment, getTaskDetail, listProjects, myTasks } from '@/server/projects/service';
 import { reply as replyInThread } from '@/server/messaging/service';
 import { addAttachment, type UploadBlob } from '@/server/files/service';
 import { addTaskNote } from '@/server/projects/service';
@@ -1168,13 +1168,19 @@ async function projectTitle(actor: Actor, id: number): Promise<string> {
   return row?.title ?? `#${id}`;
 }
 
-/** نامِ تسک با همان احتیاط: پروژه‌اش دیده شود و اگر خصوصی است مالِ خودِ کاربر باشد. */
+/**
+ * نامِ تسک با همان گاردِ برنامه (`getTaskDetail`): پروژه دیده شود، تسکِ خصوصی
+ * فقط برای سازنده/مسئول/مدیرِ همان پروژه، و تسکِ «پنهان از کارفرما» نه برای
+ * کارفرما. ⚠️ نسخهٔ دست‌سازِ قبلی `clientHidden` را نمی‌سنجید و تسک‌های حذف‌شده
+ * را هم نام می‌برد.
+ */
 async function taskTitle(actor: Actor, id: number): Promise<string> {
-  const [t] = await db.select({ title: tasks.title, projectId: tasks.projectId, isPrivate: tasks.isPrivate, assignedTo: tasks.assignedTo, createdBy: tasks.createdBy })
-    .from(tasks).where(eq(tasks.id, id));
-  if (!t || !(await canViewProject(actor, t.projectId))) return `#${id}`;
-  if (t.isPrivate && t.assignedTo !== actor.id && t.createdBy !== actor.id && !actor.privateAccess) return `#${id}`;
-  return t.title;
+  try {
+    return (await getTaskDetail(actor, id)).task.title;
+  } catch {
+    // «ممنوع» و «یافت نشد» یکی‌اند — وجودِ تسکِ پنهان لو نمی‌رود.
+    return `#${id}`;
+  }
 }
 
 function explainError(tr: Translator, error: unknown): string {

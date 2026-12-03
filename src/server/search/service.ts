@@ -149,10 +149,21 @@ export async function search(actor: Actor, rawQuery: string): Promise<SearchHit[
   }
 
   if (can(actor, 'finance.view')) {
+    /**
+     * ⚠️ دامنهٔ حسابدار (`accountScope`): حسابدارِ محدود فقط نامِ حساب‌های
+     * اساین‌شدهٔ خودش را می‌بیند — همان مرزِ دفترکل. پیش از این نامِ همهٔ حساب‌ها
+     * از جستجو بیرون می‌آمد.
+     */
+    const { accountScope } = await import('@/server/finance/service');
+    const scope = await accountScope(actor);
     tasks.push(
       db.select({ id: accounts.id, name: accounts.name })
         .from(accounts)
-        .where(and(inArray(accounts.scope, visibleScopes(actor)), ilike(accounts.name, pattern)))
+        .where(and(
+          inArray(accounts.scope, visibleScopes(actor)),
+          ilike(accounts.name, pattern),
+          scope.seesAll ? undefined : inArray(accounts.id, scope.assignedAccountIds.length ? scope.assignedAccountIds : [-1]),
+        ))
         .orderBy(accounts.name)
         .limit(4)
         .then((rows) => rows.map((r): SearchHit => ({

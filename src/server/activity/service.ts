@@ -2,8 +2,9 @@ import { and, desc, eq, gte, inArray, lte, or, sql, type SQL } from 'drizzle-orm
 import { db } from '@/db/client';
 import { absences, auditLog, projects, tasks, users } from '@/db/schema';
 import { getSystemConfig } from '@/server/settings/system-service';
-import { can, type Actor } from '@/domain/access/permissions';
-import { ForbiddenError } from '@/domain/access/guard';
+import { can, canManageSection, type Actor } from '@/domain/access/permissions';
+import { canSeeScope, ForbiddenError } from '@/domain/access/guard';
+import { stripMoneyKeys } from '@/domain/ai/group-redact';
 import { actionLabel } from '@/domain/activity/labels';
 import {
   collectRefs, describeChanges, isSingleton, snapshotName, subjectKind, SUBJECT_LABELS,
@@ -22,6 +23,32 @@ import { namesOf } from './names';
 /** ⚠️ «فعالیت» مجوزِ خودش را دارد — دیدنِ کارِ همه، حقِ همه نیست. */
 function assertActivity(actor: Actor): void {
   if (!can(actor, 'activity.view')) throw new ForbiddenError('activity.view');
+}
+
+/**
+ * رویدادهایی که این بیننده نباید ببیند.
+ *
+ * ⚠️ «فعالیت» همهٔ audit_log را نشان می‌داد: کسی که مجوزِ «فعالیت» داشت ولی
+ * پروژهٔ خصوصی را نمی‌دید، عنوان و تغییراتِ آن را از همین‌جا می‌خواند. حالا:
+ * - پروژهٔ خصوصی (scope) و تسک‌هایش فقط برای بیننده‌ای که scope ِ خصوصی را می‌بیند؛
+ * - تسکِ خصوصی فقط برای سازنده/مسئولش یا مدیرِ بخشِ پروژه‌ها (`canSeePrivateRecord`).
+ */
+function visibilityWhere(actor: Actor): SQL | undefined {
+  const parts: SQL[] = [];
+  if (!canSeeScope(actor, 'private')) {
+    parts.push(sql`not (${auditLog.objectType} = 'project' and ${auditLog.objectId} in (
+      select ${projects.id} from ${projects} where ${projects.scope} = 'private'))`);
+    parts.push(sql`not (${auditLog.objectType} = 'task' and ${auditLog.objectId} in (
+      select ${tasks.id} from ${tasks} inner join ${projects} on ${projects.id} = ${tasks.projectId}
+      where ${projects.scope} = 'private'))`);
+  }
+  if (!canManageSection(actor, 'projects')) {
+    parts.push(sql`not (${auditLog.objectType} = 'task' and ${auditLog.objectId} in (
+      select ${tasks.id} from ${tasks} where ${tasks.isPrivate}
+        and ${tasks.createdBy} <> ${actor.id}
+        and ${tasks.assignedTo} is distinct from ${actor.id}))`);
+  }
+  return parts.length ? and(...parts) : undefined;
 }
 
 /** ⚠️ سقفِ اندازهٔ صفحه — درخواستِ ۱۰٬۰۰۰ ردیف نباید سرور را بخواباند. */
@@ -55,7 +82,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  * ۰۱:۰۰ ِ تهران مالِ همان روز است، نه دیروز.
  * ⚠️ `%` و `_` ِ کاربر فرار داده می‌شوند — «۱۰۰%» نباید همه‌چیز را بیاورد.
  */
-async function activityWhere(filter: ActivityFilter): Promise<SQL | undefined> {
+async function activityWhere(filter: ActivityFilter, moneyOk = true): Promise<SQL | undefined> {
   const parts: SQL[] = [];
   const tz = (await getSystemConfig()).timezone || 'UTC';
   const day = sql`(${auditLog.createdAt} at time zone ${tz})::date`;
@@ -69,7 +96,10 @@ async function activityWhere(filter: ActivityFilter): Promise<SQL | undefined> {
       sql`${users.name} ilike ${like}`,
       sql`${auditLog.action} ilike ${like}`,
       // نامِ عکس‌گرفته در خودِ رویداد (عنوانِ پروژهٔ حذف‌شده، نامِ شخص…).
-      sql`(coalesce(${auditLog.before}::text, '') || ' ' || coalesce(${auditLog.after}::text, '')) ilike ${like}`,
+      // ⚠️ برای غیرِ مدیرِ مالی فقط عنوان/نام — جستجو در کلِ JSON با عددِ مبلغ راهِ فرعیِ پی‌بردن به پول بود.
+      moneyOk
+        ? sql`(coalesce(${auditLog.before}::text, '') || ' ' || coalesce(${auditLog.after}::text, '')) ilike ${like}`
+        : sql`concat_ws(' ', ${auditLog.before}->>'title', ${auditLog.before}->>'name', ${auditLog.after}->>'title', ${auditLog.after}->>'name') ilike ${like}`,
       // نامِ **امروزِ** مورد — پروژه یا تسکی که بعد از رویداد تغییرِ نام داده.
       sql`(${auditLog.objectType} = 'project' and ${auditLog.objectId} in (select ${projects.id} from ${projects} where ${projects.title} ilike ${like}))`,
       sql`(${auditLog.objectType} = 'task' and ${auditLog.objectId} in (select ${tasks.id} from ${tasks} where ${tasks.title} ilike ${like}))`,
@@ -89,7 +119,9 @@ export async function listActivity(
 
   const perPage = Math.min(Math.max(1, options.perPage ?? ACTIVITY_PER_PAGE), MAX_PER_PAGE);
   const page = Math.max(1, Math.trunc(options.page ?? 1));
-  const where = await activityWhere(options);
+  const filterWhere = await activityWhere(options, can(actor, 'finance.manage'));
+  const visible = visibilityWhere(actor);
+  const where = filterWhere && visible ? and(filterWhere, visible) : filterWhere ?? visible;
 
   const [rows, totalRows] = await Promise.all([
     db
@@ -262,8 +294,18 @@ export async function getActivityEvent(actor: Actor, id: number): Promise<Activi
     })
     .from(auditLog)
     .leftJoin(users, eq(users.id, auditLog.actorId))
-    .where(eq(auditLog.id, id));
+    .where(and(eq(auditLog.id, id), visibilityWhere(actor)));
   if (!row) return null;
+
+  /**
+   * ⚠️ کلیدهای مالی (مبلغ، نرخ، قیمت، …) در before/after فقط برای مدیرِ مالی.
+   * پیش از این هر دارندهٔ «فعالیت» قیمتِ قرارداد و دستمزدِ اعضا را از دیالوگِ
+   * جزئیات می‌خواند.
+   */
+  if (!can(actor, 'finance.manage')) {
+    row.before = stripMoneyKeys(row.before);
+    row.after = stripMoneyKeys(row.after);
+  }
 
   const [[subject], names, history] = await Promise.all([
     subjectsOf([{ ...row, snapshot: snapshotName(row.before, row.after) }]),
