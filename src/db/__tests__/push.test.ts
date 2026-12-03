@@ -48,40 +48,40 @@ describe('کلیدهای VAPID', () => {
 
 describe('اشتراک', () => {
   it('ثبت، و ثبتِ دوبارهٔ همان دستگاه ردیفِ تازه نمی‌سازد', async () => {
-    await push.subscribe(as(A), sub('https://push.example/a1'));
-    await push.subscribe(as(A), sub('https://push.example/a1'));
+    await push.subscribe(as(A), sub('https://fcm.googleapis.com/fcm/send/a1'));
+    await push.subscribe(as(A), sub('https://fcm.googleapis.com/fcm/send/a1'));
     expect(await push.countSubscriptions(as(A))).toBe(1);
   });
 
   it('دستگاهی که به حسابِ دیگری رفت، به صاحبِ تازه می‌رسد', async () => {
-    await push.subscribe(as(B), sub('https://push.example/a1'));
+    await push.subscribe(as(B), sub('https://fcm.googleapis.com/fcm/send/a1'));
     expect(await push.countSubscriptions(as(A))).toBe(0);
     expect(await push.countSubscriptions(as(B))).toBe(1);
   });
 
   it('نشانیِ غیر https و کلیدِ خالی رد می‌شوند', async () => {
     await expect(push.subscribe(as(A), sub('http://evil.local/x'))).rejects.toThrow(push.PushError);
-    await expect(push.subscribe(as(A), { endpoint: 'https://push.example/z', keys: { p256dh: '', auth: '' } })).rejects.toThrow(push.PushError);
+    await expect(push.subscribe(as(A), { endpoint: 'https://fcm.googleapis.com/fcm/send/z', keys: { p256dh: '', auth: '' } })).rejects.toThrow(push.PushError);
   });
 
   it('هر کس فقط اشتراکِ خودش را خاموش می‌کند', async () => {
-    await push.unsubscribe(as(A), 'https://push.example/a1');
+    await push.unsubscribe(as(A), 'https://fcm.googleapis.com/fcm/send/a1');
     expect(await push.countSubscriptions(as(B))).toBe(1);
-    await push.unsubscribe(as(B), 'https://push.example/a1');
+    await push.unsubscribe(as(B), 'https://fcm.googleapis.com/fcm/send/a1');
     expect(await push.countSubscriptions(as(B))).toBe(0);
   });
 });
 
 describe('ارسال', () => {
   it('به همهٔ دستگاه‌های گیرنده می‌رود و دستگاهِ «رفته» پاک می‌شود', async () => {
-    await push.subscribe(as(A), sub('https://push.example/phone'));
-    await push.subscribe(as(A), sub('https://push.example/gone-laptop'));
-    await push.subscribe(as(B), sub('https://push.example/b-phone'));
+    await push.subscribe(as(A), sub('https://fcm.googleapis.com/fcm/send/phone'));
+    await push.subscribe(as(A), sub('https://fcm.googleapis.com/fcm/send/gone-laptop'));
+    await push.subscribe(as(B), sub('https://fcm.googleapis.com/fcm/send/b-phone'));
     sent.length = 0;
     await push.sendPush([{ userId: A, title: 'سلام', body: 'متن', url: '/tasks' }]);
-    expect(sent.map((s) => s.endpoint)).toEqual(['https://push.example/phone']);
+    expect(sent.map((s) => s.endpoint)).toEqual(['https://fcm.googleapis.com/fcm/send/phone']);
     expect(JSON.parse(sent[0]!.payload)).toMatchObject({ title: 'سلام', body: 'متن', url: '/tasks' });
     const left = await db.select({ e: pushSubscriptions.endpoint }).from(pushSubscriptions).where(eq(pushSubscriptions.userId, A));
-    expect(left.map((r) => r.e)).toEqual(['https://push.example/phone']);
+    expect(left.map((r) => r.e)).toEqual(['https://fcm.googleapis.com/fcm/send/phone']);
   });
 });

@@ -2,6 +2,7 @@ import { authHeaders, type ProviderId } from '@/domain/ai/providers';
 import { classifyProviderError } from '@/domain/ai/chat';
 import type { Segment } from '@/domain/ai/media';
 import type { AiSecret } from './connections';
+import { safeFetch } from './safe-fetch';
 
 /**
  * تبدیلِ پیامِ صوتیِ تلگرام به متن (۲.۱۱.۰) — با همان کلیدِ هوشِ مصنوعیِ کاربر.
@@ -46,7 +47,7 @@ export async function transcribe(secret: AiSecret, audio: Blob, filename: string
   if (opts.timed) form.append('response_format', 'verbose_json');
   let res: Response;
   try {
-    res = await fetch(`${secret.baseUrl}/audio/transcriptions`, {
+    res = await safeFetch(`${secret.baseUrl}/audio/transcriptions`, {
       method: 'POST',
       headers: authHeaders(secret.provider, secret.apiKey),
       body: form,

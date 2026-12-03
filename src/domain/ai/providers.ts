@@ -109,25 +109,77 @@ export function isSafeBaseUrl(raw: string): boolean {
   return !isPrivateAddress(host);
 }
 
+/** چهار بایتِ IPv4 ِ نقطه‌دار، یا null. */
+function parseV4(h: string): number[] | null {
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return null;
+  const bytes = m.slice(1).map(Number);
+  return bytes.every((b) => b <= 255) ? bytes : null;
+}
+
+function privateV4([a, b, c]: number[]): boolean {
+  return a === 0 || a === 10 || a === 127 || a! >= 224
+    || (a === 169 && b === 254)
+    || (a === 172 && b! >= 16 && b! <= 31)
+    || (a === 192 && b === 168)
+    || (a === 100 && b! >= 64 && b! <= 127)
+    // رزرو/مستندسازی/محک: 192.0.0/24، 192.0.2/24، 198.18/15، 198.51.100/24، 203.0.113/24
+    || (a === 192 && b === 0 && (c === 0 || c === 2))
+    || (a === 198 && (b === 18 || b === 19))
+    || (a === 198 && b === 51 && c === 100)
+    || (a === 203 && b === 0 && c === 113);
+}
+
+/**
+ * هشت گروهِ ۱۶ بیتیِ IPv6 — با `::` و چهار بایتِ IPv4 ِ پایانی — یا null.
+ * ⚠️ تجزیهٔ کامل لازم است: شکل‌های هم‌ارز (`::ffff:7f00:1`، `0:0:0:0:0:0:0:1`،
+ * `::127.0.0.1`) با چند الگوی رشته‌ای گرفته نمی‌شدند و راهِ SSRF می‌ماندند.
+ */
+function parseV6(h: string): number[] | null {
+  let s = h.split('%')[0]!; // شناسهٔ ناحیه (fe80::1%eth0)
+  let tail: number[] = [];
+  const v4 = s.match(/^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+  if (v4) {
+    const bytes = parseV4(v4[2]!);
+    if (!bytes) return null;
+    tail = [(bytes[0]! << 8) | bytes[1]!, (bytes[2]! << 8) | bytes[3]!];
+    s = v4[1]!.endsWith('::') ? v4[1]! : v4[1]!.slice(0, -1);
+  }
+  const parts = s.split('::');
+  if (parts.length > 2) return null;
+  const group = (x: string) => (x === '' ? [] : x.split(':'));
+  const head = group(parts[0]!);
+  const rest = parts.length === 2 ? group(parts[1]!) : [];
+  if ([...head, ...rest].some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  const known = head.length + rest.length + tail.length;
+  if (parts.length === 1 ? known !== 8 : known > 7) return null;
+  const zeros = new Array(8 - known).fill(0);
+  return [...head.map((g) => parseInt(g, 16)), ...zeros, ...rest.map((g) => parseInt(g, 16)), ...tail];
+}
+
 /** IP ِ خصوصی، محلی، پیوندی یا رزرو؟ (نام‌دامنه = false) */
 export function isPrivateAddress(host: string): boolean {
   const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
-    return a === 0 || a === 10 || a === 127 || a >= 224
-      || (a === 169 && b === 254)
-      || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168)
-      || (a === 100 && b >= 64 && b <= 127);
-  }
-  if (h.includes(':')) {
-    if (h === '::' || h === '::1') return true;
-    if (/^f[cd]/.test(h) || /^fe[89ab]/.test(h)) return true;
-    const mapped = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]!);
-    return false;
-  }
+  const v4 = parseV4(h);
+  if (v4) return privateV4(v4);
+  if (!h.includes(':')) return false;
+  const g = parseV6(h);
+  // نشانیِ IPv6 ِ ناخوانا امن فرض نمی‌شود.
+  if (!g) return true;
+  // ::/96 (نامشخص، loopback، IPv4-compatible) و ::ffff:0:0/96 (IPv4-mapped) — همه رد.
+  if (g.slice(0, 5).every((x) => x === 0) && (g[5] === 0 || g[5] === 0xffff)) return true;
+  // ::ffff:0:0:0/96 (SIIT)
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return true;
+  // 64:ff9b::/96 و 64:ff9b:1::/48 (NAT64) — مقصدِ واقعی IPv4 ِ درونش است؛ محافظه‌کارانه رد.
+  if (g[0] === 0x64 && g[1] === 0xff9b) return true;
+  // 100::/64 (discard)
+  if (g[0] === 0x100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+  // 2001:db8::/32 (مستندسازی)، 2001::/32 (Teredo)
+  if (g[0] === 0x2001 && (g[1] === 0xdb8 || g[1] === 0)) return true;
+  // 2002::/16 (6to4) — IPv4 ِ جاسازی‌شده در گروه‌های ۲ و ۳.
+  if (g[0] === 0x2002) return privateV4([g[1]! >> 8, g[1]! & 0xff, g[2]! >> 8, g[2]! & 0xff]);
+  // fc00::/7 (ULA)، fe80::/10 (link-local)، fec0::/10 (site-local)، ff00::/8 (multicast)
+  if ((g[0]! & 0xfe00) === 0xfc00 || (g[0]! & 0xffc0) === 0xfe80 || (g[0]! & 0xffc0) === 0xfec0 || (g[0]! & 0xff00) === 0xff00) return true;
   return false;
 }
 
