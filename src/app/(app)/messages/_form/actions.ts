@@ -116,9 +116,11 @@ export async function contactManagementAction(
   _prev: MessageState,
   formData: FormData,
 ): Promise<MessageState> {
+  const body = String(formData.get('body') ?? '');
+  if (isTooLong(body)) return { error: TEXT_TOO_LONG };
   try {
     const actor = await requireActor();
-    await contactManagement(actor, String(formData.get('body') ?? ''));
+    await contactManagement(actor, body);
     revalidatePath('/messages');
     return { ok: true, created: 1 };
   } catch (error) {

@@ -912,6 +912,8 @@ export async function messagePeer(actor: Actor, recipientId: number, body: strin
 export async function contactManagement(actor: Actor, body: string): Promise<number> {
   const text = noMentions(body).trim();
   if (text === '') throw new ForbiddenError('message.empty');
+  // همان سقفِ طولِ بقیهٔ پیام‌ها — پیش از این «پیام به مدیریت» سقف نداشت.
+  assertTextLength(text);
 
   await assertNotRateLimited(actor);
 
