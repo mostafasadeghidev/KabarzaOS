@@ -173,8 +173,9 @@ async function hasGroup(projectId: number): Promise<boolean> {
  * است عضوِ گروه باشد: عضو با نامِ نقشش («دولوپر»)، دستیارِ مدیر با همین عنوان.
  * و چون اعضا هم در گروه‌اند، نامِ کارفرما هم «کارفرما» می‌شود (قاعدهٔ عضو).
  * ⚠️ نامِ نقش به **زبانِ گروه** (۲.۴۰.۰)، نه زبانِ درخواستِ جاری.
+ * دستیارِ گروه (`server/ai/group-tools`) هم همین را به کار می‌برد.
  */
-async function groupNamer(projectId: number, tr: (s: string) => string, locale: Locale) {
+export async function groupNamer(projectId: number, tr: (s: string) => string, locale: Locale) {
   const [members, clientIds, assistants] = await Promise.all([
     db.select({ userId: projectMembers.userId, roleName: tagName(locale) }).from(projectMembers)
       .leftJoin(tags, eq(tags.id, projectMembers.roleTagId))

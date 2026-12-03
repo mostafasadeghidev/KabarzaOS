@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { redactMoney } from '@/domain/ai/group-redact';
+import { GROUP_LOCAL_READS, isGroupTool, redactForGroup } from '@/domain/ai/group-redact';
+import { checkGroupCall, runGroupRead } from './group-tools';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import type { Actor } from '@/domain/access/permissions';
@@ -191,20 +192,32 @@ async function connectTools(ctx: AgentContext) {
 
 /** خروجیِ ابزار + موفق بود؟ (`isError` ِ خودِ سرورِ MCP، ۲.۳۷.۱) */
 async function callTool(
-  client: Client, name: string, args: Record<string, unknown>, scope?: GroupScope,
+  client: Client, name: string, args: Record<string, unknown>, actor: Actor, scope?: GroupScope,
 ): Promise<{ text: string; ok: boolean }> {
   /**
-   * ⚠️ در گروه (۲.۵۷.۰) دو گاردِ کد، نه فقط دستورِ مدل: پروژهٔ دیگری خوانده
-   * نمی‌شود و هر کلیدِ مالی پیش از رسیدن به مدل از خروجی پاک می‌شود.
+   * ⚠️ در گروه، گاردِ کد، نه فقط دستورِ مدل:
+   *  · فقط ابزارهای فهرستِ سفید (`GROUP_TOOLS`) — حتی اگر مدل نامِ ابزارِ دیگری را بسازد؛
+   *  · هر شناسهٔ پروژه/تسک/بازبینی باید مالِ همین پروژه و دیدنی برای کارفرما باشد؛
+   *  · خواندنی‌ها نسخهٔ گروهی‌اند (دیدِ کارفرما، نامِ ماسک‌شده)؛
+   *  · خروجیِ هر ابزار پیش از رسیدن به مدل از کلیدِ مالی و تسکِ پنهان پاک می‌شود.
    */
-  if (scope && typeof args.project_id === 'number' && args.project_id !== scope.projectId) {
-    return { text: `Not allowed in this group: only project_id ${scope.projectId} can be used here.`, ok: false };
+  if (scope) {
+    if (!isGroupTool(name)) return { text: 'This tool is not available in a project group.', ok: false };
+    const why = await checkGroupCall(scope, name, args).catch(() => 'The tool failed.');
+    if (why) return { text: why, ok: false };
+    if (GROUP_LOCAL_READS.has(name)) {
+      try {
+        return { text: clip(redactForGroup(JSON.stringify(await runGroupRead(actor, scope, name, args))), 12_000), ok: true };
+      } catch {
+        return { text: 'Not found (or not visible in this group).', ok: false };
+      }
+    }
   }
   try {
     const result = await client.callTool({ name, arguments: args });
     const parts = (result.content as Array<{ type: string; text?: string }> | undefined) ?? [];
     const text = parts.map((p) => p.text ?? '').join('\n');
-    return { text: clip(scope ? redactMoney(text) : text, 12_000), ok: result.isError !== true };
+    return { text: clip(scope ? redactForGroup(text) : text, 12_000), ok: result.isError !== true };
   } catch {
     return { text: 'The tool failed.', ok: false };
   }
@@ -217,7 +230,13 @@ async function callTool(
  * ⚠️ از یک خطای واقعی: مدلی ضعیف شناسهٔ «۱۱» را حدس زد (پروژهٔ دیگری)، کاربر «بله» زد،
  * سرور درست رد کرد ولی ربات «✅ انجام شد» نوشت. گاردِ اصلی همچنان سرورِ MCP است.
  */
-async function precheck(actor: Actor, call: ToolCall): Promise<string | null> {
+async function precheck(actor: Actor, call: ToolCall, scope?: GroupScope): Promise<string | null> {
+  // در گروه: کارِ نوشتنی روی تسک/بازبینیِ پروژهٔ دیگر یا تسکِ پنهان اصلاً به «بله» نمی‌رسد.
+  if (scope) {
+    if (!isGroupTool(call.function.name)) return 'Not done: this tool is not available in a project group.';
+    const why = await checkGroupCall(scope, call.function.name, parseArgs(call.function.arguments)).catch(() => 'the check failed.');
+    if (why) return `Not done, nothing was shown to the user. ${why}`;
+  }
   const pid = parseArgs(call.function.arguments).project_id;
   if (typeof pid !== 'number') return null;
   if (!(await canViewProject(actor, pid))) {
@@ -274,17 +293,6 @@ function loadToolsDef(groups: string[]) {
     },
   };
 }
-
-/**
- * ابزارهایی که در گروه نیستند (۲.۳۴.۰): هر چه دادهٔ شخصی می‌خواند یا به نامِ کاربر
- * پیام می‌فرستد. فقط ابزارهای پرکاربرد + دستهٔ «پروژه‌ها».
- */
-const GROUP_HIDDEN = new Set([
-  'my_hours', 'log_hours', 'start_timer', 'stop_timer', 'list_my_reminders', 'create_reminder', 'delete_reminder',
-  'list_inbox', 'read_thread', 'reply_message', 'send_message', 'message_management', 'list_notifications',
-  'list_my_meetings', 'list_my_tasks',
-]);
-const GROUP_GROUPS = new Set(['projects']);
 
 /** پروژه‌های بازِ قابلِ‌دیدِ کاربر برای دکمه‌ها — همان فهرستِ برنامه. */
 async function projectOptions(actor: Actor) {
@@ -490,6 +498,8 @@ function groupRules(scope: GroupScope): string[] {
     `You are answering inside the Telegram group of project "${scope.projectTitle}" (project_id=${scope.projectId}). Everyone in the group reads your answer, possibly including the client.`,
     'Work on this project only; use its project_id without asking.',
     'Never share money, prices, rates, payments, hours of people or anything private in the group; if asked, tell them to ask the bot in a private chat.',
+    // یادآوری برای مدل؛ گاردِ واقعی در کد است (`group-tools`).
+    'Only this project\'s tasks and reviews that the client can see are available here; never mention task numbers, other projects or private/hidden tasks.',
   ];
 }
 
@@ -527,14 +537,8 @@ async function loop(ctx: AgentContext, messages: ChatMessage[]): Promise<AgentRe
   const conn = await connectTools(ctx);
   try {
     const destructive = (t: McpToolInfo) => (t.annotations as { destructiveHint?: boolean } | undefined)?.destructiveHint === true;
-    // ⚠️ در گروه: ابزارهای شخصی و هر دسته‌ای جز «پروژه‌ها» اصلاً به مدل داده نمی‌شوند.
-    const tools = ctx.scope
-      ? conn.tools.filter((t) => {
-        if (GROUP_HIDDEN.has(t.name)) return false;
-        const g = groupOf(t.name, destructive(t));
-        return g === null || GROUP_GROUPS.has(g);
-      })
-      : conn.tools;
+    // ⚠️ در گروه: فقط فهرستِ سفید (`GROUP_TOOLS`) به مدل داده می‌شود — نه فهرستِ سیاه.
+    const tools = ctx.scope ? conn.tools.filter((t) => isGroupTool(t.name)) : conn.tools;
     const writable = new Set(tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name));
     // ابزارِ حساس (`destructiveHint`) در تلگرام با هشدارِ پررنگ تأیید می‌گیرد.
     const risky = new Set(tools.filter(destructive).map((t) => t.name));
@@ -597,12 +601,12 @@ async function loop(ctx: AgentContext, messages: ChatMessage[]): Promise<AgentRe
       }
       const writes = calls.filter((c) => writable.has(c.function.name));
       for (const call of calls.filter((c) => !writable.has(c.function.name) && c.function.name !== PICK_PROJECT && c.function.name !== LOAD_TOOLS)) {
-        messages.push({ role: 'tool', tool_call_id: call.id, content: (await callTool(conn.client, call.function.name, parseArgs(call.function.arguments), ctx.scope)).text });
+        messages.push({ role: 'tool', tool_call_id: call.id, content: (await callTool(conn.client, call.function.name, parseArgs(call.function.arguments), ctx.actor, ctx.scope)).text });
       }
       // شناسهٔ حدسی یا پروژهٔ بی‌دسترسی ← به مدل برمی‌گردد، نه به دکمهٔ «بله».
       const valid: ToolCall[] = [];
       for (const call of writes) {
-        const why = await precheck(ctx.actor, call);
+        const why = await precheck(ctx.actor, call, ctx.scope);
         if (why) messages.push({ role: 'tool', tool_call_id: call.id, content: why });
         else valid.push(call);
       }
@@ -705,7 +709,7 @@ export async function resolvePending(userId: number, id: string, approve: boolea
   let failed = 0;
   try {
     for (const c of calls) {
-      const out = await callTool(conn.client, c.function.name, parseArgs(c.function.arguments), ctx.scope);
+      const out = await callTool(conn.client, c.function.name, parseArgs(c.function.arguments), ctx.actor, ctx.scope);
       if (!out.ok) failed++;
       messages.push({ role: 'tool', tool_call_id: c.id, content: out.text });
     }
