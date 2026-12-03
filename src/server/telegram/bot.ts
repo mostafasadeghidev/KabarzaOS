@@ -50,7 +50,7 @@ import { clock, imageMessage, parseLoomUrl, quotedVoiceMessage, videoMessage, wi
 import { downloadSmall, extractVideo, extractVideoBytes, loomVideo, type ExtractedVideo } from '@/server/ai/media';
 import {
   bullet, bulletHtml, clip, code, dueHtml, esc, heading, hint, hm, HTML, isParseError, mdToHtml,
-  moreHtml, NL, splitHtml, stripHtml, subline, truncateHtml, whenHtml,
+  moreHtml, NL, splitHtml, stripHtml, subline, truncateHtml, whenHtml, wrapLongLines,
 } from './format';
 
 /**
@@ -1283,7 +1283,13 @@ const ARG_LABELS: Record<string, string> = {
   start_seconds: 'لحظهٔ ویدیو', end_seconds: 'تا لحظهٔ', video_url: 'لینکِ ویدیو', source: 'منبع', attach: 'پیوست', area: 'بخش',
 };
 
-async function describeArgs(actor: Actor, tr: Translator, args: Record<string, unknown>): Promise<string[]> {
+/**
+ * ابزارهای پیام: متنِ پیام در تأیید **کامل** نشان داده می‌شود — کاربر باید دقیقاً همان چیزی
+ * را تأیید کند که فرستاده می‌شود (تا ۵۰۰۰ نویسه؛ `send` متنِ بلند را چند تکه می‌کند).
+ */
+const FULL_TEXT_TOOLS = new Set(['send_message', 'reply_message', 'message_management']);
+
+async function describeArgs(actor: Actor, tr: Translator, args: Record<string, unknown>, fullText = false): Promise<string[]> {
   const lines: string[] = [];
   const pid = typeof args.project_id === 'number' ? args.project_id : null;
   // «• برچسب: <b>مقدار</b>» — مقدار پررنگ تا پیش از «بله» با یک نگاه دیده شود.
@@ -1307,7 +1313,7 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
     const label = ARG_LABELS[k] ? tr(ARG_LABELS[k]!) : k;
     // ثانیهٔ ویدیو ← «۱:۲۴»، نه «84».
     const value = k.endsWith('_seconds') && typeof v === 'number' ? clock(v) : String(typeof v === 'object' ? JSON.stringify(v) : v);
-    lines.push(row(label, clip(value, 300)));
+    lines.push(row(label, fullText && k === 'text' ? wrapLongLines(value) : clip(value, 300)));
   }
   return lines;
 }
@@ -1319,7 +1325,7 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
 async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args: Record<string, unknown> }>): Promise<string[]> {
   if (items.length === 1) {
     const [only] = items;
-    return [`🛠 ${esc(who.tr(WRITE_TITLES[only!.tool] ?? only!.tool))}`, ...(await describeArgs(who.actor, who.tr, only!.args))];
+    return [`🛠 ${esc(who.tr(WRITE_TITLES[only!.tool] ?? only!.tool))}`, ...(await describeArgs(who.actor, who.tr, only!.args, FULL_TEXT_TOOLS.has(only!.tool)))];
   }
   const lines: string[] = [];
   const pid = items[0]!.args.project_id;
@@ -1329,7 +1335,8 @@ async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args
   for (const [i, item] of items.entries()) {
     const label = String(item.args.title ?? item.args.text ?? item.args.name ?? '').trim();
     const at = typeof item.args.start_seconds === 'number' ? ` · ⏱ ${clock(item.args.start_seconds)}` : '';
-    lines.push(`${i + 1}. ${esc(who.tr(WRITE_TITLES[item.tool] ?? item.tool))}${label ? `: <b>${esc(clip(label, 120))}</b>` : ''}${at}`);
+    const shown = FULL_TEXT_TOOLS.has(item.tool) ? wrapLongLines(label) : clip(label, 120);
+    lines.push(`${i + 1}. ${esc(who.tr(WRITE_TITLES[item.tool] ?? item.tool))}${shown ? `: <b>${esc(shown)}</b>` : ''}${at}`);
   }
   return lines;
 }
@@ -2177,12 +2184,14 @@ let commandsRegistered = false;
 
 export async function handleUpdate(update: TgUpdate): Promise<void> {
   if (typeof update?.update_id !== 'number' || seen.has(update.update_id)) return;
+  // ⚠️ پیش از هر await: تلگرام همان به‌روزرسانی را دوباره می‌فرستد و اولین بار (ثبتِ دستورها)
+  // فاصله‌ای بود که نسخهٔ دوم هم از گاردِ بالا رد می‌شد و دو بار پردازش می‌شد.
+  seen.add(update.update_id);
   if (!commandsRegistered) {
     // یک بار در هر فرایند — منوی «/» ِ تلگرام به زبانِ پیش‌فرضِ سامانه.
     commandsRegistered = true;
     await registerCommands().catch(() => {});
   }
-  seen.add(update.update_id);
   if (seen.size > 2000) seen.delete(seen.values().next().value as number);
   try {
     if (update.message) await onMessage(update.message);
