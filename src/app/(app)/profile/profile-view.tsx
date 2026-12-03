@@ -19,6 +19,7 @@ import {
 import { EMAIL_CATEGORIES } from '@/domain/notifications/gateway';
 import { allTimezones, type TelegramState } from '@/domain/people/profile';
 import { BankCard } from './bank-card';
+import { AccountEmailField, SignOutEverywhere } from './account-security';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Input } from '@/components/ui/input';
@@ -201,10 +202,7 @@ export function ProfileView({ data }: { data: ProfileData }) {
                 <FieldLabel htmlFor="acc-name">{tr("نام")}</FieldLabel>
                 <Input id="acc-name" name="name" defaultValue={data.name} required />
               </Field>
-              <Field>
-                <FieldLabel htmlFor="acc-email">{tr("ایمیل")}</FieldLabel>
-                <Input id="acc-email" name="email" type="email" defaultValue={data.email} required />
-              </Field>
+              <AccountEmailField initial={data.email} />
               <Field>
                 <FieldLabel htmlFor="acc-phone">{tr("تلفن")}</FieldLabel>
                 <Input id="acc-phone" name="phone" defaultValue={data.phone} />
@@ -334,16 +332,16 @@ export function ProfileView({ data }: { data: ProfileData }) {
             <Field>
               <FieldLabel htmlFor="pw-next">{tr("رمزِ تازه")}</FieldLabel>
               <PasswordInput
-                id="pw-next" name="next" minLength={8}
+                id="pw-next" name="next" minLength={10}
                 autoComplete="new-password" required
-                placeholder={tr("دستِ‌کم ۸ نویسه")}
+                placeholder={tr("دستِ‌کم ۱۰ نویسه")}
               />
             </Field>
 
             <Field>
               <FieldLabel htmlFor="pw-repeat">{tr("تکرارِ رمزِ تازه")}</FieldLabel>
               <PasswordInput
-                id="pw-repeat" name="repeat" minLength={8}
+                id="pw-repeat" name="repeat" minLength={10}
                 autoComplete="new-password" required
               />
             </Field>
@@ -352,6 +350,7 @@ export function ProfileView({ data }: { data: ProfileData }) {
               <Submit>{tr("تغییرِ رمز")}</Submit>
             </div>
           </form>
+          <SignOutEverywhere />
         </Panel>
       )}
 

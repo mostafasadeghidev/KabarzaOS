@@ -15,6 +15,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'view_as.stop': 'برگشت از دیدن به‌جای کاربر',
   'auth.reset_requested': 'درخواستِ بازنشانیِ رمز',
   'auth.password_reset': 'تعیینِ رمز از راهِ لینک',
+  'auth.sign_out_all': 'خروج از همهٔ دستگاه‌ها',
   'profile.password': 'تغییرِ رمزِ خود',
   'person.password': 'تعیینِ رمز برای فرد',
   'company.update': 'ویرایشِ مشخصاتِ شرکت',

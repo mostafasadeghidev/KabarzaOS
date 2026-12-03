@@ -4,12 +4,13 @@ import { db } from '@/db/client';
 import { auditLog, users } from '@/db/schema';
 import { canSignIn, type MemberState } from '@/domain/people/offboarding';
 import {
-  checkResetToken, hashResetToken, inviteMailLines, newResetToken, resetExpiry, resetMailLines,
+  checkResetToken, emailChangedMailLines, hashResetToken, inviteMailLines, newResetToken, resetExpiry, resetMailLines,
   roleLabelFor,
 } from '@/domain/auth/reset';
 import { checkPasswordPolicy, hashPassword } from '@/domain/auth/password';
 import { mailEnabled, sendMail } from '@/server/mail/transport';
 import { findUserByIdentifier } from '@/server/auth/identify';
+import { revokeAllAccess } from '@/server/auth/revoke';
 import { getCompany } from '@/server/people/profile-service';
 import { getT } from '@/i18n/server';
 import type { Actor, Role } from '@/domain/access/permissions';
@@ -110,6 +111,8 @@ export async function completePasswordReset(token: string, password: string, now
     sessionsValidAfter: wholeSecondNow(now),
     updatedAt: now,
   }).where(eq(users.id, user.id));
+  // …و توکن‌های MCP، اتصال‌های وب و پیوندِ تلگرام هم (`revokeAllAccess`).
+  await revokeAllAccess(user.id, now);
   await db.insert(auditLog).values({
     actorType: 'user', actorId: user.id, action: 'auth.password_reset', objectType: 'user', objectId: user.id,
   });
@@ -139,4 +142,15 @@ export async function sendInvite(actor: Actor, userId: number, role: Role, isNew
     after: { role, isNew, sent },
   });
   return sent ? 'sent' : 'no_mail';
+}
+
+/**
+ * خبرِ تغییرِ ایمیلِ ورود به نشانیِ قبلی — از همان ترابریِ ایمیلِ بازنشانی.
+ * ⚠️ بی SMTP بی‌صدا هیچ؛ هرگز throw نمی‌کند که ذخیرهٔ پروفایل را بشکند.
+ */
+export async function notifyEmailChanged(previous: string, next: string): Promise<boolean> {
+  if (!previous.includes('@') || !(await mailEnabled())) return false;
+  const t = await getT();
+  const mail = emailChangedMailLines({ site: await siteName(), newEmail: next }, t);
+  return sendMail(previous, mail.subject, mail.body).catch(() => false);
 }

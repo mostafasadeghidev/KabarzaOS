@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { reissueSession, requireActor } from '@/server/auth';
 import { disconnectTelegram, saveBankInfo, saveCompany, saveNotifyPrefs, saveTimezone, startTelegramLink,
   tryConnectTelegram, changeMyPassword, PasswordError, updateMyProfile, ProfileValidationError, saveTelegramPrefs,
+  signOutEverywhere,
 } from '@/server/people/profile-service';
 import { removeAvatar, setAvatar } from '@/server/files/service';
 import { ForbiddenError } from '@/domain/access/guard';
@@ -207,10 +208,11 @@ export async function completeTelegramAction(): Promise<ProfileState> {
   }
 }
 
-const PASSWORD_MESSAGE: Record<string, string> = {
+const PASSWORD_MESSAGES: Record<string, string> = {
   wrong_current: 'رمزِ فعلی درست نیست.',
-  too_short: 'رمزِ تازه دستِ‌کم ۸ نویسه باشد.',
+  too_short: 'رمزِ تازه دستِ‌کم ۱۰ نویسه باشد.',
   too_common: 'این رمز خیلی پرتکرار است؛ یکی دیگر انتخاب کنید.',
+  throttled: 'تلاش‌های ناموفق زیاد شد؛ ۱۵ دقیقهٔ دیگر دوباره امتحان کنید.',
 };
 
 /**
@@ -235,33 +237,58 @@ export async function changePasswordAction(
     await reissueSession(actor.id);
   } catch (error) {
     if (error instanceof PasswordError) {
-      return { error: PASSWORD_MESSAGE[error.reason] ?? 'رمز عوض نشد.' };
+      return { error: PASSWORD_MESSAGES[error.reason] ?? 'رمز عوض نشد.' };
     }
     return { error: 'رمز عوض نشد.' };
   }
 
   revalidatePath('/profile');
-  return { message: 'رمزِ ورود عوض شد؛ دستگاه‌های دیگر از حساب بیرون رفتند.' };
+  return { message: 'رمزِ ورود عوض شد؛ دستگاه‌های دیگر، توکن‌های MCP و اتصالِ تلگرام قطع شدند.' };
 }
 
-/** نام، ایمیل و تلفنِ خودم. */
+const ACCOUNT_MESSAGES: Record<ProfileValidationError['code'], string> = {
+  name: 'نام الزامی است.',
+  email: 'ایمیل معتبر نیست.',
+  email_taken: 'این ایمیل قبلاً ثبت شده است.',
+  wrong_password: 'برای تغییرِ ایمیل، رمزِ فعلی را درست بنویسید.',
+  password_needed: 'برای تغییرِ ایمیل اول از تبِ «رمزِ ورود» یک رمز بگذارید.',
+  throttled: 'تلاش‌های ناموفق زیاد شد؛ ۱۵ دقیقهٔ دیگر دوباره امتحان کنید.',
+};
+
+/**
+ * نام، ایمیل و تلفنِ خودم.
+ * ⚠️ تغییرِ ایمیل رمزِ فعلی می‌خواهد (`currentPassword`، فقط وقتی ایمیل عوض شده).
+ */
 export async function saveAccountAction(_prev: ProfileState, formData: FormData): Promise<ProfileState> {
   try {
     await updateMyProfile(await requireActor(), {
       name: String(formData.get('name') ?? ''),
       email: String(formData.get('email') ?? ''),
       phone: String(formData.get('phone') ?? ''),
+      currentPassword: String(formData.get('currentPassword') ?? ''),
     });
   } catch (error) {
-    if (error instanceof ProfileValidationError) {
-      if (error.code === 'email_taken') return { error: 'این ایمیل قبلاً ثبت شده است.' };
-      if (error.code === 'email') return { error: 'ایمیل معتبر نیست.' };
-      return { error: 'نام الزامی است.' };
-    }
+    if (error instanceof ProfileValidationError) return { error: ACCOUNT_MESSAGES[error.code] };
     return { error: message(error) };
   }
   revalidatePath('/', 'layout');
   return { message: 'مشخصات ذخیره شد.' };
+}
+
+/**
+ * «خروج از همهٔ دستگاه‌ها» — همهٔ نشست‌ها، توکن‌های MCP، اتصال‌های وب و پیوندِ
+ * تلگرام بسته می‌شوند؛ همین مرورگر کوکیِ تازه می‌گیرد و می‌ماند.
+ */
+export async function signOutEverywhereAction(): Promise<ProfileState> {
+  try {
+    const actor = await requireActor();
+    await signOutEverywhere(actor);
+    await reissueSession(actor.id);
+  } catch (error) {
+    return { error: message(error) };
+  }
+  revalidatePath('/profile');
+  return { message: 'از همهٔ دستگاه‌های دیگر خارج شدید.' };
 }
 
 /** تصویرِ پروفایلِ خودم. */

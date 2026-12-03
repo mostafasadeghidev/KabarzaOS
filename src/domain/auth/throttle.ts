@@ -16,9 +16,18 @@ export interface FailureStore {
   recentFailures(key: string, now?: number): number;
   recordFailure(key: string, now?: number): void;
   clear(key: string): void;
+  /** شمارِ کلیدهای در حافظه — برای آزمونِ سقف. */
+  size(): number;
 }
 
-export function createFailureStore(windowMs = LOGIN_WINDOW_MS): FailureStore {
+/**
+ * سقفِ کلیدهای شمرده‌شده در حافظه.
+ * ⚠️ بی سقف، رگباری از شناسه‌ها/IP های ساختگی Map را بی‌نهایت بزرگ می‌کرد (هر
+ * کلید تا وقتی دوباره خوانده نمی‌شد هرگز پاک نمی‌شد) — نشتِ حافظهٔ فرایند.
+ */
+export const FAILURE_STORE_MAX_KEYS = 10_000;
+
+export function createFailureStore(windowMs = LOGIN_WINDOW_MS, maxKeys = FAILURE_STORE_MAX_KEYS): FailureStore {
   const hits = new Map<string, number[]>();
   const prune = (key: string, now: number): number[] => {
     const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
@@ -26,11 +35,56 @@ export function createFailureStore(windowMs = LOGIN_WINDOW_MS): FailureStore {
     else hits.set(key, list);
     return list;
   };
+  /** پیش از افزودنِ کلیدِ تازه: اول کهنه‌ها جارو، اگر باز پر بود قدیمی‌ترین‌ها بیرون. */
+  const makeRoom = (now: number) => {
+    if (hits.size < maxKeys) return;
+    for (const key of [...hits.keys()]) prune(key, now);
+    // ترتیبِ Map ترتیبِ درج است؛ کلیدی که دوباره نوشته شود به ته می‌رود (پایینِ recordFailure).
+    for (const key of hits.keys()) {
+      if (hits.size < maxKeys) break;
+      hits.delete(key);
+    }
+  };
   return {
     recentFailures: (key, now = Date.now()) => prune(key, now).length,
-    recordFailure: (key, now = Date.now()) => { hits.set(key, [...prune(key, now), now]); },
+    recordFailure: (key, now = Date.now()) => {
+      const list = [...prune(key, now), now];
+      hits.delete(key);
+      makeRoom(now);
+      hits.set(key, list);
+    },
     clear: (key) => { hits.delete(key); },
+    size: () => hits.size,
   };
+}
+
+/** کلیدِ «تأییدِ دوبارهٔ رمز» ِ یک کاربر (تغییرِ رمز/ایمیل، دانلودِ پشتیبان). */
+export function reauthKey(userId: number): string {
+  return `reauth:${userId}`;
+}
+
+export type GatedResult = 'ok' | 'wrong' | 'throttled';
+
+/**
+ * سنجشِ رمز پشتِ شمارندهٔ شکست — برای «تأییدِ دوبارهٔ رمز» در نشستِ باز.
+ *
+ * ⚠️ پیش از این نشستِ دزدیده‌شده می‌توانست بی‌حساب رمز را حدس بزند (هر حدس یک
+ * argon2 و هیچ مانعی). بعد از سقف، حتی رمزِ درست هم سنجیده نمی‌شود تا پنجره بگذرد.
+ */
+export async function gatedVerify(
+  store: FailureStore,
+  key: string,
+  verify: () => Promise<boolean>,
+  max: number = LOGIN_MAX_FAILURES,
+  now: number = Date.now(),
+): Promise<GatedResult> {
+  if (store.recentFailures(key, now) >= max) return 'throttled';
+  if (await verify()) {
+    store.clear(key);
+    return 'ok';
+  }
+  store.recordFailure(key, now);
+  return 'wrong';
 }
 
 /**

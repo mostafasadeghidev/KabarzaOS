@@ -79,6 +79,29 @@ export function inviteMailLines(
 }
 
 /** متنِ ایمیلِ «رمزم را فراموش کرده‌ام». */
+/**
+ * خبرِ «ایمیلِ ورود عوض شد» به نشانیِ **قبلی** — اگر صاحبِ حساب خودش نبوده، تنها
+ * راهی است که بفهمد. ⚠️ نشانیِ تازه کامل نمی‌آید (فقط دامنه و حرفِ اول) تا نامهٔ
+ * جامانده در صندوقِ قدیمی نشانیِ تازه را لو ندهد.
+ */
+export function emailChangedMailLines(input: { site: string; newEmail: string }, t: Translate): { subject: string; body: string } {
+  return {
+    subject: t('ایمیلِ ورودِ حسابِ شما عوض شد — {site}', { site: input.site }),
+    body: [
+      t('ایمیلِ ورودِ حسابِ شما به {email} تغییر کرد.', { email: maskEmail(input.newEmail) }),
+      '',
+      t('اگر این کار را خودتان نکرده‌اید، فوراً با مدیرِ سامانه تماس بگیرید.'),
+    ].join('\n'),
+  };
+}
+
+/** «ali@example.com» ← «a***@example.com». */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) return '***';
+  return `${email[0]}***${email.slice(at)}`;
+}
+
 export function resetMailLines(input: { site: string; link: string }, t: Translate): { subject: string; body: string } {
   return {
     subject: t('بازنشانیِ رمزِ عبور — {site}', { site: input.site }),

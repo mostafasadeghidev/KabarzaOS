@@ -10,6 +10,7 @@ import {
   adoptDeviceTimezone, getAccountInfo, ProfileValidationError, saveTimezone, updateMyProfile,
 } from '@/server/people/profile-service';
 import { removeAvatar } from '@/server/files/service';
+import { hashPassword } from '@/domain/auth/password';
 import { ForbiddenError } from '@/domain/access/guard';
 import type { Actor, Permission } from '@/domain/access/permissions';
 
@@ -72,7 +73,16 @@ describe('حسابِ خودم — پورتِ پنلِ «حساب»', () => {
     const me = actor({ id: SELF });
     expect(await getAccountInfo(me)).toMatchObject({ username: 'me', phone: '0912', avatarFileId: null });
 
-    await updateMyProfile(me, { name: 'خودِ تازه', email: 'Me2@Test.local', phone: '0999' });
+    // ⚠️ تغییرِ ایمیل رمزِ فعلی می‌خواهد (ممیزیِ ۲۰۲۶-۱۲)؛ کاربرِ بی‌رمز اول رمز می‌گذارد.
+    await expect(updateMyProfile(me, { name: 'خودِ تازه', email: 'Me2@Test.local', phone: '0999' }))
+      .rejects.toMatchObject({ code: 'password_needed' });
+    await db.update(users).set({ passwordHash: await hashPassword('self-pass-12345') }).where(eq(users.id, SELF));
+    await expect(updateMyProfile(me, { name: 'خودِ تازه', email: 'Me2@Test.local', phone: '0999', currentPassword: 'wrong-pass' }))
+      .rejects.toMatchObject({ code: 'wrong_password' });
+    // نام/تلفن بی تغییرِ ایمیل رمز نمی‌خواهد.
+    await updateMyProfile(me, { name: 'خودم', email: 'me@t', phone: '0912' });
+
+    await updateMyProfile(me, { name: 'خودِ تازه', email: 'Me2@Test.local', phone: '0999', currentPassword: 'self-pass-12345' });
     const [row] = await db.select().from(users).where(eq(users.id, SELF));
     expect(row!.name).toBe('خودِ تازه');
     expect(row!.email).toBe('me2@test.local');
@@ -81,7 +91,7 @@ describe('حسابِ خودم — پورتِ پنلِ «حساب»', () => {
 
   it('⚠️ ایمیلِ حسابِ دیگری (بی‌اعتنا به حروف) و ایمیلِ نامعتبر رد می‌شوند', async () => {
     const me = actor({ id: SELF });
-    await expect(updateMyProfile(me, { name: 'x', email: 'other@test.local', phone: '' }))
+    await expect(updateMyProfile(me, { name: 'x', email: 'other@test.local', phone: '', currentPassword: 'self-pass-12345' }))
       .rejects.toMatchObject({ code: 'email_taken' });
     await expect(updateMyProfile(me, { name: 'x', email: 'not-an-email', phone: '' }))
       .rejects.toBeInstanceOf(ProfileValidationError);
