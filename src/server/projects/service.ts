@@ -4,7 +4,7 @@ import { tagName } from '@/db/tag-name';
 import { alias } from 'drizzle-orm/pg-core';
 import { deleteProjectGroupsTx } from '@/server/messaging/groups';
 import { currentLocale, getT } from '@/i18n/server';
-import { notInArray, and, eq, inArray, isNull, asc, like, or, sql } from 'drizzle-orm';
+import { notInArray, and, eq, inArray, isNotNull, isNull, asc, like, or, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import {
   attachments, comments, ledger, notifications, paymentRequests, projectClients, projectMembers,
@@ -20,7 +20,7 @@ import { excerptWords, openThreads } from '@/domain/dashboard/focus';
 /** برچسبِ کنارِ نامِ مدیران در فهرستِ «تخصیص به». */
 const MANAGER_ROLE_LABEL = 'مدیریت';
 import { handoverPlan, tasksToAutoAssign } from '@/domain/projects/role-assignment';
-import { isDoneStatus, statusForDependency, tasksToRelease } from '@/domain/projects/dependency';
+import { isDoneStatus, statusForDependency, tasksToRelease, wouldCycle } from '@/domain/projects/dependency';
 import { diffMembers, planAddMember, type MemberInput } from '@/domain/projects/members';
 import { storedPayType, unifyPayTypes, type PayType } from '@/domain/projects/pay-type';
 import {
@@ -2385,7 +2385,18 @@ async function dependencyDone(dependsOn: number | null): Promise<boolean | null>
 async function validDependency(projectId: number, dependsOn: number | null, selfId: number | null): Promise<number | null> {
   if (!dependsOn || dependsOn === selfId) return null;
   const dep = await repo.getTask(dependsOn);
-  return dep && dep.projectId === projectId ? dep.id : null;
+  if (!dep || dep.projectId !== projectId) return null;
+  /*
+   * ⚠️ چرخه رد می‌شود (ممیزیِ ۲۰۲۶-۱۲): «الف منتظرِ ب» وقتی ب (مستقیم یا با واسطه) منتظرِ الف است،
+   * هر دو را تا ابد در صف نگه می‌داشت. زنجیره فقط در همین پروژه است — یک کوئری.
+   */
+  if (selfId !== null) {
+    const chain = await db.select({ id: tasks.id, dependsOn: tasks.dependsOn }).from(tasks)
+      .where(and(eq(tasks.projectId, projectId), isNull(tasks.deletedAt), isNotNull(tasks.dependsOn)));
+    const parent = new Map(chain.map((r) => [r.id, r.dependsOn]));
+    if (wouldCycle(selfId, dep.id, (id) => parent.get(id))) throw new ForbiddenError('task.dependency_cycle');
+  }
+  return dep.id;
 }
 
 /** گزینه‌های فرمِ تسک — مسئول، وضعیت، اولویت. */
@@ -3018,6 +3029,12 @@ export async function deleteTask(actor: Actor, taskId: number): Promise<number> 
     .where(eq(tasks.id, taskId));
 
   await audit(actor, 'task.delete', task.projectId, task, null);
+  /*
+   * ⚠️ تسک‌هایی که در صفِ همین تسک بودند آزاد می‌شوند (ممیزیِ ۲۰۲۶-۱۲) — همان کارِ «تمام شدنِ»
+   * وابستگی. پیش از این با حذف تا ابد «در نوبت» می‌ماندند. `dependsOn` پاک نمی‌شود تا تاریخچه
+   * بماند؛ وابستگیِ حذف‌شده همه‌جا «بی‌وابستگی» حساب می‌شود (`repo.getTask` حذف‌شده نمی‌دهد).
+   */
+  await releaseDependents(actor, taskId, task.projectId);
   return task.projectId;
 }
 

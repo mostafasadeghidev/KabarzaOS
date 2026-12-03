@@ -18,5 +18,15 @@
     "fr": "Réunion mise à jour : {title}",
     "pt": "Reunião atualizada: {title}",
     "tr": "Toplantı güncellendi: {title}"
+  },
+  "این وابستگی چرخه می‌سازد: آن تسک خودش منتظرِ همین تسک است.": {
+    "en": "This dependency creates a loop: that task is itself waiting on this one.",
+    "ar": "هذه التبعية تُنشئ حلقة: تلك المهمة تنتظر هذه المهمة نفسها.",
+    "ckb": "ئەم پەیوەستبوونە بازنە دروست دەکات: ئەو ئەرکە خۆی چاوەڕێی ئەم ئەرکەیە.",
+    "de": "Diese Abhängigkeit erzeugt eine Schleife: Jene Aufgabe wartet selbst auf diese.",
+    "es": "Esta dependencia crea un ciclo: esa tarea ya está esperando a esta.",
+    "fr": "Cette dépendance crée une boucle : cette tâche attend elle-même celle-ci.",
+    "pt": "Esta dependência cria um ciclo: essa tarefa já está à espera desta.",
+    "tr": "Bu bağımlılık döngü oluşturur: o görev zaten bu görevi bekliyor."
   }
 }

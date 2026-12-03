@@ -165,6 +165,13 @@ export async function updateTaskAction(_prev: TaskFormState, formData: FormData)
   } catch (error) {
     const rejected = mediaError(error);
     if (rejected) return { error: rejected, values };
+    if (error instanceof FrozenProjectError) {
+      return { error: 'این پروژه بایگانی/بسته است و تغییر نمی‌پذیرد.', values };
+    }
+    // ⚠️ وابستگیِ چرخه‌ای پیامِ خودش را دارد، نه «اجازه ندارید» (ممیزیِ ۲۰۲۶-۱۲).
+    if (error instanceof ForbiddenError && error.required === 'task.dependency_cycle') {
+      return { error: 'این وابستگی چرخه می‌سازد: آن تسک خودش منتظرِ همین تسک است.', values };
+    }
     if (error instanceof ForbiddenError) return { error: 'اجازهٔ ویرایشِ تسک ندارید.', values };
     return { error: 'تغییرات ذخیره نشد.', values };
   }
