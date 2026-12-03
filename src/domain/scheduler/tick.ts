@@ -24,10 +24,15 @@ export const NUDGE_YESTERDAY_HOUR = 10;
  */
 export const TIMER_REMIND_MINUTES = 240;
 
-/** روزهای نگهداریِ داده‌های موقت — پورتِ `run_cleanup()`. */
+/**
+ * روزهای نگهداریِ داده‌های موقت — پورتِ `run_cleanup()`.
+ *
+ * ⚠️ جلسه‌ها اینجا نیستند (ممیزیِ ۲۰۲۶-۱۲): پیش از این جلسه‌های کهنه‌تر از ۷ روز هر شب پاک
+ * می‌شدند و تبِ «جلسه‌ها» ی پروژه هیچ تاریخچه‌ای نداشت. جلسه سابقهٔ کار است، نه دادهٔ موقت؛
+ * فقط یادآورهای شخصی پاک می‌شوند.
+ */
 export const RETENTION_DAYS = {
   reminders: 7,
-  meetings: 7,
   absences: 30,
   notifications: 30,
   activity: 90,

@@ -83,6 +83,8 @@ export async function addClientAction(_prev: CardActionState, formData: FormData
     const actor = await requireActor();
     await addProjectClient(actor, projectId, userId);
   } catch (error) {
+    // کاربرِ بیرون از استخرِ کارفرمایان — «اجازه ندارید» گمراه‌کننده بود.
+    if (error instanceof ForbiddenError && error.required === 'client.invalid') return { error: 'کارفرما اضافه نشد.' };
     if (error instanceof ForbiddenError) return { error: 'اجازهٔ افزودنِ کارفرما ندارید.' };
     return { error: 'کارفرما اضافه نشد.' };
   }

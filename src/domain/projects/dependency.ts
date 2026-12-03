@@ -85,3 +85,28 @@ export function tasksToRelease(
     statusTagId: ready,
   };
 }
+
+/**
+ * آیا «`selfId` وابسته به `dependsOn`» چرخه می‌سازد؟ (ممیزیِ ۲۰۲۶-۱۲)
+ *
+ * زنجیرهٔ وابستگی از `dependsOn` به بالا دنبال می‌شود (`parentOf(id)` = وابستگیِ همان تسک)؛ اگر به
+ * خودِ تسک برسد، چرخه است: الف منتظرِ ب، ب منتظرِ الف — هیچ‌کدام هرگز از صف بیرون نمی‌آمد.
+ * ⚠️ سقفِ گام‌ها جلوی حلقهٔ بی‌پایان روی دادهٔ خرابِ قدیمی را می‌گیرد؛ زنجیرهٔ خرابی که خودِ
+ * تسک در آن نیست، چرخهٔ «این» ویرایش نیست.
+ */
+export function wouldCycle(
+  selfId: number,
+  dependsOn: number,
+  parentOf: (id: number) => number | null | undefined,
+  maxSteps = 1000,
+): boolean {
+  let current: number | null | undefined = dependsOn;
+  const seen = new Set<number>();
+  for (let step = 0; current && step < maxSteps; step += 1) {
+    if (current === selfId) return true;
+    if (seen.has(current)) return false;
+    seen.add(current);
+    current = parentOf(current);
+  }
+  return false;
+}

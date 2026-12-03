@@ -3,7 +3,8 @@ import { currentActor } from '@/server/auth';
 import { getWeek } from '@/server/availability/service';
 import { leaveTargets, listAbsences } from '@/server/availability/absence-service';
 import { getSystemConfig } from '@/server/settings/system-service';
-import { weekdayIndex, weekOrder, type Slot } from '@/domain/availability/weekly';
+import { weekOrder, type Slot } from '@/domain/availability/weekly';
+import { localNowFor } from '@/server/time/today';
 import { AvailabilityView } from '../activity/availability-view';
 import { AbsencePanel } from '../activity/absence-panel';
 import { primeTranslations, t } from '@/i18n/server';
@@ -29,8 +30,9 @@ export default async function MySchedulePage() {
   const actor = await currentActor();
   if (!actor) redirect('/login');
 
-  const now = new Date();
-  const today = now.toISOString().slice(0, 10);
+  // ⚠️ «امروز» در منطقهٔ کاربر، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const local = await localNowFor(actor);
+  const today = local.date;
   const [mineMap, system, myAbsences, targets] = await Promise.all([
     getWeek(actor.id),
     getSystemConfig(),
@@ -59,7 +61,7 @@ export default async function MySchedulePage() {
           // ⚠️ ترتیبِ ستون‌ها از تنظیماتِ سامانه — نه ثابتِ «شنبه».
           order: weekOrder(system.weekStart),
           // روزِ امروز از **سرور** — تا نشانِ «امروز» در هیدریشن نپرد.
-          today: weekdayIndex(now),
+          today: local.weekday,
         }}
       />
       </div>

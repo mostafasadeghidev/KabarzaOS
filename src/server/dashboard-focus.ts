@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db/client';
@@ -47,9 +48,11 @@ export interface FocusData {
 export async function getFocusList(
   actor: Actor,
   view: FocusView,
-  today: string = new Date().toISOString().slice(0, 10),
+  todayArg?: string,
 ): Promise<FocusData> {
   assertCanView(actor, 'projects');
+  // ⚠️ «امروز» ِ بیننده، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲) — ددلاینِ امروز «گذشته» دیده نشود.
+  const today = todayArg ?? await todayFor(actor);
   const [t, locale] = await Promise.all([getT(), currentLocale()]);
 
   const rows = await db

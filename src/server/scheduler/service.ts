@@ -1,7 +1,8 @@
-import { and, eq, gte, inArray, isNotNull, lt, lte, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq, gte, inArray, isNotNull, isNull, lte, lt, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import {
-  absences, auditLog, availabilitySlots, meetingAttendees, meetings, reminders, schedulerStamps, timelogs, userRoles, users, workTimers,
+  absences, auditLog, availabilitySlots, meetingAttendees, meetings, projects, reminders, schedulerStamps, timelogs, userRoles, users, workTimers,
 } from '@/db/schema';
 import { notify, purgeOld } from '@/server/notifications/service';
 import { purgeMessages } from '@/server/messaging/service';
@@ -53,16 +54,25 @@ async function writeStamp(key: string, value: string): Promise<void> {
  * ۴ دقیقه کهنه‌تر است (تیکِ قبلی وسطِ کار مُرده) گرفته می‌شود — کمتر از فاصلهٔ ۵ دقیقه‌ایِ cron.
  */
 const TICK_LEASE = 'tick:lease';
-async function claimTick(now: Date): Promise<boolean> {
+/**
+ * ⚠️ مقدارِ قفل یک نشانِ یکتای همین تیک است (ممیزیِ ۲۰۲۶-۱۲): پیش از این آزادسازی بی‌شرط بود؛
+ * تیکی که بیش از ۴ دقیقه طول کشید و قفلش را تیکِ دیگری گرفت، در پایان قفلِ **آن** تیک را پاک
+ * می‌کرد و تیکِ سوم هم‌زمان راه می‌افتاد.
+ */
+async function claimTick(now: Date): Promise<string | null> {
+  const token = `${now.toISOString()}#${randomUUID()}`;
   const rows = await db.execute(sql`
-    insert into scheduler_stamps (key, value, updated_at) values (${TICK_LEASE}, ${now.toISOString()}, now())
+    insert into scheduler_stamps (key, value, updated_at) values (${TICK_LEASE}, ${token}, now())
     on conflict (key) do update set value = excluded.value, updated_at = now()
       where scheduler_stamps.updated_at < now() - interval '4 minutes'
     returning key`);
-  return (rows as unknown as unknown[]).length > 0;
+  return (rows as unknown as unknown[]).length > 0 ? token : null;
 }
-async function releaseTick(): Promise<void> {
-  await db.delete(schedulerStamps).where(eq(schedulerStamps.key, TICK_LEASE)).catch(() => undefined);
+async function releaseTick(token: string): Promise<void> {
+  // فقط قفلِ خودِ همین تیک — اگر تیکِ دیگری قفلِ کهنه را گرفته، دست نمی‌خورد.
+  await db.delete(schedulerStamps)
+    .where(and(eq(schedulerStamps.key, TICK_LEASE), eq(schedulerStamps.value, token)))
+    .catch(() => undefined);
 }
 
 export interface TickReport {
@@ -124,6 +134,22 @@ async function runReminders(now: Date): Promise<number> {
     const due = dueOffsets(row, now);
     if (due.length === 0) continue;
 
+    /*
+     * ⚠️ مهر **پیش از** ارسال (ممیزیِ ۲۰۲۶-۱۲) — همان قاعدهٔ تلنگرِ ساعت: ارسال چند ثانیه طول
+     * می‌کشد و اگر وسطش خطا می‌داد یا تیکِ دیگری می‌رسید، همان یادآور دوباره فرستاده می‌شد.
+     * فهرستِ فرستاده‌شده‌ها در همان پاس به‌روز می‌شود، وگرنه دو فاصله که هم‌زمان سررسیده‌اند در
+     * تیکِ بعدی دوباره می‌سوزند.
+     */
+    const merged = [...new Set([...(row.sentOffsets ?? []), ...due])];
+    const allLeads = row.leadMinutes?.length ? row.leadMinutes : [0];
+    await db.update(reminders)
+      .set({
+        sentOffsets: merged,
+        isSent: allLeads.every((l) => merged.includes(l)),
+        updatedAt: new Date(),
+      })
+      .where(eq(reminders.id, row.id));
+
     for (const lead of due) {
       await notify([row.userId], {
         type: 'reminder',
@@ -136,18 +162,6 @@ async function runReminders(now: Date): Promise<number> {
       });
       sent += 1;
     }
-
-    // ⚠️ فهرستِ فرستاده‌شده‌ها در همان پاس به‌روز می‌شود، وگرنه دو فاصله که
-    // هم‌زمان سررسیده‌اند در تیکِ بعدی دوباره می‌سوزند.
-    const merged = [...new Set([...(row.sentOffsets ?? []), ...due])];
-    const allLeads = row.leadMinutes?.length ? row.leadMinutes : [0];
-    await db.update(reminders)
-      .set({
-        sentOffsets: merged,
-        isSent: allLeads.every((l) => merged.includes(l)),
-        updatedAt: new Date(),
-      })
-      .where(eq(reminders.id, row.id));
   }
   return sent;
 }
@@ -169,14 +183,27 @@ async function runMeetingSoon(now: Date): Promise<number> {
       location: meetings.location, createdBy: meetings.createdBy,
     })
     .from(meetings)
+    // ⚠️ جلسهٔ پروژهٔ حذف‌شده یادآوری نمی‌گیرد (ممیزیِ ۲۰۲۶-۱۲) — جلسهٔ بی‌پروژه می‌ماند.
+    .leftJoin(projects, eq(projects.id, meetings.projectId))
     .where(and(
       eq(meetings.reminded, false),
       gte(meetings.meetAt, grace),
       lte(meetings.meetAt, soon),
+      isNull(projects.deletedAt),
     ));
 
   let sent = 0;
   for (const meeting of rows) {
+    /*
+     * ⚠️ مهر **پیش از** ارسال و به شکلِ «برداشتنِ» اتمی (ممیزیِ ۲۰۲۶-۱۲): فقط اگر هنوز
+     * `reminded=false` است؛ اگر اجرای دیگری زودتر برداشته، این یکی نمی‌فرستد. مهر حتی وقتی
+     * شرکت‌کننده‌ای نیست هم زده می‌شود، وگرنه هر تیک دوباره همین جلسه را وارسی می‌کند.
+     */
+    const claimed = await db.update(meetings).set({ reminded: true, updatedAt: new Date() })
+      .where(and(eq(meetings.id, meeting.id), eq(meetings.reminded, false)))
+      .returning({ id: meetings.id });
+    if (claimed.length === 0) continue;
+
     const attendees = await db.select({ userId: meetingAttendees.userId })
       .from(meetingAttendees).where(eq(meetingAttendees.meetingId, meeting.id));
     // R-MEET-04 — سازنده هم یادآوری می‌گیرد؛ او هم باید حاضر شود.
@@ -195,11 +222,6 @@ async function runMeetingSoon(now: Date): Promise<number> {
       });
       sent += 1;
     }
-
-    // ⚠️ مهر حتی وقتی شرکت‌کننده‌ای نیست هم زده می‌شود، وگرنه هر تیک
-    // دوباره همین جلسه را وارسی می‌کند.
-    await db.update(meetings).set({ reminded: true, updatedAt: new Date() })
-      .where(eq(meetings.id, meeting.id));
   }
   return sent;
 }
@@ -328,7 +350,8 @@ async function runTimelogNudges(now: Date): Promise<number> {
  * ------------------------------------------------------------------ */
 
 async function runCleanup(now: Date): Promise<boolean> {
-  const today = now.toISOString().slice(0, 10);
+  // ⚠️ «امروز» ِ برنامه، نه UTC (ممیزیِ ۲۰۲۶-۱۲) — مرزِ روز با نیمه‌شبِ منطقهٔ سامانه.
+  const today = localParts(now, (await getSystemConfig()).timezone).date;
   if (!shouldRunCleanup(await readStamp('cleanup'), today)) return false;
 
   // ⚠️ مهر **پیش از** اجرا زده می‌شود تا خطای وسطِ کار حلقه نسازد.
@@ -342,9 +365,7 @@ async function runCleanup(now: Date): Promise<boolean> {
   await db.delete(reminders).where(
     lt(reminders.remindAt, new Date(`${retentionCutoff(now, RETENTION_DAYS.reminders)}T00:00:00Z`)),
   );
-  await db.delete(meetings).where(
-    lt(meetings.meetAt, new Date(`${retentionCutoff(now, RETENTION_DAYS.meetings)}T00:00:00Z`)),
-  );
+  // ⚠️ جلسه‌ها دیگر پاک نمی‌شوند (ممیزیِ ۲۰۲۶-۱۲) — تاریخچهٔ تبِ «جلسه‌ها» ی پروژه؛ ببینید RETENTION_DAYS.
   await db.delete(absences).where(
     lt(absences.toDate, retentionCutoff(now, RETENTION_DAYS.absences)),
   );
@@ -492,7 +513,8 @@ export async function runTick(now = new Date()): Promise<TickReport> {
     evenings: 0, quietDigests: 0, newMail: 0, billing: 0,
   };
   // تیکِ دیگری در جریان است (مثلاً لحظهٔ استقرار) ← هیچ کاری نکن؛ تیکِ بعدی ۵ دقیقهٔ دیگر.
-  if (!await claimTick(now)) return { ...report, skipped: true };
+  const lease = await claimTick(now);
+  if (!lease) return { ...report, skipped: true };
   try {
 
     const jobs: Array<[keyof TickReport, () => Promise<number | boolean>]> = [
@@ -524,7 +546,7 @@ export async function runTick(now = new Date()): Promise<TickReport> {
     await writeStamp('last_tick', now.toISOString());
     return report;
   } finally {
-    await releaseTick();
+    await releaseTick(lease);
   }
 }
 
@@ -534,7 +556,8 @@ export async function runTick(now = new Date()): Promise<TickReport> {
  * در داشبورد و گزارش‌ها دیده می‌شود. ⚠️ مهرِ روز: تیکِ ۵ دقیقه‌ای فقط یک بار کار می‌کند.
  */
 async function runRecurringBilling(now: Date): Promise<number> {
-  const day = now.toISOString().slice(0, 10);
+  // «امروز» در منطقهٔ سامانه — همان قاعدهٔ پاک‌سازی.
+  const day = localParts(now, (await getSystemConfig()).timezone).date;
   if (await readStamp('billing:sync') === day) return 0;
   const { syncAllRecurringPrices } = await import('@/server/projects/billing');
   const count = await syncAllRecurringPrices();

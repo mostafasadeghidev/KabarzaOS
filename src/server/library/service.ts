@@ -15,7 +15,7 @@ import {
   type LibraryStatus, type LibrarySuggestionStatus, type SuggestedContent, type SuggestionPart,
 } from '@/domain/library/model';
 import {
-  canInteractWithProject, canViewProject, managedOfficeProjectIds, membershipProjectIds,
+  assertNotFrozen, canInteractWithProject, canViewProject, FrozenProjectError, managedOfficeProjectIds, membershipProjectIds,
 } from '@/server/projects/authority';
 import { discardUploads, removeFiles, storeUploads, type UploadBlob } from '@/server/files/service';
 import { notify } from '@/server/notifications/service';
@@ -35,7 +35,7 @@ import { ownerIds } from '@/server/notifications/audience';
 export class LibraryError extends Error {
   constructor(readonly code:
     | 'not_found' | 'forbidden' | 'installed' | 'bad_project' | 'archived'
-    | 'can_edit' | 'note_required' | 'no_change' | 'decided' | 'bad_version' | EntryError) {
+    | 'can_edit' | 'note_required' | 'no_change' | 'decided' | 'bad_version' | 'frozen' | EntryError) {
     super(`library: ${code}`);
     this.name = 'LibraryError';
   }
@@ -53,7 +53,21 @@ export const LIBRARY_MESSAGES: Record<LibraryError['code'], string> = {
   no_change: 'چیزی عوض نشده است.',
   decided: 'این پیشنهاد پیش از این بررسی شده است.',
   bad_version: 'این مورد نمی‌تواند نسخهٔ تازهٔ خودش یا نسخهٔ تازه‌ترِ خودش باشد.',
+  frozen: 'این پروژه بایگانی/بسته است و تغییر نمی‌پذیرد.',
 };
+
+/**
+ * پروژهٔ بایگانی/بسته نصب، نسخهٔ جدا و برداشتن نمی‌پذیرد (ممیزیِ ۲۰۲۶-۱۲) — همان گاردِ
+ * `assertNotFrozen` ِ بقیهٔ نوشتن‌های پروژه؛ مدیرِ بخشِ پروژه‌ها مثلِ همه‌جا معاف است.
+ */
+async function assertInstallable(actor: Actor, projectId: number): Promise<void> {
+  try {
+    await assertNotFrozen(projectId, actor);
+  } catch (error) {
+    if (error instanceof FrozenProjectError) throw new LibraryError('frozen');
+    throw error;
+  }
+}
 
 function assertUse(actor: Actor): void {
   if (!canUseLibrary(actor)) throw new LibraryError('forbidden');
@@ -1263,6 +1277,7 @@ export async function installOnProject(
   valuesNote = '',
 ): Promise<number> {
   await assertWorkOn(actor, projectId);
+  await assertInstallable(actor, projectId);
   const entry = await loadEntry(entryId);
   if (entry.archivedAt) throw new LibraryError('archived');
   const needed = await requiresClosure(entryId);
@@ -1302,6 +1317,7 @@ async function assertChangeInstall(actor: Actor, install: { entryId: number; pro
 export async function updateInstall(actor: Actor, installId: number, note: string, valuesNote: string): Promise<void> {
   const install = await loadInstall(installId);
   await assertChangeInstall(actor, install);
+  await assertInstallable(actor, install.projectId);
   await db.update(libraryProjects).set({
     note: note.trim().slice(0, 500), valuesNote: valuesNote.trim().slice(0, 2000), updatedAt: new Date(),
   }).where(eq(libraryProjects.id, installId));
@@ -1310,6 +1326,7 @@ export async function updateInstall(actor: Actor, installId: number, note: strin
 export async function removeInstall(actor: Actor, installId: number): Promise<void> {
   const install = await loadInstall(installId);
   await assertChangeInstall(actor, install);
+  await assertInstallable(actor, install.projectId);
   await db.delete(libraryProjects).where(eq(libraryProjects.id, installId));
   await audit(actor, 'library.uninstall', install.entryId, { projectId: install.projectId }, null);
 }
@@ -1323,6 +1340,7 @@ export async function removeInstall(actor: Actor, installId: number): Promise<vo
  */
 export async function forkForProject(actor: Actor, entryId: number, projectId: number): Promise<number> {
   await assertWorkOn(actor, projectId);
+  await assertInstallable(actor, projectId);
   const source = await loadEntry(entryId);
   const [project] = await db.select({ title: projects.title }).from(projects).where(eq(projects.id, projectId));
   if (!project) throw new LibraryError('not_found');

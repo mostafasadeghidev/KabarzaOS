@@ -1,3 +1,4 @@
+import { systemToday } from '@/server/time/today';
 import { tagName } from '@/db/tag-name';
 import { currentLocale } from '@/i18n/server';
 import { asc, and, desc, eq, inArray, isNull, ne, sql, or, gte, lte } from 'drizzle-orm';
@@ -31,6 +32,15 @@ import { openThreads } from '@/domain/dashboard/focus';
 function listSeparator(locale: string): string {
   return ['fa', 'ar', 'ckb'].includes(locale) ? '، ' : ', ';
 }
+
+/**
+ * «تسکِ تمام‌شده» در SQL — همان `isDoneStatus` ِ دامنه: پرچمِ بسته **یا** گروهِ `complete`
+ * (ممیزیِ ۲۰۲۶-۱۲). پیش از این چند پرس‌وجو فقط گروه را می‌دیدند و تسکی با وضعیتِ «بسته» ِ
+ * بیرون از گروهِ complete هم «باز» بود (واگذاریِ خودکار، صندوق) و هم در گزارش «انجام‌شده» نبود.
+ * ⚠️ فقط در پرس‌وجویی که `tags` را روی وضعیتِ تسک جوین کرده.
+ */
+export const TASK_DONE_SQL = sql`(coalesce(${tags.isClosed}, false) or coalesce(${tags.statusGroup}, '') = 'complete')`;
+
 export interface ProjectListRow {
   /** بسته‌بودنِ وضعیت — برای `isOpenProject`. */
   isClosed: boolean | null;
@@ -175,7 +185,7 @@ export async function listProjects(
     .select({
       projectId: tasks.projectId,
       total: sql<number>`count(*)::int`,
-      done: sql<number>`count(*) filter (where coalesce(${tags.statusGroup}, '') = 'complete')::int`,
+      done: sql<number>`count(*) filter (where ${TASK_DONE_SQL})::int`,
     })
     .from(tasks)
     .leftJoin(tags, eq(tags.id, tasks.statusTagId))
@@ -305,7 +315,11 @@ export async function listProjects(
     kidsByParent.set(r.parentId, list);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  /*
+   * ⚠️ «امروز» ِ برنامه (منطقهٔ سامانه)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲): در تهران از نیمه‌شب
+   * تا ۳:۳۰ صبح ددلاینِ دیروز هنوز «گذشته» دیده نمی‌شد. ددلاینِ پروژه مشترکِ تیم است، پس منطقهٔ سامانه.
+   */
+  const today = await systemToday();
 
   // ⚠️ خودِ خلاصه (قیمت و پرداختی‌ها) از فهرست بیرون می‌ماند؛ فقط «سبک شده؟» (۲.۵۷.۰).
   return rows.map(({ lightenSummary, ...r }) => ({
@@ -1534,7 +1548,7 @@ export async function openTasksForUser(userId: number, scopes: Array<'company' |
       visibleToUserSql(userId),
       isNull(tasks.deletedAt),
       inArray(projects.scope, scopes),
-      sql`coalesce(${tags.statusGroup}, '') <> 'complete'`,
+      sql`not ${TASK_DONE_SQL}`,
       notBlockedOnProjectSql(userId),
     ))
     .orderBy(priority.sortOrder, desc(tasks.id));
@@ -1647,7 +1661,7 @@ export async function roleHoldersFor(projectIds: number[]) {
 
 /**
  * تسک‌های **بازِ** یک پروژه با نقش‌هایشان — برای واگذاریِ خودکار.
- * «باز» یعنی وضعیتش در گروهِ `complete` نیست و حذف نشده.
+ * «باز» یعنی تمام‌شده نیست (`TASK_DONE_SQL`: بسته یا گروهِ complete) و حذف نشده.
  */
 export async function openTasksWithRoles(projectId: number) {
   const rows = await db
@@ -1663,7 +1677,7 @@ export async function openTasksWithRoles(projectId: number) {
     .where(and(
       eq(tasks.projectId, projectId),
       isNull(tasks.deletedAt),
-      sql`coalesce(${tags.statusGroup}, '') <> 'complete'`,
+      sql`not ${TASK_DONE_SQL}`,
     ));
   return rows;
 }
@@ -1854,7 +1868,7 @@ export async function taskProgressFor(projectId: number): Promise<{ done: number
   const rows = await db
     .select({
       total: sql<number>`count(*)::int`,
-      done: sql<number>`count(*) filter (where coalesce(${tags.statusGroup}, '') = 'complete')::int`,
+      done: sql<number>`count(*) filter (where ${TASK_DONE_SQL})::int`,
     })
     .from(tasks)
     .leftJoin(tags, eq(tags.id, tasks.statusTagId))

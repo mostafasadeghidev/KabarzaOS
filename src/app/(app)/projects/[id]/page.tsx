@@ -1,3 +1,4 @@
+import { todayFor } from '@/server/time/today';
 import Link from 'next/link';
 import { projectCodeOf } from '@/domain/projects/task-ref';
 import { UserName } from '@/components/user-avatar';
@@ -78,6 +79,8 @@ export default async function ProjectDetailPage({
 
   const actor = await currentActor();
   if (!actor) redirect('/login');
+  // ⚠️ «امروز» ِ بیننده (منطقهٔ خودش)، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const todayLocal = await todayFor(actor);
 
   const query = await searchParams;
   const id = Number((await params).id);
@@ -173,7 +176,7 @@ export default async function ProjectDetailPage({
         members.filter((m) => unitUserIds.has(m.userId))
           .map((m) => [m.userId, { id: m.userId, name: m.userName ?? `#${m.userId}` }]),
       ).values()],
-      today: new Date().toISOString().slice(0, 10),
+      today: todayLocal,
     };
   } catch { /* نه عضو است نه مدیر — تب دیده نمی‌شود. */ }
 
@@ -284,7 +287,7 @@ export default async function ProjectDetailPage({
   // رشته‌های بازِ کامنت — همان شمارشی که داشبورد دارد (`countOpenThreads`).
   const openComments = countOpenThreads(detail.comments);
   // متای جزئیات — پورتِ `kteam-detail-meta`.
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayLocal;
   const daysLeft = project.deadline
     ? Math.floor((Date.parse(project.deadline) - Date.parse(todayIso)) / 86_400_000)
     : null;
@@ -338,7 +341,7 @@ export default async function ProjectDetailPage({
               roleTags: formOptions.roleTags,
               canUsePrivate: formOptions.canUsePrivate,
               canEditMoney: canSeeAgreedAmounts,
-              today: new Date().toISOString().slice(0, 10),
+              today: todayLocal,
             }}
             project={{
               id: project.id,

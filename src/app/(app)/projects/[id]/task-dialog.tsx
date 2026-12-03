@@ -6,6 +6,7 @@ import { UserAvatar, UserName } from '@/components/user-avatar';
 import Link from 'next/link';
 
 import { useActionState, useEffect, useState, useTransition } from 'react';
+import { useKeepOnError } from '@/components/use-keep-on-error';
 import { useFormStatus } from 'react-dom';
 import { ArrowLeft, Clapperboard, EyeOff, Lock, Pencil, Share2, Trash2, Package } from 'lucide-react';
 import { formatTimestamp } from '@/domain/files/video';
@@ -53,8 +54,10 @@ function when(value: Date | string | null | undefined, tz: string): string {
   return formatDateTime(value, tz);
 }
 
-function SubmitButton({ label, busy }: { label: string; busy: string }) {
-  const { pending } = useFormStatus();
+function SubmitButton({ label, busy, pending: isPending }: { label: string; busy: string; pending?: boolean }) {
+  const status = useFormStatus();
+  // فرمِ «پاک‌نشو» (useKeepOnError) وضعیت را از useActionState می‌دهد.
+  const pending = isPending ?? status.pending;
   return (
     <Button type="submit" size="sm" disabled={pending}>
       {pending ? <><Spinner />{busy}</> : label}
@@ -88,9 +91,15 @@ function TaskDialogBody({
   const [editing, setEditing] = useState(false);
   const [deleting, startDelete] = useTransition();
 
-  const [saveState, saveAction] = useActionState<TaskFormState, FormData>(updateTaskAction, {});
+  const [saveState, saveAction, saving] = useActionState<TaskFormState, FormData>(updateTaskAction, {});
   useActionToast(saveState, { success: 'تغییرات ذخیره شد.' });
-  const [noteState, noteAction] = useActionState<TaskFormState, FormData>(addTaskNoteAction, {});
+  const [noteState, noteAction, noting] = useActionState<TaskFormState, FormData>(addTaskNoteAction, {});
+  /*
+   * ⚠️ ویرایش و یادداشت با خطا پاک نمی‌شوند (ممیزیِ ۲۰۲۶-۱۲): پیش از این React فرم را پس از هر
+   * اکشن reset می‌کرد و ویرایش‌ها/متن و پیوستِ یادداشت با خطای سرور از دست می‌رفت.
+   */
+  const saveKeep = useKeepOnError(saveAction, saveState, (s) => !!s.ok);
+  const noteKeep = useKeepOnError(noteAction, noteState, (s) => !!s.ok);
 
   // هر بار که تسکِ دیگری باز می‌شود از نو بارگذاری می‌کنیم.
   useEffect(() => {
@@ -401,7 +410,7 @@ function TaskDialogBody({
             )}
 
             {editing && options && (
-              <form action={saveAction} className="grid gap-3 rounded-lg bg-muted/60 p-3">
+              <form ref={saveKeep.ref} onSubmit={saveKeep.onSubmit} className="grid gap-3 rounded-lg bg-muted/60 p-3">
                 <input type="hidden" name="taskId" value={task.id} />
 
                 <Field>
@@ -466,7 +475,13 @@ function TaskDialogBody({
                       value={assignee}
                       onChange={setAssignee}
                       placeholder={t("نامِ عضو را تایپ کنید…")}
+                      // ⚠️ مسئول و نقش تصمیمِ مدیر است؛ سازندهٔ غیرمدیر عوضش می‌کرد، ذخیره نمی‌شد و فقط
+                      // اعلانِ گمراه‌کننده می‌رفت (ممیزیِ ۲۰۲۶-۱۲). سرور هم نادیده‌اش می‌گیرد.
+                      disabled={!canManage}
                     />
+                    {!canManage && (
+                      <p className="text-xs text-muted-foreground">{tr('فقط مدیرِ پروژه مسئول و نقش را عوض می‌کند.')}</p>
+                    )}
                   </Field>
 
                   {/*
@@ -480,6 +495,12 @@ function TaskDialogBody({
                       {assignee.id !== null ? (
                         <p className="flex h-9 items-center text-xs text-muted-foreground">
                           {tr("به شخص سپرده شده — نقش لازم نیست")}
+                        </p>
+                      ) : !canManage ? (
+                        <p className="flex h-9 items-center text-xs text-muted-foreground">
+                          {roleTagIds.length > 0
+                            ? options.roles.filter((r) => roleTagIds.includes(r.id)).map((r) => r.name).join(tr('، '))
+                            : '—'}
                         </p>
                       ) : (
                         <SearchableMultiSelect
@@ -572,7 +593,7 @@ function TaskDialogBody({
                   <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>
                     {t("انصراف")}
                   </Button>
-                  <SubmitButton label={t("ذخیرهٔ تغییرات")} busy={t('در حالِ ذخیره…')} />
+                  <SubmitButton label={t("ذخیرهٔ تغییرات")} busy={t('در حالِ ذخیره…')} pending={saving} />
                 </div>
               </form>
             )}
@@ -614,7 +635,8 @@ function TaskDialogBody({
               */}
               {(data?.detail.canInteract ?? true) && (
               <form
-                action={noteAction}
+                ref={noteKeep.ref}
+                onSubmit={noteKeep.onSubmit}
                 className="grid gap-2"
                 onInput={(e) => setNoteHasText(noteText(e.currentTarget) !== '')}
                 onReset={() => setNoteHasText(false)}
@@ -630,7 +652,7 @@ function TaskDialogBody({
                 {noteState.error && <p className="text-xs text-destructive">{tr(noteState.error)}</p>}
                 {noteReady && (
                   <div data-tour="task-note-send" className="flex justify-end">
-                    <SubmitButton label={t("ارسال")} busy={t('در حال ارسال…')} />
+                    <SubmitButton label={t("ارسال")} busy={t('در حال ارسال…')} pending={noting} />
                   </div>
                 )}
               </form>

@@ -73,3 +73,27 @@ describe('tasksToRelease', () => {
     expect(tasksToRelease([{ id: 10, statusTagId: 2 }], without).taskIds).toEqual([]);
   });
 });
+
+describe('wouldCycle — وابستگیِ چرخه‌ای (ممیزیِ ۲۰۲۶-۱۲)', () => {
+  // ۲ منتظرِ ۱، ۳ منتظرِ ۲
+  const parent = new Map<number, number | null>([[1, null], [2, 1], [3, 2]]);
+  const parentOf = (id: number) => parent.get(id) ?? null;
+
+  it('۱ وابسته به ۳ چرخه است (۳ ← ۲ ← ۱)', async () => {
+    const { wouldCycle } = await import('../dependency');
+    expect(wouldCycle(1, 3, parentOf)).toBe(true);
+    expect(wouldCycle(1, 2, parentOf)).toBe(true);
+  });
+
+  it('وابستگیِ بی‌چرخه پذیرفته است', async () => {
+    const { wouldCycle } = await import('../dependency');
+    expect(wouldCycle(3, 1, parentOf)).toBe(false);
+    expect(wouldCycle(4, 3, parentOf)).toBe(false);
+  });
+
+  it('دادهٔ خرابِ قدیمی (چرخه‌ای که خودِ تسک در آن نیست) حلقهٔ بی‌پایان نمی‌سازد', async () => {
+    const { wouldCycle } = await import('../dependency');
+    const broken = new Map<number, number>([[5, 6], [6, 5]]);
+    expect(wouldCycle(9, 5, (id) => broken.get(id))).toBe(false);
+  });
+});

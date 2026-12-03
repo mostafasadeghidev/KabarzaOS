@@ -61,9 +61,11 @@ function trendLine(delta: number, unit: string): string {
 }
 
 export function DashboardV2({
-  data, inbox, approveStatusId, returnStatusId, canReports, userId, extra = [],
+  data, inbox, approveStatusId, returnStatusId, canReports, userId, extra = [], todayIso,
 }: {
   userId: number;
+  /** «امروز» ِ بیننده از سرور (منطقهٔ خودش) — نه UTC. */
+  todayIso: string;
   /** کارت‌های تازهٔ مدیر (extra-widgets.tsx) — پول، حقوق، تمدید، QA، دسترسی، پشتیبان. */
   extra?: WidgetDef[];
   data: Dash;
@@ -85,7 +87,6 @@ export function DashboardV2({
   push(risk.reviewStuck, 'amber', <Clock className="size-4" />);
   push(risk.stalled, 'gray', <TrendingDown className="size-4" />);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
   const byDay = new Map<string, typeof inbox.week>();
   for (const w of inbox.week) byDay.set(w.date, [...(byDay.get(w.date) ?? []), w]);
   const dayLabel = (d: string) => {

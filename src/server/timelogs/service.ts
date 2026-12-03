@@ -1,3 +1,4 @@
+import { zoneFor } from '@/server/time/today';
 import { and, desc, eq, gte, inArray, isNull, sql, ilike, lte, or, SQL } from 'drizzle-orm';
 import { assertNotFrozen } from '@/server/projects/authority';
 import { db } from '@/db/client';
@@ -11,7 +12,6 @@ import {
   DAY_MINUTES, elapsedMinutes, isEditable, logInputError, mergeDescriptions, planStop, resumeStartedAt,
   toDateString, type PendingTimer, type RunningTimer,
 } from '@/domain/timelogs/timer';
-import { getSystemConfig } from '@/server/settings/system-service';
 
 /**
  * منطقهٔ زمانیِ ثبتِ ساعتِ این کاربر (۳.۲۵.۱) — همان قاعدهٔ نمایشِ تاریخ در کلِ برنامه
@@ -22,8 +22,8 @@ import { getSystemConfig } from '@/server/settings/system-service';
  * گذاشته، کارِ ساعتِ ۲۳ ِ خودش را روی «فردا» ِ تهران ثبت می‌کرد.
  */
 export async function logZoneFor(actor: Actor): Promise<string> {
-  const [row] = await db.select({ tz: users.timezone }).from(users).where(eq(users.id, actor.id));
-  return row?.tz || (await getSystemConfig()).timezone || 'UTC';
+  // همان قاعده، از تابعِ واحد (ممیزیِ ۲۰۲۶-۱۲) — منطقهٔ نامعتبر هم کنار می‌رود.
+  return zoneFor(actor);
 }
 
 /** «امروز» ِ همین کاربر — برای صفحه‌ها، فرم‌ها و سنجشِ «تاریخِ آینده». */

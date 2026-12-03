@@ -22,6 +22,7 @@ import { dayWindow, localParts } from '@/domain/scheduler/tick';
 import { format, type Currency } from '@/domain/money/money';
 import { telegramCredentials } from '@/server/settings/telegram-service';
 import { HTML, isParseError, stripHtml } from '@/server/telegram/format';
+import { TASK_DONE_SQL } from '@/server/projects/repository';
 
 /**
  * گزارشِ روزانه — خلاصهٔ گروهیِ یک روز به کانالِ تیم.
@@ -76,6 +77,22 @@ async function reportTranslator(locale?: string | null): Promise<Translator> {
 /** بخش‌های پولی — فقط برای گیرنده‌ای که بخشِ مالی را می‌بیند (۲.۱۶.۲). */
 const MONEY_SECTIONS = new Set(['incoming', 'payouts', 'expenses']);
 
+/**
+ * شناسهٔ تسک‌هایی که در این بازه وضعیتشان به «تمام‌شده» رفت — از `audit_log`.
+ * `task.status` (از ۲۰۲۶-۱۲ با `taskId`) و `task.update` ِ فرمِ ویرایش (`before.id`).
+ */
+function doneTaskIdsBetween(start: Date, end: Date) {
+  return sql`(
+    select coalesce((a.after ->> 'taskId')::bigint, (a.before ->> 'id')::bigint)
+    from audit_log a
+    join tags s on s.id = (a.after ->> 'statusTagId')::bigint
+    where a.action in ('task.status', 'task.update')
+      and a.created_at >= ${start} and a.created_at <= ${end}
+      and (coalesce(s.is_closed, false) or coalesce(s.status_group, '') = 'complete')
+      and (a.before ->> 'statusTagId') is distinct from (a.after ->> 'statusTagId')
+  )`;
+}
+
 async function collect(date: string, t: Translator): Promise<ReportSections> {
   // پورتِ افزونه: «همان روز» به وقتِ **سامانه**، نه UTC — پرداختِ نزدیکِ نیمه‌شب به روزِ درست می‌افتد.
   const timezone = (await getSystemConfig()).timezone || 'UTC';
@@ -113,14 +130,19 @@ async function collect(date: string, t: Translator): Promise<ReportSections> {
       .where(eq(projectPayments.paidAt, date))
       .orderBy(projectPayments.id),
 
+    /*
+     * ⚠️ «انجام‌شده‌های امروز» از رویدادِ **تغییرِ وضعیت** (ممیزیِ ۲۰۲۶-۱۲)، نه `tasks.updated_at`:
+     * پیش از این هر ویرایشِ امروزِ تسکی که ماه‌ها پیش تمام شده بود (عنوان، ددلاین، یادداشت) آن را دوباره
+     * در «انجام‌شده‌های امروز» می‌آورد. حالا: امروز وضعیتش به یک وضعیتِ «تمام‌شده» رفته و هنوز
+     * تمام‌شده است. «تمام‌شده» = بسته یا گروهِ complete (`TASK_DONE_SQL`).
+     */
     db.select({ title: tasks.title, projectTitle: projects.title })
       .from(tasks)
       .leftJoin(projects, eq(projects.id, tasks.projectId))
       .leftJoin(tags, eq(tags.id, tasks.statusTagId))
       .where(and(
-        eq(tags.statusGroup, 'complete'),
-        gte(tasks.updatedAt, dayStart),
-        lte(tasks.updatedAt, dayEnd),
+        TASK_DONE_SQL,
+        inArray(tasks.id, doneTaskIdsBetween(dayStart, dayEnd)),
         // ⚠️ تسکِ خصوصی و پاک‌شده در گزارشِ مدیران نمی‌آید (۲.۱۶.۲).
         eq(tasks.isPrivate, false),
         isNull(tasks.deletedAt),

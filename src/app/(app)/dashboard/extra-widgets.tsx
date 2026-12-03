@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { t } from '@/i18n/server';
 import { formatDateTime } from '@/i18n/datetime';
+import { addDays } from '@/domain/time/local';
 import { format } from '@/domain/money/money';
 import { cn } from '@/lib/utils';
 import { ExpandableList } from '@/components/ui/expandable-list';
@@ -415,8 +416,10 @@ export function memberExtraWidgets(x: MemberX, userId: number): WidgetDef[] {
 const PAY_LABEL: Record<string, string> = { unpaid: 'پرداخت‌نشده', partial: 'پرداختِ جزئی', paid: 'تسویه‌شده' };
 
 export function ClientDashboardV2({
-  data, extras, review, assigned = [], userId,
+  data, extras, review, assigned = [], userId, todayIso,
 }: {
+  /** «امروز» ِ بیننده از سرور (منطقهٔ خودش) — نه UTC. */
+  todayIso: string;
   data: MemberDashboard;
   extras: ClientX;
   /** تسک‌های منتظرِ تأییدِ کارفرما (myTasks، بی‌تسکِ خصوصی و پنهان از کارفرما). */
@@ -458,8 +461,8 @@ export function ClientDashboardV2({
    * کارفرمایی که فقط داشبورد را می‌دید از آن خبر نداشت. با کلیک مودالِ تسک همین‌جا باز می‌شود.
    */
   if (assigned.length > 0) {
-    const today = new Date().toISOString().slice(0, 10);
-    const soonIso = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const today = todayIso;
+    const soonIso = addDays(todayIso, 2);
     const sorted = [...assigned].sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'));
     widgets.push({
       id: 'c-assigned', title: t('کارهای شما'), group: G_ACT, size: 'l', defaultOn: true,
@@ -637,7 +640,7 @@ export function ClientDashboardV2({
 
   // «مرحلهٔ بعد» — هر پروژهٔ باز: کجاست، قدمِ بعدی چیست و تا ددلاین چقدر مانده.
   if (extras.stages && extras.stages.length > 0) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso;
     const left = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
     widgets.push({
       id: 'c-stage', title: t('مرحلهٔ بعد'), group: G_PROJ, size: 'm', defaultOn: true,

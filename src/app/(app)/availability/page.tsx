@@ -4,7 +4,9 @@ import {
   filterOptions, hasTeamAvailability, onlineNow, rowCells, runningTimers, teamMatrix,
 } from '@/server/availability/service';
 import { getSystemConfig } from '@/server/settings/system-service';
-import { weekdayIndex, weekOrder } from '@/domain/availability/weekly';
+import { weekOrder } from '@/domain/availability/weekly';
+import { localNowFor } from '@/server/time/today';
+import { addDays } from '@/domain/time/local';
 import { formatElapsed } from '@/domain/availability/team';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AvailabilityBoard } from './availability-board';
@@ -42,8 +44,11 @@ export default async function AvailabilityPage({
 
   const view = (await searchParams).view === 'board' ? 'board' : 'matrix';
   const now = new Date();
+  // ⚠️ «امروز» و روزِ هفته در منطقهٔ کاربر، نه UTC ِ سرور (ممیزیِ ۲۰۲۶-۱۲).
+  const local = await localNowFor(actor, now);
+  const today = local.date;
 
-  const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
+  const monthAgo = addDays(today, -30);
   const [rows, timers, online, options, system, teamAbsences] = await Promise.all([
     teamMatrix(actor, now),
     runningTimers(actor, now),
@@ -52,13 +57,12 @@ export default async function AvailabilityPage({
     getSystemConfig(),
     // مرخصی‌های تیم (۳۰ روزِ اخیر) — از «فعالیت ← مرخصی‌ها» به اینجا آمد (۲.۲.۰).
     // ⚠️ `members.view` می‌خواهد؛ مدیرِ دفترِ بی‌این مجوز جدولش را نمی‌بیند.
-    listTeamAbsences(actor, { from: monthAgo, to: now.toISOString().slice(0, 10) }).catch(() => null),
+    listTeamAbsences(actor, { from: monthAgo, to: today }).catch(() => null),
   ]);
 
   const order = weekOrder(system.weekStart);
-  const todayIdx = weekdayIndex(now);
+  const todayIdx = local.weekday;
   // پورتِ فرمِ «ثبت مرخصی برای عضو» ِ صفحهٔ دسترس‌پذیری — فقط برای کسی که بیش از خودش را مدیریت می‌کند.
-  const today = now.toISOString().slice(0, 10);
   const [targets, mine] = await Promise.all([
     leaveTargets(actor),
     listAbsences(actor, actor.id, { upcomingOnly: true, today }).catch(() => []),
