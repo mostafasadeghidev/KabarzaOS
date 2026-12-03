@@ -21,7 +21,10 @@ export function usePulse(intervalSeconds: number, enabled: boolean) {
    * ۳.۱۴.۰ — خبرِ لحظه‌ای: عددها همان لحظه تازه می‌شوند (کمی صبر تا چند خبرِ پشتِ‌سرِهم یکی شوند).
    * تا خط برقرار است، پرسیدنِ دوره‌ای فقط پشتیبان است — هر ۵ دقیقه.
    */
-  const live = useLiveEvents(() => {
+  const live = useLiveEvents((kind) => {
+    // فقط خبرهایی که عدد را عوض می‌کنند: شمارِ خودم (pulse)، وصلِ دوباره (ready)، و پیامی در
+    // گفتگویی که سرور گفته مالِ من است (m). خبرِ ناشناختهٔ آینده نبضِ بیهوده نمی‌زند.
+    if (kind !== 'pulse' && kind !== 'ready' && kind !== 'm') return;
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(() => beatRef.current(), 400);
   });

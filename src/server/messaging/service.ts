@@ -376,6 +376,18 @@ export async function openThread(actor: Actor, threadId: number) {
 }
 
 /**
+ * این نفر خبرِ زندهٔ این گفتگو را بگیرد؟ (`/api/live`) — همان گاردِ خواندنِ
+ * `accessThread`، بی هیچ اثرِ جانبی (نه رسیدِ خواندن، نه ردیفِ عضویت).
+ */
+export async function canSeeThread(actor: Actor, threadId: number): Promise<boolean> {
+  try {
+    return (await accessThread(actor, threadId)).readable;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * دادهٔ سربرگ و نوارِ نوشتنِ یک گروه.
  *
  * ⚠️ فهرستِ منشن برای عضوِ عادی مدیران را ندارد: نامشان برایش «مدیریت» است و
