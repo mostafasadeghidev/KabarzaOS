@@ -47,7 +47,7 @@ const personSchema = z.object({
    * هنوز نمی‌تواند وارد شود؛ مدیر بعداً از همان صفحه رمز می‌گذارد. هرگز
    * رمزِ پیش‌فرضِ حدس‌زدنی نمی‌سازیم.
    */
-  password: z.string().min(8, 'رمز دستِ‌کم ۸ نویسه باشد').optional()
+  password: z.string().min(10, 'رمز دستِ‌کم ۱۰ نویسه باشد').optional()
     .or(z.literal('').transform(() => undefined)),
   /**
    * ⚠️ اختیاری: خالی یعنی فقط با ایمیل وارد می‌شود. قاعده‌اش همان قاعدهٔ
@@ -310,7 +310,7 @@ export interface PasswordState {
 }
 
 const PASSWORD_REASON: Record<string, string> = {
-  too_short: 'رمز دستِ‌کم ۸ نویسه باشد.',
+  too_short: 'رمز دستِ‌کم ۱۰ نویسه باشد.',
   too_common: 'این رمز خیلی پرتکرار است؛ یکی دیگر انتخاب کنید.',
 };
 

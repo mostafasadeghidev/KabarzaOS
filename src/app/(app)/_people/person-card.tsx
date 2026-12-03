@@ -364,9 +364,9 @@ export function PersonCard({
             <PasswordInput
               id={`pw-${person.id}`}
               autoComplete="new-password"
-              minLength={8}
+              minLength={10}
               className="h-8 max-w-56"
-              placeholder={tr("دستِ‌کم ۸ نویسه")}
+              placeholder={tr("دستِ‌کم ۱۰ نویسه")}
               onChange={(e) => { newPassword.current = e.target.value; }}
             />
             <Button

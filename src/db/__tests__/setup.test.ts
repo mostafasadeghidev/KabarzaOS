@@ -79,7 +79,7 @@ describe('نصبِ اولیه', () => {
       [{ username: 'a b c' }, 'username_invalid'],
       [{ username: 'user@host.com' }, 'username_invalid'],
       [{ password: 'short', passwordRepeat: 'short' }, 'password_too_short'],
-      [{ password: 'password', passwordRepeat: 'password' }, 'password_too_common'],
+      [{ password: 'password1234', passwordRepeat: 'password1234' }, 'password_too_common'],
       [{ passwordRepeat: 'something-else-99' }, 'password_mismatch'],
     ];
 

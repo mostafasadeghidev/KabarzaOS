@@ -30,14 +30,14 @@ export function ResetForm({ token }: { token: string }) {
             <Field>
               <FieldLabel htmlFor="next">{t("رمزِ تازه")}</FieldLabel>
               <PasswordInput
-                id="next" name="next" required minLength={8} autoComplete="new-password" dir="ltr"
-                placeholder={t("دستِ‌کم ۸ نویسه")}
+                id="next" name="next" required minLength={10} autoComplete="new-password" dir="ltr"
+                placeholder={t("دستِ‌کم ۱۰ نویسه")}
               />
             </Field>
             <Field>
               <FieldLabel htmlFor="repeat">{t("تکرارِ رمزِ تازه")}</FieldLabel>
               <PasswordInput
-                id="repeat" name="repeat" required minLength={8} autoComplete="new-password" dir="ltr"
+                id="repeat" name="repeat" required minLength={10} autoComplete="new-password" dir="ltr"
               />
             </Field>
             {state.error && (

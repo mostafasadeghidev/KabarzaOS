@@ -17,6 +17,6 @@ export async function completeResetAction(_prev: ResetState, formData: FormData)
   const result = await completePasswordReset(token, next);
   if (result === 'invalid') return { error: 'این لینک معتبر نیست.' };
   if (result === 'expired') return { error: 'این لینک منقضی شده است؛ دوباره درخواست بدهید.' };
-  if (result === 'policy') return { error: 'رمز باید دستِ‌کم ۸ نویسه و غیرِ رایج باشد.' };
+  if (result === 'policy') return { error: 'رمز باید دستِ‌کم ۱۰ نویسه و غیرِ رایج باشد.' };
   redirect('/login?reset=1');
 }
