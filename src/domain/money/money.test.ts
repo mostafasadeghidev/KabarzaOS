@@ -103,3 +103,13 @@ describe('formatIn — اعشارِ ارز از تنظیمات (۲.۳۰.۲)', ()
     expect(formatIn('1499.6', 'IRT')).toBe('1,500');
   });
 });
+
+describe('inputValue — صفرهای عددِ صحیح نمی‌افتند (ممیزیِ ۲۰۲۶-۱۲)', () => {
+  it('«100» همان «100» می‌ماند، نه «1»', () => {
+    expect(inputValue('100')).toBe('100');
+    expect(inputValue('1000')).toBe('1000');
+    expect(inputValue('-50')).toBe('-50');
+    expect(inputValue('100.5000')).toBe('100.5');
+    expect(inputValue('0')).toBe('');
+  });
+});
