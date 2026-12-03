@@ -299,8 +299,9 @@ a:focus-visible > [data-slot='card'] {
   border-radius: 1.4rem;
   border-color: var(--wp-glass-border);
   background: oklch(from var(--color-card) l c h / 0.97);
-  backdrop-filter: blur(32px) saturate(1.3);
-  -webkit-backdrop-filter: blur(32px) saturate(1.3);
+  /* بدنهٔ تقریباً کدر — blur ِ بیشتر اینجا اثری نداشت و فقط روی دستگاهِ ضعیف هزینه داشت. */
+  backdrop-filter: blur(24px) saturate(1.3);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3);
   box-shadow: var(--wp-shadow-2);
 }
 [data-slot='dropdown-menu-content'], [data-slot='popover-content'], [data-slot='select-content'], [data-slot='command'] {

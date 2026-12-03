@@ -671,7 +671,7 @@ function SuggestionsPanel({ entry, openId }: { entry: EntryDetail; openId: numbe
               {s.note && <span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">{s.note}</span>}
               <span className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                 <span className="num">{formatDate(s.updatedAt, tz)}</span>
-                {s.parts.length > 0 && <span>· {s.parts.map((p) => tr(SUGGESTION_PART_LABELS[p])).join('، ')}</span>}
+                {s.parts.length > 0 && <span>· {s.parts.map((p) => tr(SUGGESTION_PART_LABELS[p])).join(tr('، '))}</span>}
               </span>
             </button>
           </li>

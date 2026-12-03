@@ -50,7 +50,7 @@ export default async function HoursPage({
 
   const now = new Date();
   const filter = parseHoursFilter(await searchParams);
-  const { weekStart } = await getSystemConfig();
+  const { weekStart, timezone } = await getSystemConfig();
   const [state, projects, logs, totals, projectTitles] = await Promise.all([
     timerState(actor, now),
     loggableTargets(actor),
@@ -80,7 +80,7 @@ export default async function HoursPage({
           projectTitles,
           totals: { week: totals.week, month: totals.month },
           canLogGeneral: canLogGeneral(actor),
-          today: toDateString(now),
+          today: toDateString(now, timezone || undefined),
         }}
       />
     </PageShell>

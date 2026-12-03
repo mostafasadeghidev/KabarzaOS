@@ -86,7 +86,7 @@ export function CorpMailSection({ view }: { view: CorpMailSettingsView }) {
           {status?.ok && config.domain && status.domainId === null && (
             <p className="text-xs text-destructive">
               {t('دامنهٔ {domain} روی سرورِ ایمیل پیدا نشد. دامنه‌های سرور: {list}', {
-                domain: config.domain, list: (status.domains ?? []).join('، ') || '—',
+                domain: config.domain, list: (status.domains ?? []).join(t('، ')) || '—',
               })}
             </p>
           )}

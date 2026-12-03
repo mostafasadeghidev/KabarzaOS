@@ -31,7 +31,7 @@ export function CopyChip({ text, className, label }: { text: string; className?:
     try {
       await navigator.clipboard.writeText(text);
       setDone(true);
-      // چه چیزی کپی شد (۳.۲۵.۰): برچسبِ دکمه اگر هست، وگرنه آغازِ خودِ متن.
+      // چه چیزی کپی شد (۳.۲۵.۰): آغازِ خودِ متن — «نام»/«مقدار» ِ برچسب گویا نیست.
       show(tr('«{name}» کپی شد.', { name: shortName(text, 40) }));
       setTimeout(() => setDone(false), 1200);
     } catch {

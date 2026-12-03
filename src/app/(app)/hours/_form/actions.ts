@@ -33,6 +33,10 @@ function message(error: unknown): string {
     if (error.required === 'timelog.not_yours') return 'فقط صاحبِ ثبت می‌تواند تغییرش دهد.';
     if (error.required === 'timelog.window_closed') return 'پنجرهٔ ویرایشِ این ثبت (دو هفته) بسته شده است.';
     if (error.required === 'timelog.minutes') return 'مدت را وارد کنید.';
+    if (error.required === 'timelog.too_long') return 'یک ثبت بیش از ۲۴ ساعت نمی‌شود.';
+    if (error.required === 'timelog.day_cap') return 'جمعِ ساعتِ این روز روی این پروژه از ۲۴ ساعت بیشتر می‌شود.';
+    if (error.required === 'timelog.date') return 'تاریخ را درست وارد کنید.';
+    if (error.required === 'timelog.future') return 'برای روزهای آینده نمی‌شود ساعت ثبت کرد.';
     if (error.required === 'timelog.entry') return 'این ردیفِ کارکرد مالِ شما یا مالِ این پروژه نیست.';
     return 'روی این پروژه اجازهٔ ثبتِ ساعت ندارید.';
   }
@@ -68,9 +72,11 @@ export async function startTimerAction(_prev: HoursState, formData: FormData): P
 
 export async function stopTimerAction(_prev: HoursState, formData: FormData): Promise<HoursState> {
   let parked = false;
+  let minutes = 0;
   try {
     const result = await stopTimer(await requireActor(), String(formData.get('description') ?? ''));
     parked = result.parked;
+    minutes = result.minutes;
   } catch (error) {
     return { error: message(error) };
   }
@@ -78,7 +84,8 @@ export async function stopTimerAction(_prev: HoursState, formData: FormData): Pr
   return {
     message: parked
       ? 'بیش از ۵ ساعت شمرده شد؛ برای ثبت، مدت را تأیید یا اصلاح کنید.'
-      : 'ساعت ثبت شد.',
+      // ⚠️ زیرِ یک دقیقه چیزی ثبت نمی‌شود — «ساعت ثبت شد» دروغ بود.
+      : minutes > 0 ? 'ساعت ثبت شد.' : 'کمتر از یک دقیقه بود؛ چیزی ثبت نشد.',
   };
 }
 

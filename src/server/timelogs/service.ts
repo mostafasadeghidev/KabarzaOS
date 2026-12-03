@@ -8,9 +8,29 @@ import { entryLabel } from '@/domain/projects/unit-entry-name';
 import { canManageSection, canViewSection, type Actor } from '@/domain/access/permissions';
 import { ForbiddenError, visibleScopes } from '@/domain/access/guard';
 import {
-  elapsedMinutes, isEditable, mergeDescriptions, planStop, resumeStartedAt,
+  DAY_MINUTES, elapsedMinutes, isEditable, logInputError, mergeDescriptions, planStop, resumeStartedAt,
   toDateString, type PendingTimer, type RunningTimer,
 } from '@/domain/timelogs/timer';
+import { getSystemConfig } from '@/server/settings/system-service';
+
+/** منطقهٔ زمانیِ سامانه — «امروز» و تاریخِ تایمر با همین، نه با ساعتِ پردازه (UTC) (۳.۲۵.۰). */
+async function systemZone(): Promise<string> {
+  return (await getSystemConfig()).timezone || 'UTC';
+}
+
+/** «امروز» به وقتِ سامانه — برای صفحه‌ها و فرم‌ها هم. */
+export async function todayForLogs(now = new Date()): Promise<string> {
+  return toDateString(now, await systemZone());
+}
+
+/**
+ * گاردهای ثبت پیش از دست‌زدن به تایمر (۳.۲۵.۰): اگر ثبت شدنی نیست، تایمر نباید پاک شود —
+ * پیش از این اول تایمر پاک می‌شد و بعد ثبت خطا می‌داد و کلِ زمانِ شمرده‌شده از دست می‌رفت.
+ */
+async function assertCanLog(actor: Actor, projectId: number | null): Promise<void> {
+  if (!await canLogTime(actor, projectId)) throw new ForbiddenError('timelog.forbidden');
+  if (projectId) await assertNotFrozen(projectId, actor);
+}
 import { isFrozenProject } from '@/domain/projects/lifecycle';
 import { monthRange, weekRange } from '@/domain/reports/filters';
 import { buildWeek, weekDates } from '@/domain/timelogs/week';
@@ -280,6 +300,7 @@ export async function stopTimer(actor: Actor, description: string, now = new Dat
   const outcome = planStop(
     { projectId: state.running.projectId, startedAt: state.running.startedAt },
     now,
+    await systemZone(),
   );
 
   if (outcome.action === 'park') {
@@ -292,7 +313,15 @@ export async function stopTimer(actor: Actor, description: string, now = new Dat
     return { parked: true, minutes: outcome.minutes };
   }
 
-  await db.delete(workTimers).where(eq(workTimers.userId, actor.id));
+  if (outcome.minutes > 0) await assertCanLog(actor, outcome.projectId);
+  /**
+   * ⚠️ فقط همان تایمری که خواندیم (`startedAt`) و فقط یک بار: «توقف» ِ هم‌زمان از وب و ربات
+   * هر دو تایمرِ روشن را می‌خواندند و دقیقه‌ها دوبار ثبت می‌شد.
+   */
+  const removed = await db.delete(workTimers)
+    .where(and(eq(workTimers.userId, actor.id), eq(workTimers.startedAt, state.running.startedAt)))
+    .returning({ id: workTimers.userId });
+  if (removed.length === 0) throw new TimerError('not_running');
   if (outcome.minutes > 0) {
     await addOrMerge(actor, {
       projectId: outcome.projectId,
@@ -309,8 +338,15 @@ export async function stopTimer(actor: Actor, description: string, now = new Dat
 export async function confirmPending(actor: Actor, minutes: number, now = new Date()) {
   const state = await timerState(actor, now);
   if (!state.pending) throw new TimerError('nothing_pending');
+  // ⚠️ تأیید با صفر تایمر را دور می‌انداخت و باز «ساعت ثبت شد» می‌گفت؛ دور انداختن دکمهٔ خودش را دارد.
+  if (!Number.isInteger(minutes) || minutes <= 0) throw new ForbiddenError('timelog.minutes');
+  if (minutes > DAY_MINUTES) throw new ForbiddenError('timelog.too_long');
+  await assertCanLog(actor, state.pending.projectId);
 
-  await db.delete(workTimers).where(eq(workTimers.userId, actor.id));
+  const removed = await db.delete(workTimers)
+    .where(and(eq(workTimers.userId, actor.id), isNull(workTimers.startedAt)))
+    .returning({ id: workTimers.userId });
+  if (removed.length === 0) throw new TimerError('nothing_pending');
   if (minutes > 0) {
     await addOrMerge(actor, {
       projectId: state.pending.projectId,
@@ -331,6 +367,8 @@ export async function resumePending(actor: Actor, now = new Date()) {
     startedAt: resumeStartedAt(state.pending, now),
     pendingMinutes: null,
     pendingLogDate: null,
+    // ⚠️ تایمرِ ازسرگرفته دوباره یادآورِ «روشن مانده» بگیرد.
+    remindedAt: null,
     updatedAt: now,
   }).where(eq(workTimers.userId, actor.id));
 }
@@ -359,14 +397,17 @@ export interface LogInput {
  * ⚠️ یک روز + یک پروژه (+ یک ردیفِ کارکرد) = یک ردیف. وگرنه «چقدر امروز روی
  * پروژهٔ X» به چند ردیفِ تکه‌تکه تبدیل می‌شود و گزارش خواندنی نمی‌ماند.
  */
-export async function addOrMerge(actor: Actor, input: LogInput): Promise<number> {
+export async function addOrMerge(actor: Actor, input: LogInput, now = new Date()): Promise<number> {
+  // مدت و تاریخ (۳.۲۵.۰): بی سقف ۹۹۹ ساعت و تاریخِ آینده/خالی پذیرفته می‌شد.
+  const inputError = logInputError(input.minutes, input.logDate, await todayForLogs(now));
+  if (inputError) throw new ForbiddenError(`timelog.${inputError}`);
   if (!await canLogTime(actor, input.projectId)) throw new ForbiddenError('timelog.forbidden');
   // ⚠️ پروژهٔ منجمد ساعتِ تازه نمی‌پذیرد (`handle_log_time` → `block_if_frozen`).
   if (input.projectId) await assertNotFrozen(input.projectId, actor);
   const entryId = await resolveEntry(actor, input.projectId, input.unitEntryId);
 
   const existing = await db
-    .select({ id: timelogs.id, minutes: timelogs.minutes, description: timelogs.description })
+    .select({ id: timelogs.id, minutes: timelogs.minutes, description: timelogs.description, createdAt: timelogs.createdAt })
     .from(timelogs)
     .where(and(
       eq(timelogs.userId, actor.id),
@@ -377,7 +418,12 @@ export async function addOrMerge(actor: Actor, input: LogInput): Promise<number>
     .orderBy(timelogs.id)
     .limit(1);
 
-  const row = existing[0];
+  /**
+   * ⚠️ ردیفِ قفل‌شده (بیرون از پنجرهٔ دوهفته‌ای) ادغام نمی‌شود: ثبتِ تازه روی همان تاریخ قفل را
+   * دور می‌زد و به ردیفی که دیگر ویرایش‌پذیر نیست دقیقه اضافه می‌کرد. ردیفِ جدا ساخته می‌شود.
+   */
+  const row = existing[0] && isEditable(existing[0].createdAt, now) ? existing[0] : undefined;
+  if (row && row.minutes + input.minutes > DAY_MINUTES) throw new ForbiddenError('timelog.day_cap');
   if (!row) {
     const inserted = await db.insert(timelogs).values({
       projectId: input.projectId,
@@ -486,7 +532,7 @@ export async function loggedProjectTitles(actor: Actor): Promise<string[]> {
  * افزونه. ⚠️ پیش از این «هفته» هفت روزِ گذشته بود و با گزارش‌ها نمی‌خواند.
  */
 export async function myTotals(actor: Actor, now = new Date(), weekStart = 0) {
-  const today = toDateString(now);
+  const today = await todayForLogs(now);
   const week = weekRange(today, weekStart);
   const month = monthRange(today);
   const rows = await db
@@ -506,7 +552,7 @@ export async function myTotals(actor: Actor, now = new Date(), weekStart = 0) {
  * در داشبورد. فقط ردیف‌های خودش (userId)؛ یک پرس‌وجوی گروه‌بندی‌شده.
  */
 export async function myWeek(actor: Actor, now = new Date(), weekStart = 0) {
-  const today = toDateString(now);
+  const today = await todayForLogs(now);
   const dates = weekDates(today, weekStart);
   const rows = await db
     .select({ date: timelogs.logDate, minutes: sql<number>`coalesce(sum(${timelogs.minutes}), 0)::int` })
@@ -532,6 +578,8 @@ export async function updateLog(
   if (!isEditable(row.createdAt, now)) throw new ForbiddenError('timelog.window_closed');
   // ⚠️ همان قاعدهٔ ثبت (`total > 0`): ویرایش پیش از این صفر یا منفی را هم می‌پذیرفت.
   if (!Number.isInteger(input.minutes) || input.minutes <= 0) throw new ForbiddenError('timelog.minutes');
+  if (input.minutes > DAY_MINUTES) throw new ForbiddenError('timelog.too_long');
+  if (input.logDate && input.logDate > await todayForLogs(now)) throw new ForbiddenError('timelog.future');
   // ⚠️ همان قفلی که ثبت، حذف و تایمر دارند — ویرایش نداشت (`block_if_frozen`).
   if (row.projectId) await assertNotFrozen(row.projectId, actor);
 

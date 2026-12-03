@@ -722,6 +722,7 @@ export function ManageTab({
                         onClick: () => startTransition(async () => {
                           const undo = await setArchivedAction(projectId, !next);
                           if (undo.error) show(t(undo.error), 'error');
+                          else show(next ? t('پروژهٔ «{name}» از بایگانی خارج شد.', { name }) : t('پروژهٔ «{name}» بایگانی شد.', { name }));
                         }),
                       },
                     });

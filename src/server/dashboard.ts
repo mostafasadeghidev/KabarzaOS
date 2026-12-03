@@ -407,11 +407,12 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   const from30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
   const memberRows = chartIds.length
     ? await db
-        .select({ name: users.name, minutes: sql<number>`coalesce(sum(${timelogs.minutes}),0)::int` })
+        .select({ id: users.id, name: users.name, minutes: sql<number>`coalesce(sum(${timelogs.minutes}),0)::int` })
         .from(timelogs)
         .innerJoin(users, eq(users.id, timelogs.userId))
         .where(and(inArray(timelogs.projectId, chartIds), between(timelogs.logDate, from30, today)))
-        .groupBy(users.name)
+        // ⚠️ بر اساسِ شناسه، نه نام: دو عضوِ هم‌نام یک ستون می‌شدند و ساعتشان جمع می‌شد (۳.۲۵.۰).
+        .groupBy(users.id, users.name)
     : [];
   const memberHours: MemberHours[] = memberRows
     .map((r) => ({ name: r.name, hours: Math.round((r.minutes / 60) * 10) / 10 }))

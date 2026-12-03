@@ -144,7 +144,7 @@ export function MeetingsTab({
                   </TableCell>
                   <TableCell data-label={t('حاضران')}>
                     {m.attendees.length === 0 ? '—' : (
-                      <span className="text-sm">{m.attendees.map((a) => a.name).join('، ')}</span>
+                      <span className="text-sm">{m.attendees.map((a) => a.name).join(t('، '))}</span>
                     )}
                   </TableCell>
                   <TableCell data-label={t('نوع')}>

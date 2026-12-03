@@ -2,6 +2,21 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.25.1] - 2026-12-03
+
+### Fixed
+- Work hours:
+  - "Today", timer dates and week/month totals now use the system time zone instead of the server clock (UTC). In Tehran between 00:00 and 03:30, entries used to land on the previous day.
+  - Stopping or confirming a timer checks that the hours can be logged *before* removing the timer, so time is no longer lost when the project was paused or access was removed. A timer is consumed only once, so a simultaneous stop from web and bot no longer logs it twice.
+  - Entries are validated: at most 24 hours per entry and per day/project, no future or invalid dates, and non-numeric input no longer slips through as `NaN`. Confirming a parked timer with 0 is refused, and a stop under one minute says nothing was logged.
+  - A new entry no longer merges into a locked row (older than the two-week edit window).
+  - Editing an entry keeps its current project or unit row even when that target is no longer offered for new entries. Previously it was silently moved to "no project". The edit form also resets when switching rows.
+  - A resumed timer gets its "still running" reminder again.
+  - The dashboard member-hours chart groups by user, not by name.
+- Restoring a deleted task (Undo) is limited to project managers, or the person who deleted it within 24 hours.
+- Undoing a project archive now shows a confirmation. The library tab's copy toast names the code group. The dialog body blur is back to 24px.
+- i18n: the "Management" role label in the assignee list, and list separators ("،") in the English UI (meeting attendees, member roles, mail and library lists) now follow the viewer's language.
+
 ## [3.25.0] - 2026-12-03
 
 ### Added

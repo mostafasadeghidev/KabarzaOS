@@ -7487,5 +7487,11 @@
   "کلِ واریزِ گروهی حذف شد ({n} ردیف).": "Whole group payment deleted ({n} rows).",
   "کپیِ رمز": "Copy password",
   "گفتگو با «{name}» حذف شد.": "Conversation with “{name}” deleted.",
-  "یادآورِ «{name}» حذف شد.": "Reminder “{name}” deleted."
+  "یادآورِ «{name}» حذف شد.": "Reminder “{name}” deleted.",
+  "برای روزهای آینده نمی‌شود ساعت ثبت کرد.": "You can't log hours for future days.",
+  "تاریخ را درست وارد کنید.": "Enter a valid date.",
+  "جمعِ ساعتِ این روز روی این پروژه از ۲۴ ساعت بیشتر می‌شود.": "The total for this day on this project would exceed 24 hours.",
+  "کدهای «{name}»": "“{name}” code",
+  "کمتر از یک دقیقه بود؛ چیزی ثبت نشد.": "Less than a minute; nothing was logged.",
+  "یک ثبت بیش از ۲۴ ساعت نمی‌شود.": "A single entry can't be more than 24 hours."
 }

@@ -7482,5 +7482,11 @@
   "کلِ واریزِ گروهی حذف شد ({n} ردیف).": "Pagamento agrupado inteiro excluído ({n} linhas).",
   "کپیِ رمز": "Copiar senha",
   "گفتگو با «{name}» حذف شد.": "Conversa com «{name}» excluída.",
-  "یادآورِ «{name}» حذف شد.": "Lembrete «{name}» excluído."
+  "یادآورِ «{name}» حذف شد.": "Lembrete «{name}» excluído.",
+  "برای روزهای آینده نمی‌شود ساعت ثبت کرد.": "Não é possível registrar horas em dias futuros.",
+  "تاریخ را درست وارد کنید.": "Informe uma data válida.",
+  "جمعِ ساعتِ این روز روی این پروژه از ۲۴ ساعت بیشتر می‌شود.": "O total deste dia neste projeto passaria de 24 horas.",
+  "کدهای «{name}»": "Código «{name}»",
+  "کمتر از یک دقیقه بود؛ چیزی ثبت نشد.": "Menos de um minuto; nada foi registrado.",
+  "یک ثبت بیش از ۲۴ ساعت نمی‌شود.": "Um registro não pode passar de 24 horas."
 }

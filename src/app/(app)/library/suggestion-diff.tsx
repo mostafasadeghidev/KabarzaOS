@@ -167,8 +167,8 @@ function optionLine(o: CleanOption, tr: ReturnType<typeof useT>): string {
 /** ارجاع‌های یک گام به زبانِ آدم: «کد: init · گزینه: data-x · ۲ تصویر». */
 function stepRefs(s: CleanStep, blocks: readonly CleanBlock[], tr: ReturnType<typeof useT>): string {
   return [
-    s.blockIndexes.length > 0 && `${tr('کد')}: ${s.blockIndexes.map((i) => blocks[i]?.label || tr('تکهٔ {n}', { n: i + 1 })).join('، ')}`,
-    s.optionNames.length > 0 && `${tr('گزینه')}: ${s.optionNames.join('، ')}`,
+    s.blockIndexes.length > 0 && `${tr('کد')}: ${s.blockIndexes.map((i) => blocks[i]?.label || tr('تکهٔ {n}', { n: i + 1 })).join(tr('، '))}`,
+    s.optionNames.length > 0 && `${tr('گزینه')}: ${s.optionNames.join(tr('، '))}`,
     s.mediaIds.length > 0 && tr('{n} تصویر', { n: s.mediaIds.length }),
   ].filter(Boolean).join(' · ');
 }

@@ -53,7 +53,7 @@ export async function DashboardTimeLog({ actor, part = 'both' }: {
                 {t('ثبتِ دستی')}
               </summary>
               <div className="mt-3">
-                <ManualLogForm projects={projects} canLogGeneral={general} today={toDateString(now)} />
+                <ManualLogForm projects={projects} canLogGeneral={general} today={toDateString(now, config.timezone || undefined)} />
               </div>
             </details>
           </Panel>

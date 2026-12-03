@@ -7186,5 +7186,11 @@
   "کلِ واریزِ گروهی حذف شد ({n} ردیف).": "Toplu ödemenin tamamı silindi ({n} satır).",
   "کپیِ رمز": "Şifreyi kopyala",
   "گفتگو با «{name}» حذف شد.": "«{name}» ile konuşma silindi.",
-  "یادآورِ «{name}» حذف شد.": "«{name}» hatırlatıcısı silindi."
+  "یادآورِ «{name}» حذف شد.": "«{name}» hatırlatıcısı silindi.",
+  "برای روزهای آینده نمی‌شود ساعت ثبت کرد.": "Gelecek günler için saat girilemez.",
+  "تاریخ را درست وارد کنید.": "Geçerli bir tarih girin.",
+  "جمعِ ساعتِ این روز روی این پروژه از ۲۴ ساعت بیشتر می‌شود.": "Bu projede bu günün toplamı 24 saati aşar.",
+  "کدهای «{name}»": "«{name}» kodu",
+  "کمتر از یک دقیقه بود؛ چیزی ثبت نشد.": "Bir dakikadan kısaydı; hiçbir şey kaydedilmedi.",
+  "یک ثبت بیش از ۲۴ ساعت نمی‌شود.": "Tek bir kayıt 24 saatten uzun olamaz."
 }

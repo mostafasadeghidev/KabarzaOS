@@ -89,12 +89,12 @@ export default async function MailMessagePage({
               {sender?.name && <span dir="ltr" className="text-start text-xs text-muted-foreground break-all">{sender.email}</span>}
               {mail.to.length > 0 && (
                 <span className="text-xs text-muted-foreground">
-                  {t('به')}: <span dir="ltr" className="break-all">{mail.to.map(display).join('، ')}</span>
+                  {t('به')}: <span dir="ltr" className="break-all">{mail.to.map(display).join(t('، '))}</span>
                 </span>
               )}
               {mail.cc.length > 0 && (
                 <span className="text-xs text-muted-foreground">
-                  {t('رونوشت')}: <span dir="ltr" className="break-all">{mail.cc.map(display).join('، ')}</span>
+                  {t('رونوشت')}: <span dir="ltr" className="break-all">{mail.cc.map(display).join(t('، '))}</span>
                 </span>
               )}
             </div>
