@@ -15,6 +15,7 @@ import { canManageSection, canViewSection, type Actor } from '@/domain/access/pe
 import { assertCanManage, assertCanView, canSeeScope, filterVisible, ForbiddenError, visibleScopes, assertOwner, filterVisibleFor } from '@/domain/access/guard';
 import { visibleTasksForMember } from '@/domain/projects/task-visibility';
 import { canSeeSiteLinks } from '@/domain/projects/site-links';
+import { maskProject } from '@/domain/projects/project-mask';
 import type { RelationKey } from '@/domain/projects/tabs';
 import { excerptWords, openThreads } from '@/domain/dashboard/focus';
 /** برچسبِ کنارِ نامِ مدیران در فهرستِ «تخصیص به». */
@@ -786,8 +787,22 @@ export async function getProjectDetail(actor: Actor, projectId: number) {
     .filter((m) => m.userId === actor.id && m.roleTagId !== null)
     .map((m) => m.roleTagId!);
 
+  /**
+   * ⚠️ ماسکِ ردیفِ پروژه همین‌جا، نه در صفحه — MCP و هر مصرف‌کنندهٔ دیگری همین
+   * ردیف را می‌گیرد (`domain/projects/project-mask`).
+   */
+  const audience = await moneyAudience(actor, projectId);
+  const relation = await projectRelation(actor.id, projectId);
+  const maskedProject = maskProject(project, {
+    canSeePrice: canSeeProjectPrice(audience),
+    canSeeTenderCaps: actor.roles.includes('owner') || canEditTeamMoney(actor),
+    canSeeSiteLinks: canSeeSiteLinks({ clientOnly, urlsClientVisible: project.urlsClientVisible }),
+    canSeeTelegramInvite: canManage || (relation.isMember && !relation.accessBlocked),
+    canSeeAdminFields: canManageSection(actor, 'projects'),
+  });
+
   return {
-    project,
+    project: maskedProject,
     members: members.map((m) => ({
       ...m,
       // ⚠️ مبلغِ دیگران در payload ِ صفحه نمی‌ماند (View Source)؛ مبلغِ خودِ بیننده می‌ماند.
@@ -840,6 +855,25 @@ export async function getProjectDetail(actor: Actor, projectId: number) {
     canManage,
     viewer,
   };
+}
+
+/**
+ * فهرستِ فایل‌های پروژه با نامِ بارگذارندهٔ ماسک‌شده — برای `files/service`.
+ * ⚠️ همان `nameForViewer` ِ کامنت‌ها؛ گاردِ دسترسی با فراخواننده است.
+ */
+export async function maskedProjectAttachments(actor: Actor, projectId: number) {
+  const [rows, members, canManage] = await Promise.all([
+    repo.listAttachments(projectId),
+    repo.listMembers(projectId),
+    canManageProject(actor, projectId),
+  ]);
+  const viewer = await viewerContext(actor, projectId, canManage, members);
+  return rows.map((f) => ({
+    ...f,
+    uploaderName: f.uploaderId === null || f.uploaderName === null
+      ? f.uploaderName
+      : nameForViewer(f.uploaderId, f.uploaderName, viewer),
+  }));
 }
 
 /**
@@ -1621,6 +1655,19 @@ export async function getProjectTabs(actor: Actor, projectId: number) {
   const mask = (id: number | null, name: string | null) =>
     (id === null || name === null ? name : nameForViewer(id, name, detail.viewer));
 
+  /**
+   * ⚠️ مبلغِ پیشنهادها دستمزدِ پیشنهادیِ اعضاست — فقط برای کسی که مبلغِ تیم را
+   * ویرایش می‌کند (`canEditTeamMoney`). مدیرِ پروژه/دفتر پیشنهاد را بی‌مبلغ
+   * می‌بیند و تأییدش هم با مدیرِ مالی/مالک است (`approveBid`).
+   */
+  const moneyOk = canEditTeamMoney(actor);
+  const visibleBids = bids.map((b) => (moneyOk
+    ? { ...b, amountHidden: false }
+    : { ...b, amount: '0', amountHidden: true }));
+
+  // ⚠️ نامِ بارگذارندهٔ فایل همان ماسکِ کامنت‌ها را دارد — کارفرما نامِ عضو را نمی‌بیند.
+  const maskedFiles = files.map((f) => ({ ...f, uploaderName: mask(f.uploaderId, f.uploaderName) }));
+
   const commentMedia = await repo.mediaFor({ commentIds: commentRows.map((c) => c.id) });
   const comments = commentRows.map((c) => ({
     ...c,
@@ -1828,8 +1875,8 @@ export async function getProjectTabs(actor: Actor, projectId: number) {
     currentUserId: actor.id,
     comments,
     qa: qaWithTasks,
-    files,
-    bids,
+    files: maskedFiles,
+    bids: visibleBids,
     hours,
     finance: financeInProjectCurrency,
     team,
@@ -3322,6 +3369,8 @@ export async function toggleQaItem(actor: Actor, qaId: number) {
       return relation.roleTagIds.includes(row.roleTagId);
     })();
   if (!allowed) throw new ForbiddenError('qa.toggle');
+  // ⚠️ پروژهٔ بایگانی/متوقف/لغوشده تیکِ چک‌لیست هم نمی‌پذیرد — همان گاردِ بقیهٔ نوشتن‌ها.
+  await assertNotFrozen(row.projectId, actor);
 
   const next = qaToggle(row.isDone);
   await db.update(projectQa).set({
@@ -3344,6 +3393,11 @@ export async function approveBid(actor: Actor, bidId: number) {
   if (!bid) throw new NotFoundError();
   const project = await getProject(actor, bid.projectId);
   await assertCanManageProject(actor, bid.projectId);
+  /**
+   * ⚠️ تأیید یعنی نوشتنِ `agreedAmount` ِ عضو از مبلغِ پیشنهاد — همان مرزِ
+   * ویرایشِ مبلغِ تیم. مدیرِ پروژه/دفتر پیشنهاد را می‌بیند ولی تأیید نمی‌کند.
+   */
+  if (!canEditTeamMoney(actor)) throw new ForbiddenError('tender.money');
 
   const [allBids, statusGroup] = await Promise.all([
     repo.projectBids(bid.projectId),
@@ -3567,9 +3621,14 @@ export async function claimTask(actor: Actor, taskId: number) {
  * ⚠️ فقط پیشنهادِ **خودش** را می‌بیند؛ دیدنِ قیمتِ رقبا یعنی مناقصهٔ بی‌معنا.
  */
 export async function getMemberTender(actor: Actor, projectId: number) {
-  const detail = await getProjectDetail(actor, projectId);
-  const project = detail.project;
-  if (!project.isTender) return null;
+  await getProjectDetail(actor, projectId); // گاردِ دسترسی
+  /**
+   * ⚠️ ردیفِ خام، نه `detail.project`: سقفِ نقش‌ها در جزئیات برای عضو ماسک
+   * می‌شود، ولی عضوِ پیشنهاددهنده سقفِ **نقش‌های بازِ خودش** را لازم دارد
+   * (همان رفتارِ قبلیِ فرمِ پیشنهاد).
+   */
+  const project = await repo.getProject(projectId);
+  if (!project || !project.isTender) return null;
 
   const roles = (project.tenderRoles ?? {}) as Record<string, string | null>;
   const roleIds = Object.keys(roles).map(Number).filter(Number.isInteger);
@@ -3814,7 +3873,8 @@ export async function getBidderView(actor: Actor, projectId: number) {
     },
     roles: allRoles,
     tasks: scopedTasks,
-    files: await repo.listAttachments(projectId),
+    // ⚠️ مناقصه‌گر عضوِ پروژه نیست — نامِ بارگذارنده‌ها (اعضای تیم) را نمی‌گیرد.
+    files: (await repo.listAttachments(projectId)).map((f) => ({ ...f, uploaderName: null })),
     bid: {
       projectId,
       isOpen: tenderIsOpen(true, statusGroup),
