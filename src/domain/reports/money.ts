@@ -1,4 +1,5 @@
 import { trimRate } from '../currency/rates';
+import { isUnitMember } from '../projects/pay-type';
 
 /**
  * پولِ چندارزیِ گزارش‌ها — پورتِ `Reports::member_rows` / `client_rows` و
@@ -121,4 +122,28 @@ export function rateBanner(input: RateBannerInput): RateBanner {
     if (age !== null && age > RATE_STALE_DAYS) stale.push(c.code);
   }
   return { shown, stale, missing, visible: shown.length > 0 || missing.length > 0 };
+}
+
+/**
+ * تعهدِ یک پروژه به اعضایش (هزینهٔ تیمِ گزارشِ پروژه‌ها) — به‌ازای هر نفر:
+ * عضوِ **تعدادی** جمعِ کارکردهایش، بقیه مبلغِ توافقیِ ردیف‌های عضویت (ارزِ ردیف،
+ * وگرنه ارزِ پروژه). ⚠️ پیش از این فقط `agreedAmount` شمرده می‌شد و هزینهٔ
+ * عضوِ تعدادی (توافقیِ صفر) صفر دیده می‌شد — سودِ پروژه باد می‌کرد.
+ * نتیجه خط‌به‌خط است تا فراخوان هر کدام را با نرخِ خودش به پایه ببرد.
+ */
+export function memberCommitments(input: {
+  members: ReadonlyArray<{ userId: number; agreed: string | null; currencyId: number | null; payType?: string | null }>;
+  units: ReadonlyArray<{ userId: number; amount: string; currencyId: number | null }>;
+  projectIsUnit: boolean;
+  projectCurrencyId: number | null;
+}): Array<{ amount: string; currencyId: number | null }> {
+  const userIds = [...new Set(input.members.map((m) => m.userId))];
+  return userIds.flatMap((userId) => {
+    const rows = input.members.filter((m) => m.userId === userId);
+    if (isUnitMember(rows, input.projectIsUnit)) {
+      return input.units.filter((u) => u.userId === userId)
+        .map((u) => ({ amount: u.amount, currencyId: u.currencyId ?? input.projectCurrencyId }));
+    }
+    return rows.map((m) => ({ amount: m.agreed ?? '0', currencyId: m.currencyId ?? input.projectCurrencyId }));
+  });
 }

@@ -70,14 +70,16 @@ export async function getInvoice(actor: Actor, projectId: number) {
   /**
    * پورتِ `row_value_in`: هر ردیف به ارزِ **پروژه** می‌رود — ردیفی که با ارزِ
    * دیگری ثبت شده پیش از این خام جمع می‌شد و جمعِ فاکتور غلط بود.
-   * نبودِ نرخ صفر شمرده و گزارش می‌شود (R-MONEY-06)، نه ۱:۱.
+   * ⚠️ نبودِ نرخ: مثلِ صفحهٔ پروژه (`expenseTotals` و `contractBalance`) عددِ
+   * **اسمی** شمرده و در `rateMissing` گزارش می‌شود (ممیزیِ ۲۰۲۶-۱۲) — پیش از این
+   * صفر می‌شد و فاکتور با صفحهٔ پروژه نمی‌خواند.
    */
   const { source: rates } = await rateSource();
   let rateMissing = 0;
   const value = (p: (typeof payments)[number]) => {
     if (!project.currencyId || !p.currencyId) return Number(p.amountSettled ?? p.amount);
     const v = rowValueIn(rates, { amount: p.amount, currencyId: p.currencyId, amountSettled: p.amountSettled, settledCurrencyId: p.settledCurrencyId }, project.currencyId);
-    if (v === null) { rateMissing += 1; return 0; }
+    if (v === null) { rateMissing += 1; return Number(p.amountSettled ?? p.amount); }
     return Number(v);
   };
   /** تاریخِ پرداخت به رشتهٔ YYYY-MM-DD — روی سند ساعت معنا ندارد. */

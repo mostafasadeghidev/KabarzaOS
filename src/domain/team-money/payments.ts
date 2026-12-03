@@ -114,6 +114,29 @@ export function rowValueIn(source: RateSource, row: PaymentRow, targetCurrencyId
 }
 
 /**
+ * جمعِ چند ردیفِ پرداخت در یک ارز — هر ردیف با `rowValueIn` (تسویه‌شده بر اسمی
+ * مقدم). ⚠️ همان قاعدهٔ `contractBalance`: نبودِ نرخ یا ارزِ هدف عددِ **اسمی**
+ * را نگه می‌دارد، نه صفر — تا پرداختی پنهان نشود. پیش از این چند جا (خلاصهٔ
+ * مالیِ پروژه، گاردِ حذف) `sum(coalesce(amount_settled, amount))` ِ خام می‌زدند.
+ */
+export function sumIn(
+  source: RateSource,
+  rows: ReadonlyArray<{ amount: string; currencyId: number | null; amountSettled?: string | null; settledCurrencyId?: number | null }>,
+  targetCurrencyId: number | null,
+): number {
+  return rows.reduce((sum, p) => {
+    if (!targetCurrencyId || !p.currencyId) {
+      const settled = p.amountSettled?.trim();
+      return sum + num(settled ? settled : p.amount);
+    }
+    const value = rowValueIn(source, {
+      amount: p.amount, currencyId: p.currencyId, amountSettled: p.amountSettled, settledCurrencyId: p.settledCurrencyId,
+    }, targetCurrencyId);
+    return sum + num(value ?? p.amount);
+  }, 0);
+}
+
+/**
  * ترازِ قراردادِ یک عضو روی یک پروژه — پورتِ `Payments::member_summary`.
  *
  * ⚠️ همه در **ارزِ قرارداد** (R-TEAM-05): ارزِ اولین ردیفِ عضویتی که ارز
