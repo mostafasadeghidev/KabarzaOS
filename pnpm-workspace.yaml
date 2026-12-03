@@ -19,3 +19,11 @@ overrides:
   # vite < 8.2.4 (۲.۴۴.۱) — launch-editor و `server.fs` (فقط ابزارِ تستِ vitest، نه ایمیج).
   # vitest ِ ۴.۱.۱۲ هنوز ۸.۲.۲ را قفل می‌کرد؛ محدودهٔ خودش ^8 است.
   vite: ^8.2.4
+  # وصله‌های امنیتیِ ممیزیِ ۲۰۲۶-۱۲ (pnpm audit --prod) — همه غیرمستقیم:
+  #  · hono و @hono/node-server از @modelcontextprotocol/sdk (سرورِ MCP).
+  #  · qs از express/body-parser ِ همان SDK.
+  #  · cross-spawn — ReDoS. ^7 تا API ِ نسخهٔ اصلی عوض نشود (۸ تازه است).
+  hono: ^4.13.16
+  '@hono/node-server': ^2.1.6
+  qs: ^6.16.1
+  cross-spawn: ^7.1.0

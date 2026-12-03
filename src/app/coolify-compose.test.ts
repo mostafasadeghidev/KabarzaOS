@@ -20,13 +20,14 @@ describe('docker-compose.coolify.yml', () => {
     expect(coolify).toMatch(/^ {4}pull_policy: always$/m);
   });
 
-  it('جز خطِ build با فایلِ اصلی یکی است', () => {
-    const expected = services(main).replace(
-      /^ {4}build: \.\n/m,
-      '',
-    );
+  it('جز خطِ build و پورتِ منتشرشده با فایلِ اصلی یکی است', () => {
+    const expected = services(main)
+      .replace(/^ {4}build: \.\n/m, '')
+      // پورتِ میزبان فقط در فایلِ اصلی؛ Coolify از شبکهٔ داکر می‌رسد.
+      .replace(/^ {4}ports:\n(?: {6}.*\n)+/m, '');
     const actual = services(coolify)
       .replace(/^ {4}# .*\n {4}pull_policy: always\n/m, '')
+      .replace(/(?:^ {4}# .*\n)+ {4}expose:\n(?: {6}.*\n)+/m, '')
       // شبکهٔ ایمیلِ شرکتی (۲.۵۹.۱) — فقط در Coolify.
       .replace(/(?:^ {6}# .*\n)+ {6}mail: \{\}\n/m, '')
       .replace(/\nnetworks:\n(?: {2}.*\n)+(?=\nvolumes:)/, '');
@@ -35,6 +36,26 @@ describe('docker-compose.coolify.yml', () => {
 
   it('شبکهٔ ایمیل بیرونی است و بی تنظیم به شبکهٔ همیشه‌موجودِ coolify می‌رود', () => {
     expect(coolify).toMatch(/^ {2}mail:\n {4}external: true\n {4}name: \$\{STALWART_NETWORK:-coolify\}$/m);
+  });
+
+  it('برنامه در Coolify هیچ پورتی روی میزبان منتشر نمی‌کند', () => {
+    expect(coolify).not.toMatch(/^ {4}ports:/m);
+    expect(coolify).not.toMatch(/0\.0\.0\.0/);
+  });
+
+  it('در فایلِ اصلی پورت پیش‌فرض فقط روی 127.0.0.1 است', () => {
+    expect(main).toContain("'${BIND:-127.0.0.1}:${APP_PORT:-3000}:3000'");
+    expect(main).not.toMatch(/BIND:-0\.0\.0\.0/);
+  });
+
+  it('ایمیج‌ها سنجاق‌شده‌اند و cron فقط رازِ خودش را می‌بیند', () => {
+    for (const file of [main, coolify]) {
+      expect(file).not.toMatch(/image: [^\s$]+:latest\b/);
+      expect(file).toMatch(/image: curlimages\/curl:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}/);
+      expect(file).toMatch(/image: postgres:17\.\d+-alpine@sha256:[0-9a-f]{64}/);
+      expect(file).not.toMatch(/app_data:\/secrets/);
+      expect(file).toMatch(/- cron_secret:\/secrets:ro/);
+    }
   });
 
   it('هیچ رازی در خودِ فایل نیست', () => {
