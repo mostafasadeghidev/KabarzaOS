@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GROUP_LOCAL_READS, GROUP_TOOLS, groupTargets, isGroupTool, isMoneyKey, redactForGroup, redactMoney } from './group-redact';
+import { GROUP_LOCAL_READS, GROUP_TOOLS, groupTargets, isGroupTool, isMoneyKey, redactForGroup, redactMoney, stripMoneyKeys } from './group-redact';
 import { CORE_TOOLS, TOOL_GROUPS } from './tool-groups';
 
 describe('پالایهٔ پول در گروه (۲.۵۷.۰)', () => {
@@ -21,6 +21,13 @@ describe('پالایهٔ پول در گروه (۲.۵۷.۰)', () => {
 
   it('متنِ ساده دست نمی‌خورد', () => {
     expect(redactMoney('a comment was posted')).toBe('a comment was posted');
+  });
+
+  it('stripMoneyKeys — before/after ِ «فعالیت» برای غیرِ مدیرِ مالی', () => {
+    expect(stripMoneyKeys({ title: 'سایت', price: '5000', members: [{ userId: 3, agreedAmount: '200' }] }))
+      .toEqual({ title: 'سایت', members: [{ userId: 3 }] });
+    expect(stripMoneyKeys(null)).toBeNull();
+    expect(stripMoneyKeys(true)).toBe(true);
   });
 });
 

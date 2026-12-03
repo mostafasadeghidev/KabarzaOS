@@ -19,6 +19,7 @@ import { listProjects } from '@/server/projects/service';
 import { canViewProject } from '@/server/projects/authority';
 import { canLogTime } from '@/server/timelogs/service';
 import type { AiSecret } from './connections';
+import { safeFetch } from './safe-fetch';
 
 /**
  * «مغزِ» ربات تلگرام (۲.۹.۰) — حلقهٔ گفت‌وگو با ابزارهای MCP.
@@ -324,7 +325,7 @@ const responsesOnly = new Set<string>();
 async function completeResponses(secret: AiSecret, messages: ChatMessage[], tools: ReturnType<typeof toOpenAiTools> | null): Promise<Completion> {
   let res: Response;
   try {
-    res = await fetch(`${secret.baseUrl}/responses`, {
+    res = await safeFetch(`${secret.baseUrl}/responses`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...authHeaders(secret.provider, secret.apiKey) },
       body: JSON.stringify({
@@ -372,7 +373,7 @@ async function complete(secret: AiSecret, messages: ChatMessage[], tools: Return
   for (let attempt = 0; attempt < 3; attempt++) {
     let res: Response;
     try {
-      res = await fetch(`${secret.baseUrl}/chat/completions`, {
+      res = await safeFetch(`${secret.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...authHeaders(secret.provider, secret.apiKey) },
         body: JSON.stringify(body),

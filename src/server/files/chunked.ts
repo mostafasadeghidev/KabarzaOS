@@ -1,12 +1,13 @@
 import 'server-only';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { attachments, files, uploadSessions } from '@/db/schema';
 import type { Actor } from '@/domain/access/permissions';
 import {
   ALLOWED_TYPES, assertAcceptable, CHUNK_SIZE, CHUNKED_MAX, FileRejected, kindOf, MAX_SIZE, storageKey, trustedMime,
 } from '@/domain/files/upload';
+import { checkUploadQuota, uploadQuotaFor } from '@/domain/files/upload-quota';
 import { assertCanAttach } from './service';
 import { canPreview, makePreview, PREVIEW_MIME, stripMetadata } from './preview';
 import { chunkAbort, chunkFinish, chunkPut, chunkStart, deleteObject, ensureBucket, getObject, putObject } from './storage';
@@ -31,7 +32,7 @@ export class UploadNotFound extends Error {
   constructor() { super('upload.not_found'); this.name = 'UploadNotFound'; }
 }
 export class UploadConflict extends Error {
-  constructor(readonly code: 'first_chunk_first' | 'incomplete' | 'too_many' | 'bad_chunk') {
+  constructor(readonly code: 'first_chunk_first' | 'incomplete' | 'too_many' | 'daily_quota' | 'bad_chunk') {
     super(`upload.${code}`); this.name = 'UploadConflict';
   }
 }
@@ -51,9 +52,23 @@ export async function startUpload(actor: Actor, input: UploadStart) {
     throw new FileRejected('file.type_not_allowed');
   }
 
-  const [open] = await db.select({ n: sql<number>`count(*)::int` }).from(uploadSessions)
-    .where(eq(uploadSessions.userId, actor.id));
-  if ((open?.n ?? 0) >= MAX_OPEN) throw new UploadConflict('too_many');
+  /**
+   * ⚠️ سهمیه (`domain/files/upload-quota`): جلسه‌های باز و حجمِ ۲۴ ساعتِ گذشته —
+   * فایل‌های تمام‌شدهٔ همین کاربر (هر راهی) + اندازهٔ اعلام‌شدهٔ جلسه‌های بازش.
+   */
+  const since = new Date(Date.now() - 24 * 3600_000);
+  const [[open], [done]] = await Promise.all([
+    db.select({ n: sql<number>`count(*)::int`, bytes: sql<number>`coalesce(sum(${uploadSessions.size}), 0)::float8` })
+      .from(uploadSessions).where(eq(uploadSessions.userId, actor.id)),
+    db.select({ bytes: sql<number>`coalesce(sum(${files.size}), 0)::float8` })
+      .from(files).where(and(eq(files.uploadedBy, actor.id), gte(files.createdAt, since))),
+  ]);
+  const verdict = checkUploadQuota(uploadQuotaFor(actor.roles), {
+    open: Math.min(open?.n ?? 0, MAX_OPEN),
+    usedBytes: Number(open?.bytes ?? 0) + Number(done?.bytes ?? 0),
+    size: input.size,
+  });
+  if (verdict) throw new UploadConflict(verdict);
 
   const id = randomBytes(16).toString('hex');
   const totalChunks = Math.ceil(input.size / CHUNK_SIZE);

@@ -64,7 +64,6 @@ export interface ClientRow {
   remaining: number;
   taskCount: number;
   percent: number;
-  teamMinutes: number;
 }
 
 export interface ClientSection {
@@ -175,10 +174,13 @@ async function clientSection(actor: Actor): Promise<ClientSection> {
   const ids = await membershipProjectIds(actor.id, ['client']);
   if (ids.length === 0) return { stats: { projects: 0, reviewTasks: 0, commentsToReview: 0 }, rows: [] };
 
-  const [listed, activeIds, teamMinutes, currencyRows] = await Promise.all([
+  /**
+   * ⚠️ «ساعتِ کاریِ تیم» برای کارفرما نیست — صفحهٔ پروژه هم آن را فقط به مدیر
+   * می‌دهد (`meta.teamMinutes`). پیش از این داشبوردِ کارفرما همان عدد را نشان می‌داد.
+   */
+  const [listed, activeIds, currencyRows] = await Promise.all([
     repo.listProjects(['company', 'private'], ids),
     repo.nonFrozenProjectIds(ids),
-    repo.teamMinutesFor(ids),
     db.select({ id: currencies.id, code: currencies.code }).from(currencies),
   ]);
   const codeOf = new Map(currencyRows.map((c) => [c.id, c.code]));
@@ -207,7 +209,6 @@ async function clientSection(actor: Actor): Promise<ClientSection> {
       remaining: summary.remaining,
       taskCount: p.totalTaskCount,
       percent: taskProgress(p.doneTaskCount, p.totalTaskCount),
-      teamMinutes: teamMinutes.get(p.id) ?? 0,
     };
   });
 

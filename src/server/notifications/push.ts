@@ -6,6 +6,7 @@ import { getSystemConfig } from '@/server/settings/system-service';
 import type { Actor } from '@/domain/access/permissions';
 import { openSecret, sealSecret } from '@/domain/settings/sealed-secret';
 import { open, seal } from '@/server/ai/secret-box';
+import { isKnownPushEndpoint } from '@/domain/notifications/push-endpoint';
 
 /**
  * اعلانِ فوری (Web Push، ۲.۵۶.۰) — هر اعلانِ برنامه روی گوشی و کامپیوترِ کاربر هم
@@ -85,8 +86,8 @@ export async function subscribe(actor: Actor, input: PushSubscriptionInput, user
   const endpoint = String(input?.endpoint ?? '');
   const p256dh = String(input?.keys?.p256dh ?? '');
   const auth = String(input?.keys?.auth ?? '');
-  // فقط نشانیِ https ِ سرویسِ اعلان؛ نه هر رشته‌ای که سرور به آن درخواست بفرستد.
-  if (!/^https:\/\//.test(endpoint) || endpoint.length > 2000 || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) {
+  // فقط نشانیِ سرویس‌های اعلانِ شناخته‌شده؛ نه هر رشته‌ای که سرور به آن درخواست بفرستد (SSRF).
+  if (!isKnownPushEndpoint(endpoint) || endpoint.length > 2000 || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) {
     throw new PushError('invalid');
   }
   await db.insert(pushSubscriptions)
@@ -138,7 +139,8 @@ export async function sendPush(messages: PushMessage[]): Promise<void> {
   const gone: number[] = [];
   const used: number[] = [];
   await Promise.allSettled(messages.flatMap((message) => subs
-    .filter((s) => s.userId === message.userId)
+    // ⚠️ اشتراک‌های ثبت‌شده پیش از گاردِ میزبان هم دوباره سنجیده می‌شوند.
+    .filter((s) => s.userId === message.userId && isKnownPushEndpoint(s.endpoint))
     .map(async (s) => {
       const payload = JSON.stringify({
         title: message.title,

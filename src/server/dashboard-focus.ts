@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db/client';
 import { comments, projects, tags, tasks, tenderBids, users } from '@/db/schema';
 import { tagName } from '@/db/tag-name';
 import { currentLocale, getT } from '@/i18n/server';
 import { assertCanView, visibleScopes } from '@/domain/access/guard';
-import type { Actor } from '@/domain/access/permissions';
+import { canManageSection, type Actor } from '@/domain/access/permissions';
 import { isDeadlineSoon } from '@/domain/projects/lifecycle';
 import {
   daysUntil, deadlineBadge, excerptWords, groupByProject, openThreads, type FocusView,
@@ -118,7 +118,16 @@ export async function getFocusList(
       .innerJoin(status, eq(status.id, tasks.statusTagId))
       .leftJoin(priority, eq(priority.id, tasks.priorityTagId))
       .leftJoin(users, eq(users.id, tasks.assignedTo))
-      .where(and(inArray(tasks.projectId, ids), isNull(tasks.deletedAt), eq(status.isReview, true)))
+      .where(and(
+        inArray(tasks.projectId, ids), isNull(tasks.deletedAt), eq(status.isReview, true),
+        /**
+         * ⚠️ تسکِ خصوصی فقط برای مدیرِ بخشِ پروژه‌ها یا سازنده/مسئولِ خودش —
+         * همان `canSeePrivateRecord`. پیش از این عنوانِ تسکِ خصوصی این‌جا لو می‌رفت.
+         */
+        canManageSection(actor, 'projects')
+          ? undefined
+          : or(eq(tasks.isPrivate, false), eq(tasks.createdBy, actor.id), eq(tasks.assignedTo, actor.id)),
+      ))
       // پورتِ `order_priority`: اولویتِ بالا اول (sort_order صعودی، بی‌اولویت آخر)، تازه‌تر اول.
       .orderBy(sql`(${priority.sortOrder} is null)`, asc(priority.sortOrder), desc(tasks.id));
     return { view, projects: [], groups: toGroups(list.map((r) => ({ projectId: r.projectId, label: r.label, who: r.who ?? t('بدون مسئول'), whoId: r.who ? r.whoId : null }))) };

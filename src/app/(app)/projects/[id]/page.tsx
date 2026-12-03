@@ -85,13 +85,17 @@ export default async function ProjectDetailPage({
 
   let detail;
   try {
-    /**
-     * ⚠️ قیمتِ پروژهٔ دوره‌ای پیش از خواندنِ پروژه هم‌گام می‌شود (۳.۲۱.۰): اگر از
-     * آخرین تیکِ زمان‌بند ماهِ تازه‌ای شروع شده، تبِ مالی همین حالا آن را ببیند.
-     * بی‌گارد است و فقط عددِ مشتق را می‌نویسد؛ گاردِ دیدن همان `getProjectTabs` است.
-     */
-    await syncRecurringPrice(id);
     detail = await getProjectTabs(actor, id);
+    /**
+     * ⚠️ قیمتِ پروژهٔ دوره‌ای هم‌گام می‌شود (۳.۲۱.۰): اگر از آخرین تیکِ زمان‌بند
+     * ماهِ تازه‌ای شروع شده، تبِ مالی همین حالا آن را ببیند. خودِ تابع بی‌گارد است،
+     * پس فقط **بعد از** گاردِ دیدن (`getProjectTabs`) و نه در «دیدن به‌جای کاربر»
+     * (فقط دیدن — هیچ نوشتنی) اجرا می‌شود. پیش از این هر کاربرِ واردشده با بازکردنِ
+     * `/projects/<هر شناسه>` نوشتن روی پروژهٔ دیگران را راه می‌انداخت.
+     */
+    if (!actor.viewOnly && detail.project.billingMode === 'recurring' && await syncRecurringPrice(id)) {
+      detail = await getProjectTabs(actor, id);
+    }
   } catch (error) {
     if (error instanceof NotFoundError || error instanceof ForbiddenError) {
       /**

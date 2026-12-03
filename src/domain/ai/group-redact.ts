@@ -34,6 +34,14 @@ function strip(value: unknown, depth: number): unknown {
   return value;
 }
 
+/**
+ * همان پالایه روی مقدارِ ساخت‌یافته (نه متن) — برای before/after ِ «فعالیت»
+ * وقتی بیننده مدیرِ مالی نیست.
+ */
+export function stripMoneyKeys(value: unknown): unknown {
+  return strip(value, 0);
+}
+
 /** متنِ خروجیِ ابزار؛ JSON پالایش می‌شود، متنِ ساده همان می‌ماند. */
 export function redactMoney(text: string): string {
   const trimmed = text.trim();
