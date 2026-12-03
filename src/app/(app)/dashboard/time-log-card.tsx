@@ -1,9 +1,8 @@
 import Link from 'next/link';
 import { CalendarDays, Clock } from 'lucide-react';
 import type { Actor } from '@/domain/access/permissions';
-import { canLogGeneral, loggableTargets, myWeek, timerState } from '@/server/timelogs/service';
+import { canLogGeneral, loggableTargets, myWeek, timerState, todayForLogs } from '@/server/timelogs/service';
 import { getSystemConfig } from '@/server/settings/system-service';
-import { toDateString } from '@/domain/timelogs/timer';
 import { hhmm, type WeekDay } from '@/domain/timelogs/week';
 import { WEEKDAYS, weekdayOfDate } from '@/domain/availability/weekly';
 import { Panel } from '@/components/page-shell';
@@ -34,6 +33,7 @@ export async function DashboardTimeLog({ actor, part = 'both' }: {
   const general = canLogGeneral(actor);
   if (!general && projects.length === 0) return null;
   const week = await myWeek(actor, now, config.weekStart);
+  const today = await todayForLogs(actor, now);
   const showLog = !(state.running || state.pending) && part !== 'week';
   if (part === 'log' && !showLog) return null;
 
@@ -53,7 +53,7 @@ export async function DashboardTimeLog({ actor, part = 'both' }: {
                 {t('ثبتِ دستی')}
               </summary>
               <div className="mt-3">
-                <ManualLogForm projects={projects} canLogGeneral={general} today={toDateString(now, config.timezone || undefined)} />
+                <ManualLogForm projects={projects} canLogGeneral={general} today={today} />
               </div>
             </details>
           </Panel>

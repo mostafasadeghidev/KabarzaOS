@@ -13,14 +13,22 @@ import {
 } from '@/domain/timelogs/timer';
 import { getSystemConfig } from '@/server/settings/system-service';
 
-/** منطقهٔ زمانیِ سامانه — «امروز» و تاریخِ تایمر با همین، نه با ساعتِ پردازه (UTC) (۳.۲۵.۰). */
-async function systemZone(): Promise<string> {
-  return (await getSystemConfig()).timezone || 'UTC';
+/**
+ * منطقهٔ زمانیِ ثبتِ ساعتِ این کاربر (۳.۲۵.۱) — همان قاعدهٔ نمایشِ تاریخ در کلِ برنامه
+ * (`app/layout.tsx`) و ربات: منطقهٔ **خودِ کاربر** اگر انتخاب کرده، وگرنه منطقهٔ تنظیماتِ
+ * برنامه (مدیرِ کل)، وگرنه UTC.
+ *
+ * ⚠️ نه ساعتِ پردازه (روی سرور UTC) و نه فقط منطقهٔ سامانه: عضوی در آلمان که منطقه‌اش را
+ * گذاشته، کارِ ساعتِ ۲۳ ِ خودش را روی «فردا» ِ تهران ثبت می‌کرد.
+ */
+export async function logZoneFor(actor: Actor): Promise<string> {
+  const [row] = await db.select({ tz: users.timezone }).from(users).where(eq(users.id, actor.id));
+  return row?.tz || (await getSystemConfig()).timezone || 'UTC';
 }
 
-/** «امروز» به وقتِ سامانه — برای صفحه‌ها و فرم‌ها هم. */
-export async function todayForLogs(now = new Date()): Promise<string> {
-  return toDateString(now, await systemZone());
+/** «امروز» ِ همین کاربر — برای صفحه‌ها، فرم‌ها و سنجشِ «تاریخِ آینده». */
+export async function todayForLogs(actor: Actor, now = new Date()): Promise<string> {
+  return toDateString(now, await logZoneFor(actor));
 }
 
 /**
@@ -300,7 +308,7 @@ export async function stopTimer(actor: Actor, description: string, now = new Dat
   const outcome = planStop(
     { projectId: state.running.projectId, startedAt: state.running.startedAt },
     now,
-    await systemZone(),
+    await logZoneFor(actor),
   );
 
   if (outcome.action === 'park') {
@@ -399,7 +407,7 @@ export interface LogInput {
  */
 export async function addOrMerge(actor: Actor, input: LogInput, now = new Date()): Promise<number> {
   // مدت و تاریخ (۳.۲۵.۰): بی سقف ۹۹۹ ساعت و تاریخِ آینده/خالی پذیرفته می‌شد.
-  const inputError = logInputError(input.minutes, input.logDate, await todayForLogs(now));
+  const inputError = logInputError(input.minutes, input.logDate, await todayForLogs(actor, now));
   if (inputError) throw new ForbiddenError(`timelog.${inputError}`);
   if (!await canLogTime(actor, input.projectId)) throw new ForbiddenError('timelog.forbidden');
   // ⚠️ پروژهٔ منجمد ساعتِ تازه نمی‌پذیرد (`handle_log_time` → `block_if_frozen`).
@@ -532,7 +540,7 @@ export async function loggedProjectTitles(actor: Actor): Promise<string[]> {
  * افزونه. ⚠️ پیش از این «هفته» هفت روزِ گذشته بود و با گزارش‌ها نمی‌خواند.
  */
 export async function myTotals(actor: Actor, now = new Date(), weekStart = 0) {
-  const today = await todayForLogs(now);
+  const today = await todayForLogs(actor, now);
   const week = weekRange(today, weekStart);
   const month = monthRange(today);
   const rows = await db
@@ -552,7 +560,7 @@ export async function myTotals(actor: Actor, now = new Date(), weekStart = 0) {
  * در داشبورد. فقط ردیف‌های خودش (userId)؛ یک پرس‌وجوی گروه‌بندی‌شده.
  */
 export async function myWeek(actor: Actor, now = new Date(), weekStart = 0) {
-  const today = await todayForLogs(now);
+  const today = await todayForLogs(actor, now);
   const dates = weekDates(today, weekStart);
   const rows = await db
     .select({ date: timelogs.logDate, minutes: sql<number>`coalesce(sum(${timelogs.minutes}), 0)::int` })
@@ -579,7 +587,7 @@ export async function updateLog(
   // ⚠️ همان قاعدهٔ ثبت (`total > 0`): ویرایش پیش از این صفر یا منفی را هم می‌پذیرفت.
   if (!Number.isInteger(input.minutes) || input.minutes <= 0) throw new ForbiddenError('timelog.minutes');
   if (input.minutes > DAY_MINUTES) throw new ForbiddenError('timelog.too_long');
-  if (input.logDate && input.logDate > await todayForLogs(now)) throw new ForbiddenError('timelog.future');
+  if (input.logDate && input.logDate > await todayForLogs(actor, now)) throw new ForbiddenError('timelog.future');
   // ⚠️ همان قفلی که ثبت، حذف و تایمر دارند — ویرایش نداشت (`block_if_frozen`).
   if (row.projectId) await assertNotFrozen(row.projectId, actor);
 

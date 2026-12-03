@@ -1,11 +1,10 @@
 import { redirect } from 'next/navigation';
 import { currentActor } from '@/server/auth';
 import {
-  canLogGeneral, canUseTimesheet, loggableTargets, loggedProjectTitles, myLogs, myTotals, timerState,
+  canLogGeneral, canUseTimesheet, loggableTargets, loggedProjectTitles, myLogs, myTotals, timerState, todayForLogs,
 } from '@/server/timelogs/service';
 import { getSystemConfig } from '@/server/settings/system-service';
 import { EmptyState } from '@/components/ui/empty-state';
-import { toDateString } from '@/domain/timelogs/timer';
 import { hasHoursFilter, parseHoursFilter } from '@/domain/timelogs/hours-filter';
 import { HoursView } from './hours-view';
 import { primeTranslations, t } from '@/i18n/server';
@@ -50,7 +49,7 @@ export default async function HoursPage({
 
   const now = new Date();
   const filter = parseHoursFilter(await searchParams);
-  const { weekStart, timezone } = await getSystemConfig();
+  const { weekStart } = await getSystemConfig();
   const [state, projects, logs, totals, projectTitles] = await Promise.all([
     timerState(actor, now),
     loggableTargets(actor),
@@ -80,7 +79,8 @@ export default async function HoursPage({
           projectTitles,
           totals: { week: totals.week, month: totals.month },
           canLogGeneral: canLogGeneral(actor),
-          today: toDateString(now, timezone || undefined),
+          // «امروز» ِ خودِ کاربر — همان که سرویس برای سنجشِ «تاریخِ آینده» به کار می‌برد.
+          today: await todayForLogs(actor, now),
         }}
       />
     </PageShell>

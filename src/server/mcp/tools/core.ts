@@ -29,10 +29,11 @@ export function registerCore(kit: Kit) {
 
   server.registerTool('whoami', {
     title: 'Who am I',
-    description: 'The token owner: id, roles, token scope, and today\'s date in the workspace timezone.',
+    description: "The token owner: id, roles, token scope, and today's date in the user's own timezone (or the workspace timezone if none is chosen).",
     annotations: { readOnlyHint: true },
   }, async () => run(async () => {
-    const tz = (await getSystemConfig()).timezone || 'UTC';
+    // منطقهٔ خودِ کاربر، وگرنه منطقهٔ برنامه — همان «امروز» ِ ثبتِ ساعت (۳.۲۵.۱).
+    const tz = await userZone();
     return { userId: actor.id, roles: actor.roles, scopes: session.scopes, today: todayIn(tz), timezone: tz };
   }));
 
@@ -124,7 +125,7 @@ export function registerCore(kit: Kit) {
     annotations: { readOnlyHint: true },
   }, async ({ from, to }) => run(async () => {
     const system = await getSystemConfig();
-    const today = todayIn(system.timezone);
+    const today = todayIn(await userZone());
     const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
     const [logs, totals, timer] = await Promise.all([
       myLogs(actor, { from: from ?? weekAgo, to: to ?? today, perPage: 200 }),
@@ -167,7 +168,7 @@ export function registerCore(kit: Kit) {
   }, async (args) => write('log_hours', args, async () => {
     const minutes = args.hours * 60 + args.minutes;
     if (minutes <= 0) throw new ForbiddenError('timelog.zero');
-    const date = args.date ?? todayIn((await getSystemConfig()).timezone);
+    const date = args.date ?? todayIn(await userZone());
     const id = await addOrMerge(actor, {
       projectId: args.project_id ?? null, logDate: date, minutes, description: args.description,
     });
