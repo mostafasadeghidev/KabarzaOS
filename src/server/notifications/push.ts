@@ -4,6 +4,8 @@ import { db } from '@/db/client';
 import { pushSubscriptions, schedulerStamps } from '@/db/schema';
 import { getSystemConfig } from '@/server/settings/system-service';
 import type { Actor } from '@/domain/access/permissions';
+import { openSecret, sealSecret } from '@/domain/settings/sealed-secret';
+import { open, seal } from '@/server/ai/secret-box';
 
 /**
  * اعلانِ فوری (Web Push، ۲.۵۶.۰) — هر اعلانِ برنامه روی گوشی و کامپیوترِ کاربر هم
@@ -29,14 +31,31 @@ export function vapidKeys(): Promise<{ publicKey: string; privateKey: string }> 
     const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim();
     if (envPublic && envPrivate) return { publicKey: envPublic, privateKey: envPrivate };
 
+    /** کلیدِ خصوصی مُهرشده (`secret-box`) ذخیره می‌شود؛ کلیدِ عمومی راز نیست. */
+    const serialize = (k: { publicKey: string; privateKey: string }) =>
+      JSON.stringify({ publicKey: k.publicKey, privateKey: sealSecret(k.privateKey, seal) });
     const read = async () => {
       const [row] = await db.select({ value: schedulerStamps.value }).from(schedulerStamps).where(eq(schedulerStamps.key, VAPID_KEY));
-      return row ? (JSON.parse(row.value) as { publicKey: string; privateKey: string }) : null;
+      if (!row) return null;
+      const raw = JSON.parse(row.value) as { publicKey: string; privateKey: unknown };
+      const priv = openSecret(raw.privateKey, open);
+      if (priv.state === 'unreadable' || priv.state === 'empty') {
+        // ⚠️ رازِ سرور عوض شده: کلیدِ تازه نمی‌سازیم (همهٔ اشتراک‌ها را بی‌اعتبار می‌کرد و با
+        // برگرداندنِ راز دیگر درست نمی‌شد) — اعلانِ فوری تا درست‌شدنِ راز نمی‌رود.
+        throw new Error('push: stored VAPID private key cannot be opened (server secret changed?)');
+      }
+      const keys = { publicKey: raw.publicKey, privateKey: priv.value };
+      if (priv.state === 'legacy') {
+        // ردیفِ قدیمیِ خام همان لحظه مُهر می‌شود؛ شکستش کار را نمی‌شکند.
+        await db.update(schedulerStamps).set({ value: serialize(keys) })
+          .where(eq(schedulerStamps.key, VAPID_KEY)).catch(() => {});
+      }
+      return keys;
     };
     const existing = await read();
     if (existing) return existing;
     // دو درخواستِ هم‌زمان: هر دو می‌سازند، فقط اولی می‌نشیند و هر دو همان را می‌خوانند.
-    await db.insert(schedulerStamps).values({ key: VAPID_KEY, value: JSON.stringify(webpush.generateVAPIDKeys()) })
+    await db.insert(schedulerStamps).values({ key: VAPID_KEY, value: serialize(webpush.generateVAPIDKeys()) })
       .onConflictDoNothing();
     return (await read())!;
   })().catch((error) => { cached = null; throw error; });

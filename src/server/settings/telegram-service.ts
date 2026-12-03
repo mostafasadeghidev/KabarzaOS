@@ -6,6 +6,8 @@ import { ForbiddenError } from '@/domain/access/guard';
 import {
   EMPTY_TELEGRAM, normalizeTelegram, resolveTelegram, type TelegramCredentials,
 } from '@/domain/settings/telegram';
+import { openSecret, sealSecret } from '@/domain/settings/sealed-secret';
+import { open, seal } from '@/server/ai/secret-box';
 
 /**
  * Telegram credentials — stored under their own key, never inside the
@@ -21,12 +23,26 @@ function fromEnv(): Partial<TelegramCredentials> {
   };
 }
 
+/** ردیفِ ذخیره — توکن مُهرشده (`secret-box`)، نامِ ربات خام (راز نیست). */
+function serialize(value: TelegramCredentials): string {
+  return JSON.stringify({ token: sealSecret(value.token, seal), username: value.username });
+}
+
 async function stored(): Promise<TelegramCredentials> {
   const rows = await db.select({ value: schedulerStamps.value })
     .from(schedulerStamps).where(eq(schedulerStamps.key, KEY));
   if (!rows[0]) return EMPTY_TELEGRAM;
   try {
-    return normalizeTelegram(JSON.parse(rows[0].value) as Record<string, unknown>);
+    const raw = JSON.parse(rows[0].value) as Record<string, unknown>;
+    // ⚠️ ردیفِ پیش از مُهر (توکنِ خام) هنوز خوانده می‌شود؛ مُهرِ بازنشدنی یعنی «توکن نیست».
+    const token = openSecret(raw.token, open);
+    const creds = normalizeTelegram({ token: token.value, username: raw.username });
+    if (token.state === 'legacy' && creds.token !== '') {
+      // همان لحظه مُهر می‌شود تا توکنِ خام در دیتابیس نماند؛ شکستش خواندن را نمی‌شکند.
+      await db.update(schedulerStamps).set({ value: serialize(creds), updatedAt: new Date() })
+        .where(eq(schedulerStamps.key, KEY)).catch(() => {});
+    }
+    return creds;
   } catch {
     // A corrupt row must not take the app down; Telegram just stays off.
     return EMPTY_TELEGRAM;
@@ -91,11 +107,13 @@ export async function saveTelegramSettings(
   if ((process.env.TELEGRAM_BOT_TOKEN ?? '').trim() !== '') return 'env_locked';
 
   const write = async (value: TelegramCredentials, action: string) => {
+    // ⚠️ توکن مُهرشده ذخیره می‌شود، نه خام.
+    const row = serialize(value);
     await db.insert(schedulerStamps)
-      .values({ key: KEY, value: JSON.stringify(value) })
+      .values({ key: KEY, value: row })
       .onConflictDoUpdate({
         target: schedulerStamps.key,
-        set: { value: JSON.stringify(value), updatedAt: new Date() },
+        set: { value: row, updatedAt: new Date() },
       });
     // ⚠️ The token is never written to the audit trail, only the event.
     await db.insert(auditLog).values({
