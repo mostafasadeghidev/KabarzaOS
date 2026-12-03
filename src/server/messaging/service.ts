@@ -11,7 +11,7 @@ import { can, type Actor, type Role } from '@/domain/access/permissions';
 import { ForbiddenError } from '@/domain/access/guard';
 import {
   canRead, canReply, cooldownRemaining, isPeerRole, isRateLimited, planCompose,
-  streamFingerprint, type Audience,
+  streamFingerprint, unknownRecipients, type Audience,
 } from '@/domain/messaging/threads';
 import {
   counterpartAvatarId, counterpartLabel, personAvatarId, personLabel, readUpTo, type LabelContext,
@@ -771,6 +771,12 @@ export async function compose(
   const body = noMentions(input.body).trim();
   if (body === '') throw new ForbiddenError('message.empty');
   assertTextLength(body);
+
+  // ⚠️ فقط کسانی که در فهرستِ گیرنده‌های همین فرستنده‌اند — همان فهرستِ فرم و MCP.
+  const allowed = new Set((await getRecipients(actor)).map((r) => r.id));
+  if (unknownRecipients(input.recipientIds, allowed, actor.id).length > 0) {
+    throw new ForbiddenError('message.bad_recipients');
+  }
 
   await assertNotRateLimited(actor);
 
