@@ -34,7 +34,7 @@
     "highlight.js": "11.11.1",
     "jose": "^6.2.10",
     "lucide-react": "^1.34.0",
-    "next": "^16.4.3",
+    "next": "^16.4.6",
     "nodemailer": "^10.2.1",
     "postgres": "^3.4.9",
     "radix-ui": "^1.6.7",
