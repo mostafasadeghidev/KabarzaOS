@@ -1258,6 +1258,8 @@ export async function unreadMessageCount(actor: Actor): Promise<number> {
    * ⚠️ گروهِ بی‌صدا شمرده نمی‌شود، و گروهی که این نفر دیگر عضوش نیست (ردیفِ
    * رسیدش مانده) هم نه. عضویت فقط وقتی سنجیده می‌شود که اصلاً پیامِ گروهیِ
    * خوانده‌نشده‌ای باشد — مسیرِ معمولِ صفحه همان یک کوئری می‌ماند.
+   * ⚠️ «دیدن به‌جای کاربر»: رشته‌های peer (پیامِ خصوصیِ عضو با عضو) شمرده نمی‌شوند —
+   * صندوق هم آن‌ها را نشان نمی‌دهد (`listThreads`).
    */
   const rows = await db.execute(sql`
     select tu.thread_id, t.kind, count(m.id)::int as n
@@ -1267,6 +1269,7 @@ export async function unreadMessageCount(actor: Actor): Promise<number> {
       and m.id > coalesce(tu.last_read_message_id, 0)
       and m.from_user_id <> ${actor.id}
     where tu.user_id = ${actor.id} and not tu.muted
+      ${actor.viewOnly ? sql`and not t.peer` : sql``}
     group by tu.thread_id, t.kind
   `);
   const list = (rows as unknown as Array<{ thread_id: number; kind: string; n: number }>)
