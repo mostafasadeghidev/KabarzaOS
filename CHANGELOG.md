@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.24.2] - 2026-12-03
+
+### Changed
+- Modals: stronger blur and a darker backdrop behind dialogs, alert dialogs and sheets (14px blur; darker again in dark mode and on phones, where blur is off). Dialog bodies are now almost opaque, so the page underneath no longer shows through the content.
+
 ## [3.24.1] - 2026-12-03
 
 ### Fixed
