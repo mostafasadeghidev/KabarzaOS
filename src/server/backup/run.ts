@@ -48,6 +48,8 @@ const SECRET_DIR = () => process.env.SECRET_DIR || '/app/data';
  */
 const SECRETS: Array<[file: string, env: string]> = [
   ['session_secret', 'SESSION_SECRET'], ['cron_secret', 'CRON_SECRET'], ['backup_key', 'BACKUP_KEY'],
+  // کلیدِ رازهای ذخیره‌شده در دیتابیس (server/ai/secret-box، v2) — بی آن رمزهای مُهرشده روی سرورِ تازه باز نمی‌شوند.
+  ['data_key', 'DATA_KEY'],
 ];
 /** تنظیماتِ محیط برای مرجع در سرورِ تازه — نه DATABASE_URL (مالِ همان سرور است). */
 const ENV_KEYS = [

@@ -10,6 +10,7 @@
 //   node scripts/kbz-backup.mjs inspect <file.kbzbak>        (خلاصهٔ JSON، بی‌هیچ تغییری)
 //   node scripts/kbz-backup.mjs decrypt <file.kbzbak> <folder>
 //   node scripts/kbz-backup.mjs backup
+//   node scripts/kbz-backup.mjs reseal                       (رازهای مُهرِ قدیم ← DATA_KEY)
 //
 // رمزِ فایل: از متغیرِ KBZ_PASSPHRASE یا پرسشِ پنهان در ترمینال.
 //
@@ -322,6 +323,7 @@ async function restore(file) {
         SESSION_SECRET: 'همه باید دوباره وارد شوند',
         CRON_SECRET: 'زمان‌بندِ بیرونی (اگر دارید) باید رازِ تازه را بگیرد',
         BACKUP_KEY: 'رمزِ پشتیبان و مقصدها باید در تنظیمات از نو وارد شوند',
+        DATA_KEY: 'رمزهای ذخیره‌شده (SMTP، کلیدِ AI، حساب‌ها، …) باید از نو وارد شوند',
       };
       console.log('\n⚠️ این متغیرها در .env ِ این سرور تعیین شده‌اند و بر رازِ بازگردانده مقدم‌اند:');
       for (const name of overridden) console.log(`   ${name} — ${effect[name] ?? 'مقدارِ .env به کار می‌رود'}`);
@@ -368,6 +370,23 @@ async function backupNow() {
   if (!res.ok || !body.ok) throw new Error(body.error || `HTTP ${res.status}`);
 }
 
+/**
+ * بازمُهرِ همهٔ رازهای ذخیره‌شده با DATA_KEY (src/server/system/reseal.ts) از راهِ خودِ اپ.
+ * ⚠️ پس از آن برگشت به ایمیجِ پیش از DATA_KEY یعنی رمزهای ذخیره‌شده باید از نو وارد شوند.
+ */
+async function resealNow() {
+  const secret = process.env.CRON_SECRET
+    || (await fs.readFile(path.join(process.env.SECRET_DIR || '/app/data', 'cron_secret'), 'utf8')).trim();
+  const res = await fetch(`http://127.0.0.1:${process.env.PORT || 3000}/api/backup/reseal`, {
+    method: 'POST',
+    headers: { 'x-cron-secret': secret },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok) throw new Error(body.error === 'no_data_key' ? 'no_data_key' : `HTTP ${res.status}`);
+  console.log(`✓ ${body.resealed} راز با کلیدِ تازه مُهر شد.`);
+  if (body.unreadable) console.log(`⚠️ ${body.unreadable} مُهر با کلیدهای فعلی باز نشد و دست‌نخورده ماند (باید از نو وارد شوند).`);
+}
+
 async function main() {
   const [cmd, a, b] = process.argv.slice(2).filter((x) => x !== '--yes');
   try {
@@ -375,8 +394,9 @@ async function main() {
     else if (cmd === 'inspect' && a) await inspect(a);
     else if (cmd === 'decrypt' && a && b) await decryptTo(a, b);
     else if (cmd === 'backup') await backupNow();
+    else if (cmd === 'reseal') await resealNow();
     else {
-      console.log('استفاده: restore <file> [--yes] | inspect <file> | decrypt <file> <folder> | backup');
+      console.log('استفاده: restore <file> [--yes] | inspect <file> | decrypt <file> <folder> | backup | reseal');
       process.exit(2);
     }
   } catch (error) {
@@ -389,6 +409,7 @@ async function main() {
       busy: 'پشتیبانِ دیگری همین حالا در حالِ اجراست.',
       no_passphrase: 'رمزِ پشتیبان تعیین نشده — در تنظیمات ← پشتیبان‌گیری تعیینش کنید.',
       key_missing: 'BACKUP_KEY در دسترس نیست؛ اپ را یک بار با docker compose up -d بالا بیاورید.',
+      no_data_key: 'DATA_KEY در دسترس نیست؛ اپ را با نسخهٔ تازه یک بار با docker compose up -d بالا بیاورید.',
     };
     console.error(`✗ ${known[msg] ?? msg}`);
     process.exit(1);
