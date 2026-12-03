@@ -1,0 +1,12 @@
+{
+  "به یک یا چند گیرندهٔ انتخاب‌شده نمی‌شود پیام داد؛ فهرست را تازه کنید و دوباره انتخاب کنید.": {
+    "en": "One or more of the selected recipients can't be messaged; refresh the list and choose again.",
+    "ar": "لا يمكن إرسال رسالة إلى واحد أو أكثر من المستلمين المحددين؛ حدّث القائمة واختر مجددًا.",
+    "ckb": "ناتوانرێت پەیام بۆ یەک یان چەند وەرگری هەڵبژێردراو بنێردرێت؛ لیستەکە نوێ بکەرەوە و دووبارە هەڵبژێرە.",
+    "de": "Einem oder mehreren ausgewählten Empfängern kann keine Nachricht gesendet werden; aktualisieren Sie die Liste und wählen Sie erneut.",
+    "es": "No se puede enviar mensajes a uno o más de los destinatarios seleccionados; actualiza la lista y vuelve a elegir.",
+    "fr": "Impossible d'envoyer un message à un ou plusieurs destinataires sélectionnés ; actualisez la liste et choisissez à nouveau.",
+    "pt": "Não é possível enviar mensagem a um ou mais destinatários selecionados; atualize a lista e escolha novamente.",
+    "tr": "Seçilen alıcılardan birine veya birkaçına mesaj gönderilemiyor; listeyi yenileyip yeniden seçin."
+  }
+}

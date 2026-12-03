@@ -43,6 +43,9 @@ describe('کلیدهای VAPID', () => {
     expect(first.publicKey.length).toBeGreaterThan(40);
     const [row] = await db.select().from(schedulerStamps).where(eq(schedulerStamps.key, 'push.vapid'));
     expect(JSON.parse(row!.value).publicKey).toBe(first.publicKey);
+    // کلیدِ خصوصی مُهرشده ذخیره می‌شود، نه خام.
+    expect(JSON.parse(row!.value).privateKey).not.toBe(first.privateKey);
+    expect(JSON.parse(row!.value).privateKey).toMatch(/^v1\./);
   });
 });
 

@@ -66,6 +66,18 @@ export function planCompose(recipientIds: number[], ctx: ComposeContext): Compos
   };
 }
 
+/**
+ * شناسه‌هایی از گیرنده‌های درخواستی که این فرستنده **نمی‌تواند** به آن‌ها پیام بدهد —
+ * نه در فهرستِ گیرنده‌های مجازش (`getRecipients`)، یا اصلاً شناسهٔ معتبر نیستند.
+ * ⚠️ پیش از این سرور هر شناسه‌ای را می‌پذیرفت: فرم و ابزارِ MCP می‌توانستند به مالک،
+ * عضوِ سابق یا شناسهٔ ناموجود بفرستند (دومی خطای ۵۰۰ ِ کلیدِ خارجی می‌داد).
+ * خودِ فرستنده خطا نیست — `planCompose` بی‌صدا کنارش می‌گذارد.
+ */
+export function unknownRecipients(requested: readonly number[], allowed: ReadonlySet<number>, senderId: number): number[] {
+  const bad = requested.filter((id) => id !== senderId && (!Number.isInteger(id) || id <= 0 || !allowed.has(id)));
+  return [...new Set(bad)];
+}
+
 export interface ThreadState {
   id: number;
   creatorId: number;

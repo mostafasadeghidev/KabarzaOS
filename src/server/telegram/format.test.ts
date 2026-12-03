@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bullet, bulletHtml, dueHtml, esc, heading, isParseError, mdToHtml, moreHtml, quote, splitHtml, stripHtml, truncateHtml, whenHtml,
+  bullet, bulletHtml, dueHtml, esc, heading, isParseError, mdToHtml, moreHtml, quote, splitHtml, stripHtml, truncateHtml, whenHtml, wrapLongLines,
 } from './format';
 
 /** زبانِ دیداریِ پیام‌های تلگرام (۲.۲۳.۰). */
@@ -97,5 +97,23 @@ describe('جوابِ هوشِ مصنوعی (Markdown ← HTML)', () => {
     expect(mdToHtml('[x](javascript:alert(1))')).not.toContain('<a');
     expect(mdToHtml('سلام! چطور کمک کنم؟')).toBe('سلام! چطور کمک کنم؟');
     expect(esc('a&b')).toBe('a&amp;b');
+  });
+});
+
+describe('متنِ بلندِ پیام در تأییدِ دستیار کامل می‌ماند', () => {
+  it('خطِ بلند از فاصله شکسته می‌شود و هیچ نویسه‌ای گم نمی‌شود', () => {
+    const words = Array.from({ length: 1200 }, (_, i) => `w${i}`).join(' ');
+    const out = wrapLongLines(words, 100);
+    expect(out.split('\n').every((l) => l.length <= 100)).toBe(true);
+    expect(out.replace(/\n/g, ' ')).toBe(words);
+  });
+  it('متنِ ۵۰۰۰ نویسه‌ای در تکه‌های splitHtml بی‌کوتاه‌شدن می‌آید', () => {
+    const text = 'ا'.repeat(5000);
+    const html = `• متن: <b>${esc(wrapLongLines(text))}</b>`;
+    const joined = splitHtml(html, 3900).map(stripHtml).join('').replace(/\n/g, '');
+    expect(joined).toContain(text);
+  });
+  it('متنِ کوتاه دست نمی‌خورد', () => {
+    expect(wrapLongLines('سلام\nخوبی؟')).toBe('سلام\nخوبی؟');
   });
 });
