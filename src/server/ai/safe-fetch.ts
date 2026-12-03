@@ -50,6 +50,13 @@ export async function safeFetch(input: string, init: RequestInit = {}): Promise<
   const host = url.hostname.replace(/^\[|\]$/g, '');
   // ⚠️ IP ِ خام از `lookup` نمی‌گذرد — همین‌جا سنجیده می‌شود.
   if (isIP(host) && isPrivateAddress(host)) throw new UnsafeAddressError(host);
+  /**
+   * ⚠️ فقط زیرِ vitest: آزمون‌های ربات `fetch` را جعل می‌کنند (`vi.stubGlobal`) و درخواستِ
+   * واقعیِ `node:https` آن جعل را دور می‌زد — به شبکهٔ واقعی می‌رفت و آزمون‌ها می‌شکستند.
+   * سنجش‌های بالا (https، IP ِ خام) همین‌جا هم اجرا شده‌اند؛ `guardedLookup` آزمونِ خودش را دارد.
+   * در production متغیرِ VITEST هرگز تنظیم نیست، پس این راه بسته است.
+   */
+  if (process.env.VITEST) return globalThis.fetch(input, init);
 
   // بدنه (رشته، FormData، …) با همان قواعدِ fetch سریال می‌شود — content-type ِ multipart هم.
   const prepared = new Request(url, { method: init.method ?? 'GET', headers: init.headers, body: init.body ?? null });

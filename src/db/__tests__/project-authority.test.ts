@@ -179,9 +179,18 @@ describe('گاردِ عمل‌های پروژه‌محور', () => {
       .rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  it('مدیرِ پروژه عضو اضافه می‌کند', async () => {
+  it('مدیرِ پروژه کارفرما اضافه می‌کند', async () => {
+    // ⚠️ فقط کسی که نقشِ کارفرما دارد (`clientCandidates`، ممیزیِ ۲۰۲۶-۱۲) — عضوِ عادی رد می‌شود.
     await expect(service.addProjectClient(actor(pm), projectA, stranger))
-      .resolves.toBeUndefined();
+      .rejects.toBeInstanceOf(ForbiddenError);
+    await sql`insert into user_roles (user_id, role) values (${stranger}, 'client') on conflict do nothing`;
+    try {
+      await expect(service.addProjectClient(actor(pm), projectA, stranger))
+        .resolves.toBeUndefined();
+    } finally {
+      await sql`delete from project_clients where project_id = ${projectA} and user_id = ${stranger}`;
+      await sql`delete from user_roles where user_id = ${stranger} and role = 'client'`;
+    }
   });
 
   it('مدیرِ پروژه تسکِ پروژهٔ خودش را ویرایش و حذف می‌کند', async () => {

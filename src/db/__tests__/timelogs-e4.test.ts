@@ -117,10 +117,10 @@ describe('صفحهٔ ساعت (پورتِ view_hours)', () => {
   it('ویرایش: تاریخ و پروژه هم عوض می‌شوند؛ پروژهٔ بی‌مجوز رد می‌شود', async () => {
     const m = actor(M1, ['member']);
     const [row] = await db.select({ id: timelogs.id }).from(timelogs).where(eq(timelogs.description, 'الف'));
-    await updateLog(m, row!.id, { minutes: 45, description: 'الف۲', logDate: '2026-09-03', projectId: OTHER }, new Date('2026-09-03T00:00:00'));
+    await updateLog(m, row!.id, { minutes: 45, description: 'الف۲', logDate: '2026-09-03', projectId: OTHER }, new Date('2026-09-03T12:00:00Z'));
     const [after] = await db.select().from(timelogs).where(eq(timelogs.id, row!.id));
     expect([after!.minutes, after!.logDate, after!.projectId]).toEqual([45, '2026-09-03', OTHER]);
-    await expect(updateLog(m, row!.id, { minutes: 45, description: '', projectId: ONHOLD }, new Date('2026-09-03T00:00:00')))
+    await expect(updateLog(m, row!.id, { minutes: 45, description: '', projectId: ONHOLD }, new Date('2026-09-03T12:00:00Z')))
       .rejects.toBeInstanceOf(ForbiddenError);
   });
 
@@ -128,7 +128,7 @@ describe('صفحهٔ ساعت (پورتِ view_hours)', () => {
     const m = actor(M1, ['member']);
     const [row] = await db.select({ id: timelogs.id }).from(timelogs).where(eq(timelogs.description, 'الف۲'));
     for (const minutes of [0, -30]) {
-      await expect(updateLog(m, row!.id, { minutes, description: '' }, new Date('2026-09-03T00:00:00')))
+      await expect(updateLog(m, row!.id, { minutes, description: '' }, new Date('2026-09-03T12:00:00Z')))
         .rejects.toMatchObject({ required: 'timelog.minutes' });
     }
   });

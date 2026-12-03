@@ -309,7 +309,8 @@ describe('پاسخ و ویرایشِ پیام', () => {
     await clearCooldown();
     [threadId] = await service.compose(owner(), { recipientIds: [devId], body: 'پیامِ اصلی', allowReply: true }) as [number];
     await clearCooldown();
-    [otherThreadId] = await service.compose(owner(), { recipientIds: [adminId], body: 'گفتگوی دیگر', allowReply: true }) as [number];
+    // ⚠️ گیرنده فقط از فهرستِ مجاز (عضو/کارفرمای فعال) — ممیزیِ ۲۰۲۶-۱۲؛ ادمین در آن نیست.
+    [otherThreadId] = await service.compose(owner(), { recipientIds: [devId], body: 'گفتگوی دیگر', allowReply: true }) as [number];
     [{ id: firstId }] = await db.select({ id: messages.id }).from(messages).where(eq(messages.threadId, threadId)) as [{ id: number }];
     [{ id: foreignId }] = await db.select({ id: messages.id }).from(messages).where(eq(messages.threadId, otherThreadId)) as [{ id: number }];
   });

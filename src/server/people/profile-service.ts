@@ -481,11 +481,13 @@ export async function updateMyProfile(
   const name = input.name.trim();
   if (name === '') throw new ProfileValidationError('name');
   const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ProfileValidationError('email');
 
   const [me] = await db.select({ email: users.email, hash: users.passwordHash }).from(users).where(eq(users.id, actor.id));
   const previous = (me?.email ?? '').trim();
   const emailChanged = previous.toLowerCase() !== email;
+  // ⚠️ قالبِ ایمیل فقط وقتی سنجیده می‌شود که عوض شده: ایمیلِ قدیمیِ ناجورِ یک حساب
+  // نباید جلوی عوض‌کردنِ نام یا تلفن را بگیرد.
+  if (emailChanged && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ProfileValidationError('email');
 
   if (emailChanged) {
     // کاربرِ بی‌رمز (فقط با تلگرام وارد شده) اول رمز می‌گذارد؛ وگرنه چیزی برای سنجش نیست.
