@@ -9,7 +9,7 @@ import { db } from '@/db/client';
 import {
   attachments, comments, ledger, notifications, paymentRequests, projectClients, projectMembers,
   projectPayments, projectQa, projects, reviews, tags, tagRelations, tasks, taskRoles, unitEntries,
-  tenderBids, timelogs, auditLog, userOffices, users, currencies,
+  tenderBids, timelogs, auditLog, userOffices, users, currencies, meetings, libraryProjects,
 } from '@/db/schema';
 import { canManageSection, canViewSection, type Actor } from '@/domain/access/permissions';
 import { assertCanManage, assertCanView, canSeeScope, filterVisible, ForbiddenError, visibleScopes, assertOwner, filterVisibleFor } from '@/domain/access/guard';
@@ -647,6 +647,15 @@ export async function deleteProject(actor: Actor, projectId: number, input: Dele
     await tx.delete(attachments).where(eq(attachments.projectId, projectId));
     await tx.delete(tenderBids).where(eq(tenderBids.projectId, projectId));
     await tx.delete(timelogs).where(eq(timelogs.projectId, projectId));
+    /*
+     * ⚠️ جلسه‌ها، بازبینی‌ها و نصب‌های کتابخانه هم می‌روند (ممیزیِ ۲۰۲۶-۱۲). حذفِ پروژه نرم است و
+     * cascade ِ کلیدِ خارجی اجرا نمی‌شود؛ پیش از این جلسهٔ پروژهٔ حذف‌شده یادآوری می‌فرستاد و در
+     * فهرست می‌ماند، و بازبینی/نصب بی‌صاحب می‌ماندند. دعوت‌ها، مخاطبانِ بازبینی و پیوست‌هایشان با
+     * cascade ِ همین حذفِ سخت می‌روند. نسخهٔ جداشدهٔ کتابخانه (fork) خودش مورد است و می‌ماند.
+     */
+    await tx.delete(meetings).where(eq(meetings.projectId, projectId));
+    await tx.delete(reviews).where(eq(reviews.projectId, projectId));
+    await tx.delete(libraryProjects).where(eq(libraryProjects.projectId, projectId));
     // زیرپروژه‌ها بی‌والد می‌مانند، نه یتیمِ یک ردیفِ حذف‌شده (`purge_subordinate`).
     await tx.update(projects).set({ parentId: null }).where(eq(projects.parentId, projectId));
     await tx.delete(projectMembers).where(eq(projectMembers.projectId, projectId));
