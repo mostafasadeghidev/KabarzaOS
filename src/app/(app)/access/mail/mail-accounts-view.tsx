@@ -354,7 +354,7 @@ function HandoverDialog({ value, onClose }: { value: Handover | null; onClose: (
               {value.grantId !== null
                 ? <SecretReveal grantId={value.grantId} />
                 : value.password
-                  ? <span dir="ltr" className="font-mono"><CopyText value={value.password} /></span>
+                  ? <span dir="ltr" className="font-mono"><CopyText value={value.password} secret /></span>
                   : '—'}
             </dd>
           </dl>

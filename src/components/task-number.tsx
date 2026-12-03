@@ -5,6 +5,7 @@ import { Check, Link2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { useT } from '@/i18n/client';
+import { useToast } from '@/components/ui/toast';
 
 /**
  * نشانِ شمارهٔ تسک (۲.۱۶.۰) — «#325» داخلِ پروژه، «ALZ-325» با کدِ پروژه
@@ -31,6 +32,7 @@ export function TaskNumber({
 /** «کپیِ پیوند» — نشانیِ مستقیمِ همین تسک (`/projects/{id}?task={n}`). */
 export function CopyTaskLink({ projectId, number }: { projectId: number; number: number }) {
   const tr = useT();
+  const { show } = useToast();
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -40,8 +42,13 @@ export function CopyTaskLink({ projectId, number }: { projectId: number; number:
         try {
           await navigator.clipboard.writeText(url);
           setCopied(true);
+          // تأییدِ گویا (۳.۲۵.۰) — تغییرِ متنِ دکمه به‌تنهایی از چشم می‌افتاد.
+          show(tr('پیوندِ تسکِ #{n} کپی شد.', { n: number }));
           setTimeout(() => setCopied(false), 1500);
-        } catch { /* بی‌دسترسی به کلیپ‌بورد */ }
+        } catch {
+          // ⚠️ پیش از این بی‌صدا بود: کاربر فکر می‌کرد کپی شده.
+          show(tr('کپی نشد؛ دستی انتخاب و کپی کنید.'), 'error');
+        }
       }}
     >
       {copied ? <Check className="size-3.5" /> : <Link2 className="size-3.5" />}

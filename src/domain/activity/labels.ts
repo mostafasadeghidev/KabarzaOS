@@ -52,6 +52,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'task.update': 'ویرایشِ تسک',
   'task.status': 'وضعیتِ تسک',
   'task.delete': 'حذفِ تسک',
+  'task.restore': 'برگرداندنِ تسکِ حذف‌شده',
   'task.note': 'یادداشتِ تسک',
   'task.claim': 'برداشتنِ تسک',
   'task.auto_assign': 'واگذاریِ خودکارِ تسکِ نقش',

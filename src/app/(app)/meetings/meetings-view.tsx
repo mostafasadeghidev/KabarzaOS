@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { UserAvatarStack, UserName } from '@/components/user-avatar';
 import Link from 'next/link';
 import { useActionState, useEffect, useState, useTransition } from 'react';
@@ -119,11 +120,12 @@ export function MeetingsView({
     if (reminderState.ok) show(tr('یادآور ثبت شد.'), 'success');
   }, [reminderState, show, tr]);
 
-  const run = (fn: () => Promise<SimpleState>) =>
+  /** `done` ِ **ترجمه‌شده** با نامِ مورد (۳.۲۵.۰) — نه «حذف شد» ِ کلی. */
+  const run = (fn: () => Promise<SimpleState>, done: string) =>
     startTransition(async () => {
       const result = await fn();
       if (result.error) show(tr(result.error), 'error');
-      else show(tr('حذف شد.'), 'success');
+      else show(done, 'success');
     });
 
   return (
@@ -231,7 +233,7 @@ export function MeetingsView({
                         className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                         disabled={pending}
                         onClick={async () => {
-                          if (await confirm({ title: tr('این جلسه حذف شود؟') })) run(() => deleteMeetingAction(m.id));
+                          if (await confirm({ title: tr('این جلسه حذف شود؟') })) run(() => deleteMeetingAction(m.id), tr('جلسهٔ «{name}» حذف شد.', { name: shortName(m.title) }));
                         }}
                       >
                         <Trash2 className="size-3.5" />
@@ -317,7 +319,7 @@ export function MeetingsView({
                         label={t("حذفِ یادآور")}
                         disabled={pending}
                         onClick={async () => {
-                          if (await confirm({ title: t('این یادآور حذف شود؟') })) run(() => deleteReminderAction(r.id));
+                          if (await confirm({ title: t('این یادآور حذف شود؟') })) run(() => deleteReminderAction(r.id), tr('یادآورِ «{name}» حذف شد.', { name: shortName(r.body) }));
                         }}
                       >
                         <Trash2 className="size-3.5" />

@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { projects } from '@/db/schema';
 import {
-  addTaskNote, createTask, deleteTask, getTaskDetail, getTaskFormOptions, referTask,
+  addTaskNote, createTask, deleteTask, getTaskDetail, getTaskFormOptions, referTask, restoreTask,
   taskStatusOptionsFor, updateTask,
 } from '@/server/projects/service';
 import { ForbiddenError } from '@/domain/access/guard';
@@ -212,6 +212,21 @@ export async function deleteTaskAction(taskId: number): Promise<TaskFormState> {
   } catch (error) {
     if (error instanceof ForbiddenError) return { error: 'اجازهٔ حذفِ تسک ندارید.' };
     return { error: 'تسک حذف نشد.' };
+  }
+  return { ok: true };
+}
+
+/** «برگردان» ِ توستِ حذفِ تسک (۳.۲۵.۰). */
+export async function restoreTaskAction(taskId: number): Promise<TaskFormState> {
+  try {
+    const actor = await requireActor();
+    const projectId = await restoreTask(actor, taskId);
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath('/projects');
+  } catch (error) {
+    if (error instanceof FrozenProjectError) return { error: 'این پروژه بایگانی/بسته است و تغییر نمی‌پذیرد.' };
+    if (error instanceof ForbiddenError) return { error: 'اجازهٔ برگرداندنِ این تسک را ندارید.' };
+    return { error: 'تسک برنگشت.' };
   }
   return { ok: true };
 }

@@ -2,6 +2,15 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.25.0] - 2026-12-03
+
+### Added
+- Toasts with an **Undo** button: task delete (tasks are soft-deleted; new `restoreTask` with the same guards as delete, audit `task.restore`), task status change, project archive/unarchive and library archive/unarchive. Toasts with an action stay 8 seconds.
+
+### Changed
+- Toasts say what happened and to which item instead of a bare "Deleted." / "Copied": task, meeting, review, file, account, ledger entry, work entry, unit row, hours, leave, reminder, conversation, QA item, backup destination/version, cloud connection, onboarding item, catalog rows and library installs. Copy toasts name the copied value; passwords are never shown (`CopyText secret`). Copying a task link now confirms with a toast and reports clipboard failures. Long names are trimmed (`shortName`).
+- Deleting a unit-entry row now asks for confirmation (it was a one-click hard delete).
+
 ## [3.24.2] - 2026-12-03
 
 ### Changed

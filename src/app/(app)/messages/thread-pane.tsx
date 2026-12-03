@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { ArrowDown, ArrowRight, Archive, Bell, BellOff, Check, CheckCheck, CornerUpLeft, FolderKanban, Hash, Lock, LockOpen, Megaphone, Pencil, Trash2 } from 'lucide-react';
@@ -299,7 +300,10 @@ export function ThreadPane({
         ? await deleteThreadAction(thread.thread.id)
         : await leaveThreadAction(thread.thread.id);
       if (result.error) show(tr(result.error), 'error');
-      else { onClose?.(); show(tr('گفتگو حذف شد.'), 'success'); }
+      else {
+        onClose?.();
+        show(thread.thread.label ? tr('گفتگو با «{name}» حذف شد.', { name: shortName(thread.thread.label) }) : tr('گفتگو حذف شد.'), 'success');
+      }
     });
   };
 

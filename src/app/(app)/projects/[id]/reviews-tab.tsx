@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { UserName } from '@/components/user-avatar';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -333,7 +334,7 @@ function ReviewDetail({
                   const result = await deleteReviewAction(review.id);
                   // ⚠️ خطا هم پیش از این بلعیده می‌شد.
                   if (result.error) { show(t(result.error), 'error'); return; }
-                  show(t('بازبینی حذف شد.'));
+                  show(t('بازبینیِ «{name}» حذف شد.', { name: shortName(review.title) }));
                   onBack();
                 });
               }}

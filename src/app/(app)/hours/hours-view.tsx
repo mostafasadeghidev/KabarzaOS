@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import Link from 'next/link';
@@ -394,7 +395,12 @@ export function HoursView({ data }: { data: HoursData }) {
                         className="size-8 text-muted-foreground hover:text-destructive"
                         label={t("حذف")}
                         onClick={async () => {
-                          if (await ask({ title: t('این ساعت حذف شود؟') })) notify(await deleteLogAction(l.id));
+                          if (!(await ask({ title: t('این ساعت حذف شود؟') }))) return;
+                          const r = await deleteLogAction(l.id);
+                          // «۲:۳۰ ساعتِ ۲۰۲۶-۱۲-۰۳ ({پروژه}) حذف شد» — نه «حذف شد» ِ کلی (۳.۲۵.۰).
+                          notify(r?.error ? r : { message: t('{hours} ساعتِ {date} ({project}) حذف شد.', {
+                            hours: hoursLabel(l.minutes), date: `⁦${l.logDate}⁩`, project: shortName(l.projectTitle ?? t('عمومی'), 30),
+                          }) });
                         }}
                       >
                         <Trash2 className="size-3.5" />

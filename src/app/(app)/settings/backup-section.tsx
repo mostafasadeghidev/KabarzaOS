@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useActionState, useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFormStatus } from 'react-dom';
@@ -267,7 +268,7 @@ function DestinationsPanel({ view }: { view: BackupView }) {
     if (!(await confirm({ title: tr('این مقصد حذف شود؟'), description: tr('فایل‌هایی که قبلاً آنجا فرستاده شده‌اند دست نمی‌خورند.') }))) return;
     startTransition(async () => {
       const result = await deleteDestinationAction(d.id);
-      show(tr(result.error ?? result.message ?? ''), result.error ? 'error' : 'success');
+      show(result.error ? tr(result.error) : tr('مقصدِ «{name}» حذف شد.', { name: shortName(d.name) }), result.error ? 'error' : 'success');
     });
   };
 
@@ -509,7 +510,7 @@ function LocalPanel({ view }: { view: BackupView }) {
     start(async () => {
       const result = await deleteLocalBackupAction(name);
       if (result.error) show(tr(result.error), 'error');
-      else { show(tr(result.message ?? 'نسخه حذف شد.'), 'success'); router.refresh(); }
+      else { show(tr('نسخهٔ «{name}» حذف شد.', { name: shortName(name, 48) }), 'success'); router.refresh(); }
     });
   };
 

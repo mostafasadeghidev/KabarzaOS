@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useDialogOpen, withFreshOpen } from '@/hooks/use-fresh-key';
 import { UserAvatar, UserName } from '@/components/user-avatar';
 import { useActionState, useState, useTransition } from 'react';
@@ -86,6 +87,7 @@ export function TaskRows({ tasks, canDelete = false, showPerson = false, memberI
     startTransition(async () => {
       const result = await deleteTaskAction(task.id);
       if (result.error) show(tr(result.error), 'error');
+      else show(tr('کارِ «{name}» حذف شد.', { name: shortName(task.title) }), 'success');
     });
   };
 

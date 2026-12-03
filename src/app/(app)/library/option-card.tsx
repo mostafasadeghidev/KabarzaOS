@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useState } from 'react';
 import { AlertTriangle, Check, Copy } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -30,7 +31,8 @@ export function CopyChip({ text, className, label }: { text: string; className?:
     try {
       await navigator.clipboard.writeText(text);
       setDone(true);
-      show(tr('کپی شد.'));
+      // چه چیزی کپی شد (۳.۲۵.۰): برچسبِ دکمه اگر هست، وگرنه آغازِ خودِ متن.
+      show(tr('«{name}» کپی شد.', { name: shortName(text, 40) }));
       setTimeout(() => setDone(false), 1200);
     } catch {
       show(tr('کپی نشد؛ دستی انتخاب کنید.'), 'error');

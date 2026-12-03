@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useId, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Cloud, ExternalLink, HardDrive, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -66,7 +67,10 @@ export function CloudSection({ connections, fileStore }: { connections: CloudCon
       confirmLabel: t('حذف'),
       destructive: true,
     })) return;
-    start(async () => report(await deleteCloudConnectionAction(c.id)));
+    start(async () => {
+      const r = await deleteCloudConnectionAction(c.id);
+      report(r.error ? r : { message: t('اتصالِ «{name}» حذف شد.', { name: shortName(c.name) }) });
+    });
   };
 
   return (

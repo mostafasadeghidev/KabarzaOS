@@ -3016,6 +3016,29 @@ export async function deleteTask(actor: Actor, taskId: number): Promise<number> 
   return task.projectId;
 }
 
+/**
+ * برگرداندنِ تسکِ حذف‌شده (۳.۲۵.۰) — دکمهٔ «برگردان» ِ توستِ حذف.
+ *
+ * ⚠️ همان گاردِ حذف: مدیرِ پروژه یا سازنده، و پروژهٔ بایگانی/بسته نه. `repo.getTask`
+ * تسکِ حذف‌شده را نمی‌دهد، پس ردیف مستقیم خوانده می‌شود — و فقط اگر واقعاً حذف شده.
+ */
+export async function restoreTask(actor: Actor, taskId: number): Promise<number> {
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId));
+  if (!task || !task.deletedAt) throw new NotFoundError();
+  await getProject(actor, task.projectId);
+  if (!(await canManageProject(actor, task.projectId)) && task.createdBy !== actor.id) {
+    throw new ForbiddenError('projects.manage');
+  }
+  await assertNotFrozen(task.projectId, actor);
+
+  await db.update(tasks)
+    .set({ deletedAt: null, updatedBy: actor.id, updatedAt: new Date() })
+    .where(eq(tasks.id, taskId));
+
+  await audit(actor, 'task.restore', task.projectId, null, task);
+  return task.projectId;
+}
+
 /** یادداشتِ گفتگوی تسک. */
 export async function addTaskNote(
   actor: Actor,

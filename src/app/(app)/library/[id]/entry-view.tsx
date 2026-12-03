@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -114,9 +115,13 @@ export function EntryView({
   // کارتِ سریع فقط وقتی معنا دارد که چیزی برای کپی هست.
   const hasQuick = entry.blocks.length > 0 || entry.options.length > 0;
 
-  const archive = (archived: boolean) => startTransition(async () => {
+  const archive = (archived: boolean, undoing = false) => startTransition(async () => {
     const r = await setArchivedAction(entry.id, archived);
-    show(tr(r.error ?? r.message ?? 'انجام شد.'), r.error ? 'error' : 'success');
+    if (r.error) { show(tr(r.error), 'error'); return; }
+    // نامِ مورد + «برگردان» (۳.۲۵.۰).
+    const name = shortName(entry.title);
+    show(archived ? tr('«{name}» بایگانی شد.', { name }) : tr('«{name}» از بایگانی درآمد.', { name }), 'success',
+      undoing ? {} : { action: { label: tr('برگردان'), onClick: () => archive(!archived, true) } });
   });
 
   const remove = async () => {
@@ -372,7 +377,7 @@ function InstallsPanel({ entry, projects }: { entry: EntryDetail; projects: Proj
     if (!await confirm({ title: tr('از «{p}» برداشته شود؟', { p: i.projectTitle }), confirmLabel: tr('برداشتن') })) return;
     startTransition(async () => {
       const r = await removeInstallAction(entry.id, i.projectId, i.id);
-      show(tr(r.error ?? r.message ?? 'انجام شد.'), r.error ? 'error' : 'success');
+      show(r.error ? tr(r.error) : tr('«{name}» از پروژهٔ «{project}» برداشته شد.', { name: shortName(entry.title, 30), project: shortName(i.projectTitle, 30) }), r.error ? 'error' : 'success');
     });
   };
 

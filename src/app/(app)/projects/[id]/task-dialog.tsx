@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useFreshKey } from '@/hooks/use-fresh-key';
 import { UserAvatar, UserName } from '@/components/user-avatar';
 import Link from 'next/link';
@@ -9,7 +10,7 @@ import { useFormStatus } from 'react-dom';
 import { ArrowLeft, Clapperboard, EyeOff, Lock, Pencil, Share2, Trash2, Package } from 'lucide-react';
 import { formatTimestamp } from '@/domain/files/video';
 import {
-  addTaskNoteAction, deleteTaskAction, loadTaskAction, referTaskAction, updateTaskAction,
+  addTaskNoteAction, deleteTaskAction, loadTaskAction, referTaskAction, restoreTaskAction, updateTaskAction,
   type TaskFormState,
 } from '../_form/task-actions';
 import { Button } from '@/components/ui/button';
@@ -375,7 +376,20 @@ function TaskDialogBody({
                     startDelete(async () => {
                       const result = await deleteTaskAction(task.id);
                       if (result.error) { show(tr(result.error), 'error'); return; }
-                      show(tr('تسک حذف شد.'));
+                      // نامِ تسک + «برگردان» (۳.۲۵.۰) — حذفِ تسک نرم است و برمی‌گردد.
+                      const id = task.id;
+                      const name = shortName(task.title);
+                      show(tr('تسکِ «{name}» حذف شد.', { name }), 'success', {
+                        action: {
+                          label: tr('برگردان'),
+                          onClick: () => {
+                            void restoreTaskAction(id).then((r) => {
+                              if (r.error) show(tr(r.error), 'error');
+                              else show(tr('تسکِ «{name}» برگشت.', { name }));
+                            });
+                          },
+                        },
+                      });
                       onOpenChange(false);
                     });
                   }}

@@ -1,5 +1,6 @@
 'use client';
 
+import { shortName } from '@/lib/short-name';
 import { useMemo, useState, useTransition } from 'react';
 import { CalendarDays, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { MeetingForm, type MeetingView } from '../../meetings/meeting-form';
@@ -79,7 +80,7 @@ export function MeetingsTab({
     startTransition(async () => {
       const res = await deleteMeetingAction(m.id);
       if (res.error) show(t(res.error), 'error');
-      else show(t('جلسه حذف شد.'), 'success');
+      else show(t('جلسهٔ «{name}» حذف شد.', { name: shortName(m.title) }), 'success');
     });
   };
 
