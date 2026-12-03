@@ -1941,7 +1941,12 @@ export async function setTaskStatus(actor: Actor, taskId: number, statusTagId: n
     .set({ statusTagId, updatedAt: new Date(), updatedBy: actor.id })
     .where(eq(tasks.id, taskId));
 
-  await audit(actor, 'task.status', task.projectId, task.statusTagId, statusTagId);
+  /*
+   * ⚠️ شناسهٔ تسک هم در رویداد (ممیزیِ ۲۰۲۶-۱۲): «انجام‌شده‌های امروز» ِ گزارشِ روزانه از همین
+   * رویدادها خوانده می‌شود. پیش از این فقط شناسهٔ تگ (مقدارِ تنها) ثبت می‌شد و معلوم نبود کدام تسک.
+   */
+  await audit(actor, 'task.status', task.projectId,
+    { taskId, statusTagId: task.statusTagId }, { taskId, statusTagId });
 
   await applyStatusEffects(actor, {
     id: taskId,

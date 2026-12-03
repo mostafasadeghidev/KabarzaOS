@@ -12,7 +12,7 @@ import { addDays, localNow, type LocalNow } from '@/domain/time/local';
 import { localDateSql, zoneFor } from '@/server/time/today';
 import { activeLocale, getT } from '@/i18n/server';
 import { isDeadlineSoon, isOverdueProject } from '@/domain/projects/lifecycle';
-import { activeProjectIdsSince } from '@/server/projects/repository';
+import { activeProjectIdsSince, TASK_DONE_SQL } from '@/server/projects/repository';
 import { countOpenThreads } from '@/domain/projects/threads';
 import { onlineNow, runningTimers } from '@/server/availability/service';
 import { tagLabel } from '@/domain/settings/tag-label';
@@ -219,7 +219,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   /* ---------------- پیشرفتِ این هفته ---------------- */
   const doneTasks = (from: string, to: string) =>
     one(db.select({ n }).from(tasks).leftJoin(tags, eq(tags.id, tasks.statusTagId))
-      .where(and(inProjects, isNull(tasks.deletedAt), eq(tags.statusGroup, 'complete'),
+      .where(and(inProjects, isNull(tasks.deletedAt), TASK_DONE_SQL,
         between(localDateSql(tasks.updatedAt, zone), from, to))));
 
   /**
@@ -262,7 +262,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   const [tDays, cDays, mDays] = await Promise.all([
     db.select({ d: sql<string>`${tDay}::text`, n })
       .from(tasks).leftJoin(tags, eq(tags.id, tasks.statusTagId))
-      .where(and(inProjects, isNull(tasks.deletedAt), eq(tags.statusGroup, 'complete'),
+      .where(and(inProjects, isNull(tasks.deletedAt), TASK_DONE_SQL,
         between(tDay, last7[0]!, last7[6]!)))
       .groupBy(tDay),
     db.select({ d: sql<string>`${cDay}::text`, n })
@@ -339,7 +339,7 @@ export async function getDashboard(actor: Actor, opts: { officeId?: number | nul
   const openTaskRows = ids.length
     ? await db.select({ projectId: tasks.projectId, n })
         .from(tasks).leftJoin(tags, eq(tags.id, tasks.statusTagId))
-        .where(and(inProjects, isNull(tasks.deletedAt), sql`coalesce(${tags.statusGroup},'') <> 'complete'`))
+        .where(and(inProjects, isNull(tasks.deletedAt), sql`not ${TASK_DONE_SQL}`))
         .groupBy(tasks.projectId)
     : [];
   const dayDiff = (a: string, b: string) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
