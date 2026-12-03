@@ -146,6 +146,8 @@ export async function listMeetings(actor: Actor) {
       ...(attendeeOnly ? [inArray(meetings.id, myMeetingIds)] : []),
       // فقط جلسات پیشِ‌رو — همان «جلسات پیشِ‌رو» ِ نسخهٔ قبلی.
       gte(meetings.meetAt, new Date()),
+      // ⚠️ جلسهٔ پروژهٔ حذف‌شده دیده نمی‌شود (ممیزیِ ۲۰۲۶-۱۲) — جلسهٔ عمومی (بی‌پروژه) می‌ماند.
+      isNull(projects.deletedAt),
     ))
     .orderBy(asc(meetings.meetAt));
 
@@ -517,6 +519,13 @@ export async function updateMeeting(actor: Actor, meetingId: number, input: Meet
     poolOffices = scope ? scope.officeIds : [before.officeId ?? -1];
   }
   const attendeeIds = await allowedAttendees(input.attendeeIds, before.projectId, poolOffices);
+  const previous = new Set((await db.select({ userId: meetingAttendees.userId })
+    .from(meetingAttendees).where(eq(meetingAttendees.meetingId, meetingId))).map((r) => r.userId));
+  /*
+   * ⚠️ جابه‌جاییِ زمان (ممیزیِ ۲۰۲۶-۱۲): پرچمِ «یادآوری فرستاده شد» صفر می‌شود؛ وگرنه جلسه‌ای که
+   * یادآوری‌اش رفته بود و به فردا منتقل شد، دیگر هیچ یادآوری نمی‌گرفت.
+   */
+  const timeChanged = before.meetAt.getTime() !== input.meetAt.getTime();
 
   await db.transaction(async (tx) => {
     await tx.update(meetings).set({
@@ -524,6 +533,7 @@ export async function updateMeeting(actor: Actor, meetingId: number, input: Meet
       description: input.description,
       meetAt: input.meetAt,
       location: input.location,
+      ...(timeChanged ? { reminded: false } : {}),
       updatedAt: new Date(),
     }).where(eq(meetings.id, meetingId));
 
@@ -534,6 +544,27 @@ export async function updateMeeting(actor: Actor, meetingId: number, input: Meet
   });
 
   await audit(actor, 'meeting.update', meetingId, before, input);
+
+  /*
+   * اعلان‌ها (ممیزیِ ۲۰۲۶-۱۲) — پیش از این ویرایش هیچ اعلانی نداشت:
+   *  · دعوت‌شدهٔ **تازه** همان اعلانِ دعوت را می‌گیرد که در ساخت می‌رفت؛
+   *  · با تغییرِ زمان، بقیهٔ دعوت‌شدگان (و سازنده) «جلسه به‌روز شد» با زمانِ تازه.
+   * خودِ ویرایش‌کننده خبر نمی‌گیرد.
+   */
+  const body = await meetingBody(actor, { ...input, projectId: before.projectId });
+  const url = `/meetings?meeting=${meetingId}`;
+  const fresh = attendeeIds.filter((uid) => !previous.has(uid) && uid !== actor.id);
+  if (fresh.length > 0) {
+    await notify(fresh, { type: 'meeting.invited', title: 'جلسهٔ جدید: {title}', ...body, url });
+  }
+  if (timeChanged) {
+    const freshSet = new Set(fresh);
+    const others = [...new Set([...attendeeIds, before.createdBy])]
+      .filter((uid) => uid !== actor.id && !freshSet.has(uid));
+    if (others.length > 0) {
+      await notify(others, { type: 'meeting.updated', title: 'جلسه به‌روز شد: {title}', ...body, url });
+    }
+  }
 }
 
 /** حذفِ جلسه — دعوت‌ها با cascade می‌روند. */

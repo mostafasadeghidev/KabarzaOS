@@ -8,5 +8,15 @@
     "fr": "Seul le responsable du projet peut modifier l’assigné et les rôles.",
     "pt": "Apenas o gestor do projeto pode alterar o responsável e as funções.",
     "tr": "Sorumluyu ve rolleri yalnızca proje yöneticisi değiştirebilir."
+  },
+  "جلسه به‌روز شد: {title}": {
+    "en": "Meeting updated: {title}",
+    "ar": "تم تحديث الاجتماع: {title}",
+    "ckb": "کۆبوونەوە نوێکرایەوە: {title}",
+    "de": "Besprechung aktualisiert: {title}",
+    "es": "Reunión actualizada: {title}",
+    "fr": "Réunion mise à jour : {title}",
+    "pt": "Reunião atualizada: {title}",
+    "tr": "Toplantı güncellendi: {title}"
   }
 }
