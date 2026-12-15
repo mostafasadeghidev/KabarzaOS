@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.26.1] - 2026-12-15
+
+### Fixed
+- **Stalwart log flood:** internal requests to Stalwart (JMAP calls of the 5-minute mail tick and attachment downloads) now send `X-Forwarded-For`. Without it Stalwart logged an `http.x-forwarded-missing` warning for every request (30 every 5 minutes, ~70k in 8 days). The value is the app's own address towards Stalwart (the local address of a TCP connection to `STALWART_URL`, probed once and cached), i.e. the same IP Stalwart already saw, so app-password "allowed IPs" and Stalwart's IP rate limiting behave exactly as before. Nothing from the browser request reaches this header. If the address cannot be found the header is left out, as before.
+
 ## [3.26.0] - 2026-12-03
 
 Full security and correctness audit (seven parallel reviews of the whole codebase) and the fixes for everything it found. Migration 0089. See `docs/DEPLOY.md` → "Security hardening 2026-12" for optional server steps; the release starts without them.

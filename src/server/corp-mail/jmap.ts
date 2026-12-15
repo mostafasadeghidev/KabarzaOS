@@ -1,4 +1,5 @@
 import 'server-only';
+import net from 'node:net';
 
 /**
  * کلاینتِ کوچکِ JMAP برای Stalwart (۲.۵۹.۰).
@@ -59,6 +60,61 @@ function authHeader(auth: JmapAuth): string {
   return `Bearer ${key}`;
 }
 
+/* ------------------------------------------------------------------ *
+ * X-Forwarded-For (۳.۲۶.۱)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Stalwart پشتِ Traefik است و برای دیدنِ IP ِ واقعی `X-Forwarded-For` را
+ * می‌خواند؛ درخواستِ داخلیِ برنامه (مستقیم به `http://stalwart:8080`) این
+ * هدر را نداشت و برای هر درخواست یک WARN ِ `http.x-forwarded-missing` در
+ * لاگش می‌نشست (هر ۵ دقیقه ۳۰ تا با تیکِ ایمیل، ~۷۰ هزار در ۸ روز).
+ *
+ * ⚠️ مقدار همان IP ای است که Stalwart امروز از ما می‌بیند (نشانیِ محلیِ
+ * سوکتِ ما رو به Stalwart)، نه 127.0.0.1 و نه IP ِ کاربر: app password ها
+ * به «IP های مجاز» (مثلاً 10.0.4.0/24) بسته‌اند و محدودیت/بستنِ خودکارِ IP ِ
+ * Stalwart هم روی همین مقدار است؛ مقدارِ دیگر اتصالِ صندوق‌ها را می‌برید.
+ * هیچ مقداری از درخواستِ مرورگر به این هدر راه ندارد.
+ */
+let ownAddress: { value: string | null; at: number } | null = null;
+let probing: Promise<string | null> | null = null;
+const RETRY_MS = 60_000;
+
+function normalizeIp(ip: string | undefined): string | null {
+  if (!ip) return null;
+  const v = ip.replace(/^::ffff:/i, '');
+  return net.isIP(v) ? v : null;
+}
+
+/** نشانیِ محلیِ ما رو به Stalwart — یک بار با یک اتصالِ TCP ِ خالی (بی درخواستِ HTTP). */
+function probeOwnAddress(base: string): Promise<string | null> {
+  const url = new URL(base);
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: url.hostname, port });
+    const done = (v: string | null) => { socket.destroy(); resolve(v); };
+    socket.setTimeout(3_000, () => done(null));
+    socket.once('connect', () => done(normalizeIp(socket.localAddress)));
+    socket.once('error', () => done(null));
+  });
+}
+
+/** هدرهای مشترکِ هر درخواست به Stalwart. نشانی پیدا نشد ← بی هدر (مثلِ قبل). */
+export async function stalwartForwardHeaders(base: string): Promise<Record<string, string>> {
+  const fresh = ownAddress && (ownAddress.value !== null || Date.now() - ownAddress.at < RETRY_MS);
+  if (!fresh) {
+    probing ??= probeOwnAddress(base).finally(() => { probing = null; });
+    ownAddress = { value: await probing, at: Date.now() };
+  }
+  const ip = ownAddress?.value;
+  return ip ? { 'x-forwarded-for': ip } : {};
+}
+
+/** فقط برای آزمون. */
+export function __setOwnAddressForTest(value: string | null | undefined): void {
+  ownAddress = value === undefined ? null : { value, at: Date.now() };
+}
+
 const TIMEOUT_MS = 15_000;
 
 async function request(path: string, auth: JmapAuth, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<unknown> {
@@ -69,6 +125,7 @@ async function request(path: string, auth: JmapAuth, init: { method: 'GET' | 'PO
     res = await fetch(`${base}${path}`, {
       method: init.method,
       headers: {
+        ...(await stalwartForwardHeaders(base)),
         authorization: authHeader(auth),
         accept: 'application/json',
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
