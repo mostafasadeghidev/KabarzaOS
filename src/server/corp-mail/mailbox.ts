@@ -4,7 +4,7 @@ import { db } from '@/db/client';
 import { auditLog, serviceGrants, services, users } from '@/db/schema';
 import type { Actor } from '@/domain/access/permissions';
 import { open as openSecret, seal } from '@/server/ai/secret-box';
-import { isCorpMailConfigured, JmapError, jmapCall, result, sessionAccountId, type JmapAuth } from './jmap';
+import { isCorpMailConfigured, JmapError, jmapCall, result, sessionAccountId, stalwartForwardHeaders, type JmapAuth } from './jmap';
 import { corpMailConfig } from './settings';
 
 /**
@@ -318,7 +318,7 @@ export async function mailAttachment(actor: Actor, emailId: string, blobId: stri
 
   const base = (process.env.STALWART_URL ?? '').trim().replace(/\/+$/, '');
   const res = await fetch(`${base}/jmap/download/${encodeURIComponent(c.accountId)}/${encodeURIComponent(blobId)}/${encodeURIComponent(name)}?accept=${encodeURIComponent(type)}`, {
-    headers: { authorization: `Basic ${Buffer.from(`${c.auth.kind === 'basic' ? `${c.auth.user}:${c.auth.password}` : ''}`).toString('base64')}` },
+    headers: { ...(await stalwartForwardHeaders(base)), authorization: `Basic ${Buffer.from(`${c.auth.kind === 'basic' ? `${c.auth.user}:${c.auth.password}` : ''}`).toString('base64')}` },
     signal: AbortSignal.timeout(60_000),
     cache: 'no-store',
   }).catch(() => null);
