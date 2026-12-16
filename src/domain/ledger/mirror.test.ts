@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { learnedRate, paymentNote, planPaymentMirror, projectNoteTag, userNoteOf } from './mirror';
+import { learnedRate, localizeProjectTag, paymentNote, planPaymentMirror, projectNoteTag, userNoteOf } from './mirror';
 
 const base = {
   direction: 'out' as const,
@@ -116,5 +116,22 @@ describe('userNoteOf — یادداشتِ کاربر بی‌برچسبِ خود�
   });
   it('متنِ بی‌برچسب دست نمی‌خورد', () => {
     expect(userNoteOf('اجارهٔ دفتر')).toBe('اجارهٔ دفتر');
+  });
+});
+describe('localizeProjectTag — برچسب به زبانِ بیننده', () => {
+  const en = (key: string) => (key === 'بابت پروژه:' ? 'For project:' : key);
+  const fa = (key: string) => key;
+
+  it('فقط خودِ برچسب ترجمه می‌شود؛ یادداشت و نامِ پروژه دست نمی‌خورند', () => {
+    expect(localizeProjectTag('پیش‌پرداخت — بابت پروژه: Flowing', en)).toBe('پیش‌پرداخت — For project: Flowing');
+    expect(localizeProjectTag(paymentNote('', 'Flowing'), en)).toBe('For project: Flowing');
+    // چندپروژه‌ای
+    expect(localizeProjectTag('بابت پروژه: A — بابت پروژه: B', en)).toBe('For project: A — For project: B');
+  });
+
+  it('فارسی و متنِ بی‌برچسب همان می‌مانند', () => {
+    expect(localizeProjectTag('بابت پروژه: Flowing', fa)).toBe('بابت پروژه: Flowing');
+    expect(localizeProjectTag('salary', en)).toBe('salary');
+    expect(localizeProjectTag('', en)).toBe('');
   });
 });

@@ -16,6 +16,7 @@ import { formatDate } from '@/i18n/datetime';
 import { Section } from '@/components/page-shell';
 import { Amount } from '@/components/amount-privacy';
 import { PaidAmount } from '@/components/paid-amount';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 export interface UnitRow {
   id: number;
@@ -205,7 +206,7 @@ export function MyMoneyTab({ data }: { data: MyMoneyData }) {
                       {t('رسید')}
                     </a>
                   )}
-                  {r.note && <span className="text-xs text-muted-foreground">{r.note}</span>}
+                  {r.note && <span className="text-xs text-muted-foreground">{localizeProjectTag(r.note, t)}</span>}
                   {r.decisionNote && (
                     <span className="text-xs text-muted-foreground">· {r.decisionNote}</span>
                   )}
@@ -234,7 +235,7 @@ export function MyMoneyTab({ data }: { data: MyMoneyData }) {
                   <li key={p.id} className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
                     <span className="num text-xs text-muted-foreground">{p.paidAt ?? '—'}</span>
                     <b className="num"><PaidAmount amount={p.amount} currencyCode={p.currencyCode} original={p.original} /></b>
-                    {p.note && <span className="text-xs text-muted-foreground">{p.note}</span>}
+                    {p.note && <span className="text-xs text-muted-foreground">{localizeProjectTag(p.note, t)}</span>}
                     {(p.receiptIds?.length ?? 0) > 0 && (
                       <a href={`/api/files/${p.receiptIds![0]}`} target="_blank" rel="noopener" className="text-xs text-primary hover:underline">
                         {t('رسید')}

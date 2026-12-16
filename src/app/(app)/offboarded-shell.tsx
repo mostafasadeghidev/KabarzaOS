@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { PageHeader, PageShell, Section } from '@/components/page-shell';
 import { LogOut } from 'lucide-react';
 import { Amount } from '@/components/amount-privacy';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 /**
  * نمای عضوِ سابقِ «فقط مالی» — پورتِ `render_offboarded_finance()`.
@@ -84,7 +85,7 @@ export async function OffboardedShell({ actor }: { actor: Actor }) {
               <li key={p.id} className="flex items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
                 <Amount className="num font-medium">{format(p.amount)}</Amount>
                 {p.paidAt && <span className="num text-xs text-muted-foreground">{p.paidAt}</span>}
-                {p.note && <span className="text-xs text-muted-foreground">{p.note}</span>}
+                {p.note && <span className="text-xs text-muted-foreground">{localizeProjectTag(p.note, t)}</span>}
               </li>
             ))}
           </ul>
