@@ -26,6 +26,7 @@ import { getSystemConfig } from '@/server/settings/system-service';
 import { canManageLeave, listAbsences } from '@/server/availability/absence-service';
 import { alias } from 'drizzle-orm/pg-core';
 import { visibleToUserSql } from '@/server/projects/repository';
+import { isInactive, normalizeState } from '@/domain/people/offboarding';
 
 /**
  * «تیمِ من» — دامنهٔ مدیرِ دفتر.
@@ -108,15 +109,15 @@ async function officeProjectIds(actor: Actor, offices: number[]): Promise<number
  * پورتِ `office_member_ids`: فقط دارندگانِ نقشِ **عضو** — نه کارفرما/حسابدار/خودِ مدیر که به دفتر وصل‌اند —
  * و فقط حساب‌های حذف‌نشده (نسخهٔ قبلی کاربرِ بی‌`get_userdata` را رد می‌کرد).
  */
-async function officeMemberIds(offices: number[]): Promise<number[]> {
+async function officeMemberIds(offices: number[]): Promise<Array<{ userId: number; active: boolean }>> {
   if (offices.length === 0) return [];
   const rows = await db
-    .selectDistinct({ userId: userOffices.userId })
+    .selectDistinct({ userId: userOffices.userId, memberState: users.memberState })
     .from(userOffices)
     .innerJoin(userRoles, and(eq(userRoles.userId, userOffices.userId), eq(userRoles.role, 'member')))
     .innerJoin(users, and(eq(users.id, userOffices.userId), isNull(users.deletedAt)))
     .where(inArray(userOffices.officeId, offices));
-  return rows.map((r) => r.userId);
+  return rows.map((r) => ({ userId: r.userId, active: !isInactive(normalizeState(r.memberState)) }));
 }
 
 /** کسانی که روی این پروژه‌ها کار کرده‌اند (عضویت یا ساعتِ ثبت‌شده). */
@@ -134,8 +135,17 @@ async function projectWorkerIds(projectIds: number[]): Promise<number[]> {
 export interface TeamScope {
   offices: number[];
   projectIds: number[];
-  /** اعضای خودِ دفاتر — کارتِ «کارکنانِ تحتِ مدیریت» و ماتریسِ در دسترس بودن. */
+  /**
+   * اعضای **فعلیِ** دفاتر — کارتِ «کارکنانِ تحتِ مدیریت»، فهرستِ اعضا و ماتریسِ در دسترس بودن.
+   * ⚠️ عضوِ رفته («فقط مالی» یا «قفل») اینجا نیست (۳.۲۶.۳)؛ پیش از این فقط حسابِ حذف‌شده
+   * کنار می‌رفت و کسی که از تیم رفته بود در «تیمِ من» می‌ماند.
+   */
   officeMembers: number[];
+  /**
+   * همهٔ اعضای دفاتر، رفته‌ها هم — فقط برای **ساعت**: کارِ گذشتهٔ عضوِ رفته از جمعِ ساعت‌ها
+   * و گزارشِ بازهٔ قدیمی نمی‌افتد.
+   */
+  allOfficeMembers: number[];
   /** اعضا ∪ کسانی که روی پروژه‌های دفتر کار کرده‌اند — دامنهٔ پایش و پروفایل. */
   monitorable: number[];
 }
@@ -148,11 +158,14 @@ export async function teamScope(actor: Actor): Promise<TeamScope> {
     projectWorkerIds(projectIds),
   ]);
 
+  const all = members.map((m) => m.userId);
   return {
     offices,
     projectIds,
-    officeMembers: members,
-    monitorable: monitorableUserIds({ officeMemberIds: members, projectWorkerIds: workers }),
+    officeMembers: members.filter((m) => m.active).map((m) => m.userId),
+    allOfficeMembers: all,
+    // پروفایل و تاریخچهٔ عضوِ رفته هنوز برای مدیرش باز است — فقط از فهرست‌ها بیرون می‌رود.
+    monitorable: monitorableUserIds({ officeMemberIds: all, projectWorkerIds: workers }),
   };
 }
 
@@ -168,8 +181,8 @@ export async function teamScope(actor: Actor): Promise<TeamScope> {
 function scopedHours(scope: TeamScope) {
   const parts = [];
   if (scope.projectIds.length > 0) parts.push(inArray(timelogs.projectId, scope.projectIds));
-  if (scope.officeMembers.length > 0) {
-    parts.push(and(isNull(timelogs.projectId), inArray(timelogs.userId, scope.officeMembers))!);
+  if (scope.allOfficeMembers.length > 0) {
+    parts.push(and(isNull(timelogs.projectId), inArray(timelogs.userId, scope.allOfficeMembers))!);
   }
   return parts.length > 0 ? or(...parts)! : sql`false`;
 }

@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.27.1] - 2026-12-17
+
+### Fixed
+- **"My team" no longer lists people who left:** members with the "finance only" or "locked" state were still shown in the members list, the staff count card and the availability matrix, because only deleted accounts were filtered out. They are now left out of those lists. Their past hours still count in the team's hour totals and reports (including general, project-less hours), and their manager can still open their work profile.
+
 ## [3.27.0] - 2026-12-17
 
 Telegram bot and AI assistant audit: membership leaks, confirmation gaps, data exposure and resource limits. Migration 0090.

@@ -65,6 +65,37 @@ describe('کارت‌های اعضا', () => {
   });
 });
 
+describe('عضوِ رفته (۳.۲۶.۳)', () => {
+  it('از فهرستِ اعضا و ماتریس بیرون است؛ پروفایل و ساعتِ گذشته‌اش می‌ماند', async () => {
+    const [gone] = await db.insert(users).values({ email: 'gone@t', name: 'رفته', memberState: 'locked' })
+      .returning({ id: users.id });
+    await db.insert(userRoles).values({ userId: gone!.id, role: 'member' });
+    const [office] = await db.select({ id: offices.id }).from(offices).limit(1);
+    await db.insert(userOffices).values({ userId: gone!.id, officeId: office!.id });
+    await db.insert(timelogs).values({ projectId: null, userId: gone!.id, logDate: '2020-01-03', minutes: 45 });
+
+    try {
+      const scope = await teamScope(manager());
+      expect(scope.officeMembers).not.toContain(gone!.id);
+      expect(scope.allOfficeMembers).toContain(gone!.id);
+
+      const { members, matrix, hours } = await teamMembers(manager(), { range: 'all' });
+      expect(members.map((m) => m.id)).not.toContain(gone!.id);
+      expect(matrix.map((r) => r.id)).not.toContain(gone!.id);
+      // کارِ عمومیِ گذشته‌اش از جمعِ ساعت‌ها نمی‌افتد
+      expect(hours.find((h) => h.id === gone!.id)?.minutes).toBe(45);
+
+      // مدیرش هنوز می‌تواند تاریخچه‌اش را ببیند
+      await expect(teamMember(manager(), gone!.id, { range: 'all' })).resolves.toBeTruthy();
+    } finally {
+      await db.delete(timelogs).where(eq(timelogs.userId, gone!.id));
+      await db.delete(userOffices).where(eq(userOffices.userId, gone!.id));
+      await db.delete(userRoles).where(eq(userRoles.userId, gone!.id));
+      await db.delete(users).where(eq(users.id, gone!.id));
+    }
+  });
+});
+
 describe('پروفایلِ عضو', () => {
   it('آمار، پروژه‌های در حال اجرا با پیشرفت/ساعت/تسکِ باز، کارکرد با «همه»، ماتریس، مرخصی', async () => {
     const d = await teamMember(manager(), M1, { range: 'all' });
