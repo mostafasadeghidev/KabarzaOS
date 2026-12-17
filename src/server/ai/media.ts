@@ -13,6 +13,45 @@ import { dropStill, frameGap, isBinaryMedia, isLoomMediaUrl, MAX_FRAMES, MAX_VID
  */
 
 const RUN_TIMEOUT_MS = 5 * 60_000;
+/** سقفِ مطلقِ هر اجرای ffmpeg (۳.۲۷.۰) — پیش از این با طولِ ویدیو تا ۳۰ دقیقه بالا می‌رفت. */
+const MAX_RUN_MS = 10 * 60_000;
+
+/**
+ * صفِ پردازشِ ویدیو (۳.۲۷.۰، ممیزیِ ربات): هم‌زمان حداکثر دو کار روی کلِ سرور و از هر
+ * کاربر یکی. ⚠️ پیش از این هر ویدیو بی‌درنگ یک ffmpeg ِ تمام‌هسته راه می‌انداخت؛ چند ویدیوی
+ * پشتِ‌هم سرور را برای همه کُند یا از کار می‌انداخت.
+ */
+const MAX_JOBS = 2;
+let running = 0;
+const waiting: Array<() => void> = [];
+const busyUsers = new Set<number>();
+
+export async function withVideoSlot<T>(
+  userId: number, job: () => Promise<T>, onQueued?: () => Promise<unknown>,
+): Promise<{ ok: true; value: T } | { ok: false }> {
+  if (busyUsers.has(userId)) return { ok: false };
+  busyUsers.add(userId);
+  try {
+    if (running >= MAX_JOBS) {
+      await onQueued?.();
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+    running++;
+    try {
+      return { ok: true, value: await job() };
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  } finally {
+    busyUsers.delete(userId);
+  }
+}
+
+/** نشانیِ امضاشده (Loom) در لاگ نماند — فقط تا پیش از «?». */
+export function redactUrls(text: string): string {
+  return text.replace(/(https?:\/\/[^\s?"']+)\?[^\s"']*/g, '$1?…');
+}
 
 function run(cmd: string, args: string[], timeoutMs = RUN_TIMEOUT_MS): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
@@ -84,11 +123,12 @@ export async function extractVideo(input: string, limits: VideoLimits = DEFAULT_
   const duration = Math.min(full || limits.maxSeconds, limits.maxSeconds);
   const gap = frameGap(duration, limits.maxFrames);
   // ویدیوی یک‌ساعته دانلود و رمزگشایی می‌خواهد؛ سقفِ زمان با طولِ ویدیو بالا می‌رود.
-  const timeout = Math.max(RUN_TIMEOUT_MS, duration * 500);
+  const timeout = Math.min(MAX_RUN_MS, Math.max(RUN_TIMEOUT_MS, duration * 500));
 
   const dir = await mkdtemp(join(tmpdir(), 'kbz-video-'));
   try {
-    const args = ['-hide_banner', '-loglevel', 'error', '-y', ...pre, '-i', input, '-t', String(Math.ceil(duration))];
+    // ⚠️ `-threads 2` (۳.۲۷.۰): ffmpeg پیش‌فرض همهٔ هسته‌ها را می‌گیرد.
+    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-threads', '2', ...pre, '-i', input, '-threads', '2', '-t', String(Math.ceil(duration))];
     if (hasAudio) args.push('-map', '0:a:0', '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k', join(dir, 'audio.mp3'));
     if (hasVideo) {
       args.push('-map', '0:v:0', '-an', '-vf', `fps=1/${gap},scale='min(1280,iw)':-2`, '-q:v', '5',
@@ -96,7 +136,7 @@ export async function extractVideo(input: string, limits: VideoLimits = DEFAULT_
     }
     const res = await run('ffmpeg', args, timeout);
     if (res.code !== 0) {
-      console.error('[ai] ffmpeg', res.out.slice(0, 300));
+      console.error('[ai] ffmpeg', redactUrls(res.out.slice(0, 300)));
       return null;
     }
     let audio: Blob | null = null;

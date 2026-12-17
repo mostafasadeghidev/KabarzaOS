@@ -98,6 +98,8 @@ export interface AgentContext {
   sensitive?: boolean;
   /** دسته‌های ابزاری که مدل در این گفت‌وگو بارگذاری کرده (`load_tools`). */
   loaded?: string[];
+  /** شمارِ ابزارهای خواندنِ اجراشده در همین درخواست (۳.۲۷.۰) — `MAX_READS_PER_REQUEST`. */
+  reads?: number;
   /** زبانِ پاسخ، مثلاً «فارسی». */
   language: string;
   today: string;
@@ -107,6 +109,13 @@ export interface AgentContext {
 const MAX_STEPS = 6;
 /** سقفِ کارهای نوشتنیِ یک تأیید (۲.۳۴.۰). */
 const MAX_BATCH = 25;
+/**
+ * سقفِ خواندن (۳.۲۷.۰، ممیزیِ ربات): در هر گام و در کلِ یک درخواست. پیش از این مدل
+ * می‌توانست در یک گام ده‌ها ابزارِ خواندن هم‌زمان بخواهد — هم بارِ پایگاه‌داده، هم بیرون
+ * کشیدنِ انبوهِ داده به ارائه‌دهندهٔ هوشِ مصنوعی با یک پیام.
+ */
+const MAX_READS_PER_STEP = 8;
+const MAX_READS_PER_REQUEST = 24;
 const MEMORY_MS = 30 * 60_000;
 const PENDING_MS = 10 * 60_000;
 /** سقفِ پیام به هوشِ مصنوعی برای هر کاربر — مصرفِ سهمیهٔ خودش را مهار می‌کند. */
@@ -119,6 +128,23 @@ const RATE = { limit: 20, windowMs: 5 * 60_000 };
 const memory = new Map<string, { messages: ChatMessage[]; at: number; media: MediaItem[] }>();
 /** سقفِ رسانه‌های نگه‌داشته در هر گفت‌وگو. */
 const MAX_MEDIA = 40;
+/**
+ * سقفِ حجمِ رسانهٔ هر گفت‌وگو در حافظه (۳.۲۷.۰، ممیزیِ ربات) — پیش از این فقط شمار بود؛
+ * ۴۰ عکسِ «سند» ِ ۲۰ مگابایتی یعنی ۸۰۰ مگابایت برای یک نفر. کهنه‌ترها اول کنار می‌روند.
+ */
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+
+/** جدیدترها تا سقفِ شمار و حجم. */
+export function capMedia(items: readonly MediaItem[]): MediaItem[] {
+  const out: MediaItem[] = [];
+  let total = 0;
+  for (const m of [...items].reverse()) {
+    if (out.length >= MAX_MEDIA || total + m.bytes.length > MAX_MEDIA_BYTES) break;
+    total += m.bytes.length;
+    out.unshift(m);
+  }
+  return out;
+}
 
 function memKey(ctx: AgentContext): string {
   return ctx.scope ? `${ctx.actor.id}:${ctx.scope.chatId}` : String(ctx.actor.id);
@@ -142,6 +168,15 @@ function sweep(now: number) {
   for (const [k, v] of memory) if (now - v.at > MEMORY_MS) memory.delete(k);
 }
 
+/**
+ * سهمیهٔ پیامِ کاربر پر است؟ — بی مصرف کردن (۳.۲۷.۰، ممیزیِ ربات). ربات پیش از دانلود و
+ * ffmpeg می‌پرسد؛ پیش از این سنجش فقط در `askAgent` بود، یعنی **پس از** دانلودِ ویدیو و
+ * چند دقیقه پردازش — کاربری که سهمیه‌اش تمام شده بود هنوز سرور را مشغول می‌کرد.
+ */
+export function aiRateFull(userId: number, now = Date.now()): boolean {
+  return !allow(rates.get(userId), now, RATE.limit, RATE.windowMs).allowed;
+}
+
 /** فقط برای تست. */
 export function resetAgentState() {
   memory.clear();
@@ -152,19 +187,21 @@ export function resetAgentState() {
 /* ---------------- ابزارها: همان سرورِ MCP، در حافظه ---------------- */
 
 /**
- * رسانه‌های انتخاب‌شده ← فایل. بی شناسه و با ثانیهٔ موردِ بازبینی ← عکسِ نزدیک‌ترین
- * صحنه (تا ۱۵ ثانیه فاصله). شناسهٔ ناشناخته نادیده — مدل نمی‌تواند فایلِ دیگری بسازد.
+ * رسانه‌های انتخاب‌شده ← فایل. «frame@<ثانیه>» ِ ناموجود ← نزدیک‌ترین صحنه (تا ۱۵ ثانیه).
+ * شناسهٔ ناشناخته نادیده — مدل نمی‌تواند فایلِ دیگری بسازد.
+ * ⚠️ ۳.۲۷.۰: بی شناسه هیچ — پیش از این صحنه خودکار و بی‌آنکه در تأیید دیده شود پیوست می‌شد.
  */
-export function pickMedia(items: readonly MediaItem[], ids: readonly string[], hint?: { start?: number | null }): UploadBlob[] {
+export function pickMedia(items: readonly MediaItem[], ids: readonly string[]): UploadBlob[] {
   const chosen: MediaItem[] = [];
+  const frames = items.filter((x): x is MediaItem & { t: number } => typeof x.t === 'number');
   for (const id of ids) {
-    const m = items.find((x) => x.id === id);
+    let m = items.find((x) => x.id === id);
+    const at = /^frame@(\d+)$/.exec(id);
+    if (!m && at) {
+      const near = nearestFrame(frames, Number(at[1]));
+      if (near && Math.abs(near.t - Number(at[1])) <= 15) m = near;
+    }
     if (m && !chosen.includes(m)) chosen.push(m);
-  }
-  if (chosen.length === 0 && typeof hint?.start === 'number') {
-    const frames = items.filter((x): x is MediaItem & { t: number } => typeof x.t === 'number');
-    const near = nearestFrame(frames, hint.start);
-    if (near && Math.abs(near.t - hint.start) <= 15) chosen.push(near);
   }
   return chosen.map((m) => ({ name: m.name, mime: m.mime, bytes: m.bytes }));
 }
@@ -177,7 +214,7 @@ async function connectTools(ctx: AgentContext) {
   const media = ctx.media && ctx.media.length > 0 ? ctx.media : null;
   const server = buildMcpServer({
     actor, keyId: 0, scopes, name: 'Telegram', via: 'telegram',
-    ...(media ? { media: (ids: readonly string[], hint?: { start?: number | null }) => pickMedia(media, ids, hint) } : {}),
+    ...(media ? { media: (ids: readonly string[]) => pickMedia(media, ids) } : {}),
   });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
@@ -487,7 +524,7 @@ function mediaRules(ctx: AgentContext): string[] {
   const frames = ctx.media.some((m) => m.t !== undefined);
   return [
     'The user sent media in this chat.',
-    `For a video review: create_review on the project (video_url = the video link if there is one, source "loom" for Loom, otherwise "video"), then add ALL items with add_review_item in ONE step (parallel tool calls) so the user confirms them together; set start_seconds from the timestamps.${frames ? ' The frame nearest to start_seconds is attached to each item automatically.' : ''}`,
+    `For a video review: create_review on the project (video_url = the video link if there is one, source "loom" for Loom, otherwise "video"), then add ALL items with add_review_item in ONE step (parallel tool calls) so the user confirms them together; set start_seconds from the timestamps.${frames ? ' To show the scene on an item, pass "frame@<start_seconds>" in its "attach" (the nearest frame is used); items with an attachment are hidden from the client unless you set client_hidden false.' : ''}`,
     'Review items become tasks; do not also create_task for the same item.',
     ...(photos.length > 0 ? [`To attach a sent image to a task or review item, pass its media id in "attach" (${photos.join(', ')}).`] : []),
   ];
@@ -601,7 +638,14 @@ async function loop(ctx: AgentContext, messages: ChatMessage[]): Promise<AgentRe
         });
       }
       const writes = calls.filter((c) => writable.has(c.function.name));
-      for (const call of calls.filter((c) => !writable.has(c.function.name) && c.function.name !== PICK_PROJECT && c.function.name !== LOAD_TOOLS)) {
+      const reads = calls.filter((c) => !writable.has(c.function.name) && c.function.name !== PICK_PROJECT && c.function.name !== LOAD_TOOLS);
+      for (const [i, call] of reads.entries()) {
+        const used = ctx.reads ?? 0;
+        if (i >= MAX_READS_PER_STEP || used >= MAX_READS_PER_REQUEST) {
+          messages.push({ role: 'tool', tool_call_id: call.id, content: 'Not executed: too many lookups for one request. Answer with what you already have, or ask the user to narrow the question.' });
+          continue;
+        }
+        ctx.reads = used + 1;
         messages.push({ role: 'tool', tool_call_id: call.id, content: (await callTool(conn.client, call.function.name, parseArgs(call.function.arguments), ctx.actor, ctx.scope)).text });
       }
       // شناسهٔ حدسی یا پروژهٔ بی‌دسترسی ← به مدل برمی‌گردد، نه به دکمهٔ «بله».
@@ -670,7 +714,7 @@ export async function askAgent(ctx: AgentContext, input: string | ContentPart[],
   // ویدیوی تازه صحنه‌های ویدیوی قبلی را کنار می‌گذارد — «frame@42» دو معنا نداشته باشد.
   const newFrames = media.some((m) => m.t !== undefined);
   const kept = (entry?.media ?? []).filter((m) => !(newFrames && m.t !== undefined));
-  ctx.media = [...kept, ...media].slice(-MAX_MEDIA);
+  ctx.media = capMedia([...kept, ...media]);
   const content = typeof input === 'string' ? input.slice(0, 4000) : input;
   const messages: ChatMessage[] = [
     { role: 'system', content: systemPrompt(ctx) },
@@ -729,6 +773,9 @@ export async function resolveChoice(userId: number, id: string, projectId: numbe
   sweep(Date.now());
   const item = pending.get(id);
   if (!item || item.userId !== userId || item.kind !== 'choose') return null;
+  // ⚠️ همان لحظه برداشته می‌شود (۳.۲۷.۰) — پیش از این تا پایانِ `await` ِ زیر می‌ماند و
+  // دو لمسِ پشتِ‌هم درخواست را دو بار پیش می‌برد.
+  pending.delete(id);
   const { ctx, messages } = item;
   const call = item.calls[0]!;
   let content: string;
@@ -736,10 +783,9 @@ export async function resolveChoice(userId: number, id: string, projectId: numbe
     content = 'The user picked none of the listed projects. Ask them to type the project name, then use search.';
   } else {
     const chosen = (await projectOptions(ctx.actor)).find((p) => p.id === projectId);
-    if (!chosen) return null;
+    if (!chosen) { pending.set(id, item); return null; }
     content = `The user chose project_id=${chosen.id} ("${chosen.title}"). Continue the original request with it.`;
   }
-  pending.delete(id);
   messages.push({ role: 'tool', tool_call_id: call.id, content });
   return loop(ctx, messages);
 }

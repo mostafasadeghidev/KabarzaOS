@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { db, sql } from '../client';
-import { comments, projectMembers, projects, tags, tasks, timelogs, userRoles, users } from '../schema';
+import { auditLog, comments, projectMembers, projects, reviews, services, tagRelations, tags, tasks, timelogs, userRoles, users } from '../schema';
 import { authenticateToken, createToken } from '@/server/mcp/tokens';
 import { buildMcpServer } from '@/server/mcp/server';
-import { shape } from '@/server/mcp/kit';
+import { logArgs, shape } from '@/server/mcp/kit';
 import type { Actor } from '@/domain/access/permissions';
 
 /** ابزارهای نوشتنیِ روزمره (۲.۱۳.۰) — همان کارِ سایت، با گاردِ خودِ سرویس. */
@@ -147,5 +147,52 @@ describe('کارهای حساس با اجازهٔ صریح', () => {
     expect((await call('delete_time_log', { log_id: mine.at(-1)!.id })).error).toBe(false);
     expect((await call('create_ledger_entry', { account_id: 1, date: '2030-01-01', direction: 'out', amount: '100', currency_id: 1 })).error).toBe(true);
     expect((await call('pay', { what: 'request', id: 1, account_id: 1, date: '2030-01-01' })).error).toBe(true);
+  });
+});
+
+describe('ویرایشِ جزئی و ثبتِ بی‌متن (۳.۲۷.۰، ممیزیِ ربات)', () => {
+  it('ویرایشِ بازبینی فقط فیلدِ آمده را عوض می‌کند', async () => {
+    const { call } = await mcp(as(OWNER, ['owner']));
+    const made = await call('create_review', { project_id: P, title: 'دور اول', video_url: 'https://loom.com/share/abc', notes: 'یادداشتِ مهم', client_visible: true });
+    expect(made.error, made.text).toBe(false);
+    const id = JSON.parse(made.text).reviewId as number;
+    const r = await call('update_review', { review_id: id, title: 'دورِ اول' });
+    expect(r.error, r.text).toBe(false);
+    const [row] = await db.select().from(reviews).where(eq(reviews.id, id));
+    expect(row).toMatchObject({ title: 'دورِ اول', videoUrl: 'https://loom.com/share/abc', notes: 'یادداشتِ مهم', clientVisible: true });
+  });
+
+  it('ویرایشِ شخص نقش‌تگ و دفتر را پاک نمی‌کند', async () => {
+    const { call } = await mcp(as(OWNER, ['owner']), 'sensitive');
+    const [tag] = await db.select({ id: tags.id }).from(tags).where(eq(tags.type, 'member_role'));
+    const made = await call('create_person', { role: 'member', name: 'تازه', email: 'new@w.test', phone: '0912', tag_ids: [tag!.id] });
+    expect(made.error, made.text).toBe(false);
+    const id = JSON.parse(made.text).userId as number;
+    const r = await call('update_person', { user_id: id, phone: '0935' });
+    expect(r.error, r.text).toBe(false);
+    const [u] = await db.select().from(users).where(eq(users.id, id));
+    expect(u).toMatchObject({ name: 'تازه', email: 'new@w.test', phone: '0935' });
+    const tagsNow = await db.select().from(tagRelations).where(and(eq(tagRelations.objectType, 'user'), eq(tagRelations.objectId, id)));
+    expect(tagsNow.map((x) => x.tagId)).toEqual([tag!.id]);
+  });
+
+  it('ویرایشِ سرویس در دفترِ دسترسی نشانی و یادداشت را نگه می‌دارد', async () => {
+    const { call } = await mcp(as(OWNER, ['owner']), 'sensitive');
+    const made = await call('access_register', { action: 'save_service', name: 'هاست', admin_url: 'https://panel.example.com', note: 'یادداشت' });
+    expect(made.error, made.text).toBe(false);
+    const id = JSON.parse(made.text).result as number;
+    const r = await call('access_register', { action: 'save_service', service_id: id, active: false });
+    expect(r.error, r.text).toBe(false);
+    const [row] = await db.select().from(services).where(eq(services.id, id));
+    expect(row).toMatchObject({ name: 'هاست', adminUrl: 'https://panel.example.com', note: 'یادداشت', isActive: false });
+  });
+
+  it('رویدادها متنِ آزاد را با طولش ثبت می‌کنند، نه خودِ متن', async () => {
+    expect(logArgs({ task_id: 5, text: 'این یک متنِ خصوصیِ بلند است که نباید ثبت شود', status: 'done', token: 'x' }))
+      .toEqual({ task_id: 5, text: '‹44›', status: 'done' });
+    const { call } = await mcp(as(OWNER, ['owner']));
+    expect((await call('add_task_note', { task_id: T, text: 'رمزِ وای‌فای دفتر این است و نباید جای دیگری بماند' })).error).toBe(false);
+    const [last] = await db.select().from(auditLog).where(eq(auditLog.action, 'mcp.call')).orderBy(desc(auditLog.id)).limit(1);
+    expect(JSON.stringify(last!.after)).not.toContain('وای‌فای');
   });
 });

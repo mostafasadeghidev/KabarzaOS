@@ -20,7 +20,9 @@ import {
   canMentionAll, canPostInGroup, ChannelError, projectGroupLock, type GroupLock, groupRecipients, mentionsToPlain, normalizeAudience,
   normalizeChannelTitle, PROJECT_GROUP_RETENTION_DAYS, sanitizeMentions, splitMentions,
 } from '@/domain/messaging/channels';
-import { markReadForTarget, notify, type NotifyInput } from '@/server/notifications/service';
+import {
+  dropTelegramCopies, markReadForTarget, notify, refreshTelegramCopies, telegramCopiesWhere, type NotifyInput,
+} from '@/server/notifications/service';
 import { canManageProject } from '@/server/projects/authority';
 import {
   channelAudienceOptions, ensureReadRows, groupMemberIds, groupsVisibleTo, loadGroups,
@@ -1098,6 +1100,8 @@ export async function editMessage(actor: Actor, messageId: number, body: string)
     ? await groupSnippet(text, 'ids' in clean ? clean.ids : [])
     : messageNotificationBody(text);
   await db.update(notifications).set({ body: notifBody }).where(eq(notifications.messageId, messageId));
+  // ۳.۲۷.۰: نسخهٔ تلگرامیِ همین اعلان‌ها هم متنِ تازه را می‌گیرد — بی‌انتظار.
+  void refreshTelegramCopies(eq(notifications.messageId, messageId)).catch(() => {});
   return { threadId: row.threadId, body: text, editedAt };
 }
 
@@ -1138,12 +1142,15 @@ export async function deleteThread(actor: Actor, threadId: number) {
     : !thread.peer && (thread.creatorId === actor.id || isManager(actor));
   if (!allowed) throw new ForbiddenError('thread.delete');
 
+  // ۳.۲۷.۰: نسخه‌های تلگرامیِ اعلان‌های این گفتگو پیش از حذفِ ردیف‌ها خوانده و بعد پاک می‌شوند.
+  const copies = await telegramCopiesWhere(eq(notifications.url, `/messages/${threadId}`));
   await db.transaction(async (tx) => {
     await tx.delete(messages).where(eq(messages.threadId, threadId));
     await tx.delete(threadUsers).where(eq(threadUsers.threadId, threadId));
     await tx.delete(threads).where(eq(threads.id, threadId));
     await tx.delete(notifications).where(eq(notifications.url, `/messages/${threadId}`));
   });
+  void dropTelegramCopies(copies).catch(() => {});
 }
 
 async function assertNotRateLimited(actor: Actor) {
@@ -1477,10 +1484,13 @@ export async function deleteGroupMessage(actor: Actor, messageId: number): Promi
   const allowed = row.fromUserId === actor.id || isManager(actor) || await managesGroupProject(actor, access.group);
   if (!allowed) throw new ForbiddenError('message.delete');
   // اعلان‌های همین پیام (منشن، «پیامِ تازه در گروه») هم می‌روند — متنِ پاک‌شده در زنگوله نماند.
+  // ۳.۲۷.۰: و در تلگرامِ گیرنده‌ها هم.
+  const copies = await telegramCopiesWhere(eq(notifications.messageId, messageId));
   await db.transaction(async (tx) => {
     await tx.delete(notifications).where(eq(notifications.messageId, messageId));
     await tx.delete(messages).where(eq(messages.id, messageId));
   });
+  void dropTelegramCopies(copies).catch(() => {});
   return row.threadId;
 }
 

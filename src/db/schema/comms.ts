@@ -1,4 +1,4 @@
-import { uniqueIndex, boolean, index, integer, text, date, pgTable, check, jsonb, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { uniqueIndex, bigint, boolean, index, integer, text, date, pgTable, primaryKey, check, jsonb, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { pk, fk, ts, stamps, scope } from './_shared';
 import { offices } from './base';
@@ -152,6 +152,12 @@ export const notifications = pgTable('notifications', {
    * ویرایشش متنِ اعلان را تازه کند. پاک‌سازیِ دوره‌ایِ پیام‌ها فقط خالی‌اش می‌کند.
    */
   messageId: fk('message_id').references(() => messages.id, { onDelete: 'set null' }),
+  /**
+   * پیامِ تلگرامیِ همین اعلان (۳.۲۷.۰، مهاجرتِ ۰۰۹۰) — حذف یا ویرایشِ پیام نسخهٔ
+   * تلگرامی را هم پاک یا تازه می‌کند. خالی = به تلگرام نرفت.
+   */
+  telegramChatId: text('telegram_chat_id'),
+  telegramMessageId: bigint('telegram_message_id', { mode: 'number' }),
 }, (t) => [
   index('notifications_user_ix').on(t.userId, t.isRead, t.id),
   index('notifications_message_ix').on(t.messageId).where(sql`${t.messageId} is not null`),
@@ -190,3 +196,27 @@ export const absences = pgTable('absences', {
   // «چه کسی امروز مرخصی است» — بازهٔ تاریخ.
   index('absences_range_ix').on(t.fromDate, t.toDate),
 ]);
+
+/**
+ * کسانی که وارد گروهِ تلگرامِ یک پروژه شده‌اند (۳.۲۷.۰، مهاجرتِ ۰۰۹۰) — با شناسهٔ تلگرامِ
+ * همان لحظه. ⚠️ بیرون‌کردن از روی همین است، نه از `users.telegramChatId` ِ امروز: قطعِ
+ * اتصال یا وصلِ تلگرامِ دیگر نباید حسابِ قبلی را در گروه جا بگذارد.
+ */
+export const telegramGroupMembers = pgTable('telegram_group_members', {
+  projectId: fk('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  telegramUserId: bigint('telegram_user_id', { mode: 'number' }).notNull(),
+  userId: fk('user_id').references(() => users.id, { onDelete: 'set null' }),
+  joinedAt: ts('joined_at').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.projectId, t.telegramUserId] }),
+  index('telegram_group_members_user_ix').on(t.userId),
+]);
+
+/**
+ * کلیدهای یک‌بارمصرفِ کوتاه‌عمرِ ربات (۳.۲۷.۰): `update_id` ِ تلگرام و hash ِ initData ِ
+ * مینی‌اپ — تا پس از ری‌استارت یا با چند نمونهٔ سرور هم دو بار پذیرفته نشوند.
+ */
+export const telegramSeen = pgTable('telegram_seen', {
+  key: text('key').primaryKey(),
+  expiresAt: ts('expires_at').notNull(),
+}, (t) => [index('telegram_seen_expires_ix').on(t.expiresAt)]);

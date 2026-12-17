@@ -1,5 +1,5 @@
 import { formatDateTime } from '@/i18n/datetime';
-import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import { isLocale, type Locale } from '@/i18n/config';
 import { createTranslator, type Translator } from '@/i18n/translate';
 import { loadMessages } from '@/i18n/server';
@@ -192,11 +192,19 @@ export async function notify(userIds: number[], input: NotifyInput): Promise<num
     if (!row) continue;
     try {
       const text = await render(localeOf(row), row.timezone);
-      await deliverExternal(p, { ...input, ...text }, {
+      const tgMessageId = await deliverExternal(p, { ...input, ...text }, {
         email: addressOf(row),
         chatId: row.telegramChatId,
         userId: p.userId,
       });
+      /**
+       * نسخهٔ تلگرامیِ اعلانِ پیام (۳.۲۷.۰، ممیزیِ ربات) ثبت می‌شود تا حذف یا ویرایشِ پیام
+       * در برنامه آن را هم پاک یا تازه کند — پیش از این متنِ پاک‌شده در تلگرامِ همه می‌ماند.
+       */
+      if (tgMessageId && input.messageId) {
+        await db.update(notifications).set({ telegramChatId: row.telegramChatId, telegramMessageId: tgMessageId })
+          .where(and(eq(notifications.userId, p.userId), eq(notifications.messageId, input.messageId)));
+      }
     } catch {
       // R-NOTIF-03 — عمداً بلعیده می‌شود.
     }
@@ -217,7 +225,8 @@ async function deliverExternal(
   plan: { email: boolean; telegram: boolean },
   input: NotifyInput & { openLabel?: string; locale?: Locale; tr?: Translator },
   target: { email: string; chatId: string; userId?: number },
-): Promise<void> {
+): Promise<number | null> {
+  let tgMessageId: number | null = null;
   const url = input.url ? absoluteUrl(input.url) : '';
 
   if (plan.email) {
@@ -259,8 +268,61 @@ async function deliverExternal(
       // 🔔 عنوان، بعد متن؛ پیوند ته پیام (دکمهٔ «باز کردن» زیرش است).
       const lines = [title];
       if (input.body) lines.push(esc(input.body.length > 3500 ? `${input.body.slice(0, 3500)}…` : input.body));
-      await sendTelegram(target.chatId, `${lines.join('\n\n')}${tail}`, telegramKeyboard(input));
+      tgMessageId = await sendTelegram(target.chatId, `${lines.join('\n\n')}${tail}`, telegramKeyboard(input));
     }
+  }
+  return tgMessageId;
+}
+
+/* ---------------- نسخه‌های تلگرامیِ اعلان (۳.۲۷.۰) ---------------- */
+
+export interface TelegramCopy {
+  chatId: string; messageId: number; userId: number; type: string; title: string; body: string; url: string;
+}
+
+/** نسخه‌های تلگرامیِ اعلان‌هایی که با `where` جورند — پیش از حذفِ ردیف‌ها بخوانید. */
+export async function telegramCopiesWhere(where: SQL | undefined): Promise<TelegramCopy[]> {
+  const rows = await db.select({
+    chatId: notifications.telegramChatId, messageId: notifications.telegramMessageId, userId: notifications.userId,
+    type: notifications.type, title: notifications.title, body: notifications.body, url: notifications.url,
+  }).from(notifications).where(and(where, isNotNull(notifications.telegramMessageId)));
+  return rows.filter((r): r is TelegramCopy => !!r.chatId && typeof r.messageId === 'number');
+}
+
+async function telegramCall(method: string, body: Record<string, unknown>): Promise<void> {
+  const { token } = await telegramCredentials();
+  if (!token) return;
+  await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+}
+
+/**
+ * پیامِ برنامه پاک شد ← نسخهٔ تلگرامی‌اش هم. ⚠️ تلگرام فقط پیامِ کمتر از ۴۸ ساعت را پاک
+ * می‌کند؛ کهنه‌تر بی‌صدا می‌ماند. بی‌انتظار صدا بزنید — کارِ اصلی منتظرِ تلگرام نمی‌ماند.
+ */
+export async function dropTelegramCopies(copies: readonly TelegramCopy[]): Promise<void> {
+  for (const c of copies) await telegramCall('deleteMessage', { chat_id: c.chatId, message_id: c.messageId });
+}
+
+/** پیامِ برنامه ویرایش شد ← متنِ نسخهٔ تلگرامی همان متنِ تازهٔ اعلان (با همان دکمه‌ها). */
+export async function refreshTelegramCopies(where: SQL | undefined): Promise<void> {
+  const copies = await telegramCopiesWhere(where);
+  if (copies.length === 0) return;
+  const locales = new Map((await db.select({ id: users.id, locale: users.locale }).from(users)
+    .where(inArray(users.id, [...new Set(copies.map((c) => c.userId))]))).map((u) => [u.id, u.locale]));
+  const fallback = (await getSystemConfig()).defaultLocale;
+  for (const c of copies) {
+    const raw = locales.get(c.userId);
+    const locale: Locale = raw && isLocale(raw) ? raw : fallback;
+    const tr = createTranslator(await loadMessages(locale), locale);
+    const lines = [`🔔 <b>${esc(c.title)}</b>`];
+    if (c.body) lines.push(esc(c.body.length > 3500 ? `${c.body.slice(0, 3500)}…` : c.body));
+    const keyboard = telegramKeyboard({ type: c.type, title: c.title, url: c.url, openLabel: tr('باز کردن در برنامه'), tr } as NotifyInput & { openLabel: string; tr: Translator });
+    await telegramCall('editMessageText', {
+      chat_id: c.chatId, message_id: c.messageId, text: lines.join('\n\n'), parse_mode: HTML, disable_web_page_preview: true,
+      ...(keyboard ? { reply_markup: keyboard } : {}),
+    });
   }
 }
 
@@ -416,10 +478,13 @@ function telegramKeyboard(input: NotifyInput & { openLabel?: string; tr?: Transl
   return rows.length > 0 ? { inline_keyboard: rows } : undefined;
 }
 
-/** ارسالِ پیامِ تلگرام به یک کاربر. شکست بی‌صداست (R-NOTIF-03). */
-async function sendTelegram(chatId: string, text: string, replyMarkup?: { inline_keyboard: InlineButton[][] }): Promise<void> {
+/**
+ * ارسالِ پیامِ تلگرام به یک کاربر. شکست بی‌صداست (R-NOTIF-03).
+ * شناسهٔ پیامِ فرستاده‌شده برمی‌گردد (۳.۲۷.۰) تا حذف/ویرایشِ بعدی پیدایش کند.
+ */
+async function sendTelegram(chatId: string, text: string, replyMarkup?: { inline_keyboard: InlineButton[][] }): Promise<number | null> {
   const { token } = await telegramCredentials();
-  if (!token || !chatId) return;
+  if (!token || !chatId) return null;
 
   const post = (body: Record<string, unknown>) => fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
@@ -430,7 +495,9 @@ async function sendTelegram(chatId: string, text: string, replyMarkup?: { inline
   });
   // متن HTML است (۲.۲۳.۰)؛ اگر تلگرام قالب را نپذیرفت، همان متن بی‌قالب می‌رود — اعلان گم نشود.
   const res = await post({ text, parse_mode: HTML });
-  if (res?.ok === false && isParseError(await res.json().catch(() => null))) await post({ text: stripHtml(text) });
+  let out = await res?.json().catch(() => null) as { ok?: boolean; result?: { message_id?: number } } | null;
+  if (res?.ok === false && isParseError(out)) out = await (await post({ text: stripHtml(text) }))?.json().catch(() => null) ?? null;
+  return typeof out?.result?.message_id === 'number' ? out.result.message_id : null;
 }
 
 /**

@@ -404,6 +404,23 @@ export async function updatePerson(actor: Actor, userId: number, input: PersonIn
   });
 
   await audit(actor, 'person.update', userId, { ...before, ...relationsBefore }, input);
+  // دفتر یا دسترسیِ خصوصی ممکن است دیدنِ پروژه‌ای را برداشته باشد.
+  syncTelegramGroups(userId);
+}
+
+/**
+ * وضعِ فعلیِ فرد به شکلِ `PersonInput` — برای ویرایشِ جزئی از دستیار (۳.۲۷.۰): فیلدی که
+ * نیامده همین مقدار را نگه می‌دارد. ⚠️ گارد ندارد؛ فقط پیش از `updatePerson` (که خودش
+ * می‌سنجد) و بی برگرداندن به کاربر صدا زده شود.
+ */
+export async function currentPersonInput(userId: number): Promise<PersonInput | null> {
+  const person = await repo.getPerson(userId);
+  if (!person) return null;
+  const rel = await relationsOf(userId);
+  return {
+    name: person.name, email: person.email, phone: person.phone ?? '', username: person.username ?? '',
+    tagIds: rel.tagIds, officeIds: rel.officeIds, managedOfficeIds: rel.managedOfficeIds, privateAccess: person.privateAccess,
+  };
 }
 
 /**
@@ -425,6 +442,18 @@ async function relationsOf(userId: number) {
     officeIds: officeRows.map((r) => r.id),
     managedOfficeIds: officeRows.filter((r) => r.manages).map((r) => r.id),
   };
+}
+
+/**
+ * گروه‌های تلگرامِ پروژه (۳.۲۷.۰، ممیزیِ ربات): حسابی که قفل، اخراج یا حذف شد، یا دفتر
+ * و دسترسیِ خصوصی‌اش عوض شد، از هر گروهی که دیگر حقش را ندارد بیرون می‌رود. پیش از این
+ * فقط تغییرِ تیمِ خودِ پروژه بیرون می‌برد و عضوِ اخراجی گفتگوی تیم را می‌دید.
+ * بی‌انتظار و با import ِ پویا — مثلِ `syncTelegramGroup` در سرویسِ پروژه.
+ */
+function syncTelegramGroups(userId: number) {
+  void import('@/server/telegram/group-members')
+    .then((m) => m.syncUserGroups(userId))
+    .catch(() => {});
 }
 
 /** تغییرِ حالتِ off-boarding — فعال / فقط مالی / قطع‌شده (R-PEOPLE-01). */
@@ -453,6 +482,7 @@ export async function setMemberState(actor: Actor, userId: number, raw: string) 
       await notifyRevocationNeeded(userId);
     } catch { /* اعلان بهترین‌کوشش است */ }
   }
+  if (state !== 'active') syncTelegramGroups(userId);
 
   return state;
 }
@@ -493,6 +523,7 @@ export async function removePerson(
   }
 
   await audit(actor, `person.remove.${outcome}`, userId, person, null);
+  if (outcome !== 'noop') syncTelegramGroups(userId);
   return { outcome, message: removeMessage(outcome) };
 }
 

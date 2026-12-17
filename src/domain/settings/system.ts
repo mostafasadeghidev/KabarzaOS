@@ -78,6 +78,12 @@ export interface SystemConfig {
    * چک‌لیستی ساخته می‌شود. خاموش‌کردن داده را پاک نمی‌کند؛ فقط پنهانش می‌کند.
    */
   onboardingEnabled: boolean;
+  /**
+   * دستیارِ هوشِ مصنوعیِ ربات (۳.۲۷.۰). خاموش = ربات فقط با دکمه‌ها و دستورها کار می‌کند و
+   * هیچ پیام، ویس، عکس یا ویدیویی به ارائه‌دهندهٔ بیرونی نمی‌رود؛ اتصال‌های کاربران پاک نمی‌شوند.
+   * پیش‌فرض روشن — رفتارِ قبلی.
+   */
+  aiBotEnabled: boolean;
   /** سقفِ ویسی که کاربر خودش به دستیار می‌فرستد (دقیقه). */
   aiVoiceMinutes: number;
   /** سقفِ ویدیو، Loom و ویسِ نقل‌شده (دقیقه) — بیشتر از آن کوتاه یا رد می‌شود. */
@@ -109,6 +115,7 @@ export const DEFAULT_SYSTEM: SystemConfig = {
   chatPollInterval: 7,
   ownerTeamView: false,
   onboardingEnabled: false,
+  aiBotEnabled: true,
   aiVoiceMinutes: 3,
   aiMediaMinutes: 15,
   aiVideoFrames: 24,
@@ -173,6 +180,7 @@ export function normalizeSystem(input: Partial<Record<keyof SystemConfig, unknow
     ),
     ownerTeamView: bool(input.ownerTeamView, DEFAULT_SYSTEM.ownerTeamView),
     onboardingEnabled: bool(input.onboardingEnabled, DEFAULT_SYSTEM.onboardingEnabled),
+    aiBotEnabled: bool(input.aiBotEnabled, DEFAULT_SYSTEM.aiBotEnabled),
     aiVoiceMinutes: fromChoices(input.aiVoiceMinutes, AI_VOICE_CHOICES, DEFAULT_SYSTEM.aiVoiceMinutes),
     aiMediaMinutes: fromChoices(input.aiMediaMinutes, AI_MEDIA_CHOICES, DEFAULT_SYSTEM.aiMediaMinutes),
     aiVideoFrames: fromChoices(input.aiVideoFrames, AI_FRAMES_CHOICES, DEFAULT_SYSTEM.aiVideoFrames),

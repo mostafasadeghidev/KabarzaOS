@@ -368,6 +368,7 @@ export async function saveSystemAction(
       chatPollEnabled: formData.get('pulseEnabled') !== null,
       ownerTeamView: formData.get('ownerTeamView') !== null,
       onboardingEnabled: formData.get('onboardingEnabled') !== null,
+      aiBotEnabled: formData.get('aiBotEnabled') !== null,
       aiVoiceMinutes: formData.get('aiVoiceMinutes'),
       aiMediaMinutes: formData.get('aiMediaMinutes'),
       aiVideoFrames: formData.get('aiVideoFrames'),

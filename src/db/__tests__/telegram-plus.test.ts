@@ -1,3 +1,4 @@
+import { makeTelegramLinkToken } from '@/domain/people/profile';
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, sql } from '../client';
@@ -25,7 +26,8 @@ const buttons = () => sent.flatMap((s) => {
   const m = s.payload.reply_markup as { inline_keyboard?: Array<Array<{ text: string; callback_data?: string }>> } | undefined;
   return (m?.inline_keyboard ?? []).flat();
 });
-const msg = (chat: number, text: string, type = 'private'): TgUpdate => ({ update_id: nextId++, message: { message_id: nextId, text, chat: { id: chat, type } } });
+const msg = (chat: number, text: string, type = 'private', from?: number): TgUpdate =>
+  ({ update_id: nextId++, message: { message_id: nextId, text, chat: { id: chat, type }, ...(from ? { from: { id: from } } : {}) } });
 const press = (chat: number, data: string): TgUpdate => ({ update_id: nextId++, callback_query: { id: `q${nextId}`, data, from: { id: chat }, message: { message_id: 5, chat: { id: chat, type: 'private' } } } });
 
 beforeAll(async () => {
@@ -204,13 +206,33 @@ describe('فایل به ربات', () => {
 
 describe('گروهِ تلگرامِ پروژه', () => {
   it('وصل با توکنِ یک‌بارمصرف؛ گروه به هیچ دستورِ دیگری جواب نمی‌دهد', async () => {
-    await db.update(projects).set({ telegramGroupToken: 'tok_group_abcdefghijkl' }).where(eq(projects.id, P));
+    const tok = makeTelegramLinkToken('d'.repeat(36));
+    await db.update(projects).set({ telegramGroupToken: tok }).where(eq(projects.id, P));
     await handleUpdate(msg(-500, '/tasks', 'group'));
     expect(sent).toHaveLength(0);
-    await handleUpdate(msg(-500, '/start@kabarza_bot tok_group_abcdefghijkl', 'group'));
+    // ⚠️ ۳.۲۷.۰: فرستندهٔ ناشناس یا عضوِ ساده گروه را وصل نمی‌کند.
+    await handleUpdate(msg(-500, `/start@kabarza_bot ${tok}`, 'group'));
+    await handleUpdate(msg(-500, `/start@kabarza_bot ${tok}`, 'group', CHAT_A));
+    expect((await db.select().from(projects).where(eq(projects.id, P)))[0]!.telegramGroupId).toBe('');
+    expect(texts().join('\n')).toContain('فقط مدیرِ همین پروژه');
+    sent = [];
+    await handleUpdate(msg(-500, `/start@kabarza_bot ${tok}`, 'group', CHAT_OWNER));
     expect((await db.select().from(projects).where(eq(projects.id, P)))[0]!.telegramGroupId).toBe('-500');
     expect(texts()[0]).toContain('پروژهٔ آ');
-    expect(await linkProjectGroup('tok_group_abcdefghijkl', -600)).toBeNull();
+    expect(await linkProjectGroup(tok, -600, CHAT_OWNER)).toEqual({ ok: false, reason: 'invalid' });
+    // پست فقط وقتی ربات مدیرِ گروه است (لینکِ عضویت دارد).
+    await db.update(projects).set({ telegramGroupInvite: 'https://t.me/+test' }).where(eq(projects.id, P));
+  });
+
+  it('توکنِ کهنه و گروهی که مالِ پروژهٔ دیگری است پذیرفته نمی‌شود (۳.۲۷.۰)', async () => {
+    const old = makeTelegramLinkToken('e'.repeat(36), new Date(Date.now() - 31 * 60_000));
+    await db.update(projects).set({ telegramGroupToken: old }).where(eq(projects.id, PB));
+    expect(await linkProjectGroup(old, -700, CHAT_OWNER)).toEqual({ ok: false, reason: 'invalid' });
+    const fresh = makeTelegramLinkToken('f'.repeat(36));
+    await db.update(projects).set({ telegramGroupToken: fresh }).where(eq(projects.id, PB));
+    expect(await linkProjectGroup(fresh, -500, CHAT_OWNER)).toEqual({ ok: false, reason: 'taken' });
+    expect((await db.select().from(projects).where(eq(projects.id, PB)))[0]!.telegramGroupId).toBe('');
+    await db.update(projects).set({ telegramGroupToken: null }).where(eq(projects.id, PB));
   });
 
   it('تسکِ تازه به گروه می‌رود؛ خصوصی و «پنهان از کارفرما» نه', async () => {

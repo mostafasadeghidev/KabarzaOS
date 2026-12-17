@@ -72,8 +72,20 @@ describe('ربات — اتصال و دستورها', () => {
     expect(texts()[0]).toContain('وصل نیست');
   });
 
-  it('«/start <token>» چت را وصل می‌کند و توکن یک‌بارمصرف است', async () => {
+  it('«/start <token>» اول نام و ایمیلِ حساب را می‌پرسد؛ «نه» وصل نمی‌کند (۳.۲۷.۰)', async () => {
     await handleUpdate(message(`/start ${LINK}`));
+    expect(texts()[0]).toContain('سارا');
+    expect(texts()[0]).toContain('b•••@t');
+    expect(lastKeyboard().map((b) => b.callback_data)).toEqual([`lk:${LINK}`, 'lkx']);
+    await handleUpdate(press('lkx'));
+    const [row] = await db.select().from(users).where(eq(users.id, MEMBER));
+    expect(row!.telegramChatId).toBe('');
+    expect(row!.telegramLinkToken).toBe(LINK);
+  });
+
+  it('«بله، وصل کن» چت را وصل می‌کند و توکن یک‌بارمصرف است', async () => {
+    await handleUpdate(message(`/start ${LINK}`));
+    await handleUpdate(press(`lk:${LINK}`));
     const [row] = await db.select().from(users).where(eq(users.id, MEMBER));
     expect(row!.telegramChatId).toBe(String(CHAT));
     expect(row!.telegramLinkToken).toBeNull();
@@ -81,6 +93,10 @@ describe('ربات — اتصال و دستورها', () => {
 
     sent = [];
     await handleUpdate(message(`/start ${LINK}`, 9999));
+    expect(texts()[0]).toContain('معتبر نیست');
+    // دکمهٔ قدیمی هم دیگر کاری نمی‌کند.
+    sent = [];
+    await handleUpdate(press(`lk:${LINK}`, 9999));
     expect(texts()[0]).toContain('معتبر نیست');
   });
 
@@ -97,7 +113,8 @@ describe('ربات — اتصال و دستورها', () => {
   it('چتی که مالِ کاربرِ دیگری است با لینکِ تازه گرفته نمی‌شود', async () => {
     await db.update(users).set({ telegramLinkToken: TOK2 }).where(eq(users.id, MEMBER));
     await handleUpdate(message(`/start ${TOK2}`, 777));
-    expect(texts()[0]).toContain('کاربرِ دیگری');
+    await handleUpdate(press(`lk:${TOK2}`, 777));
+    expect(texts().at(-1)).toContain('کاربرِ دیگری');
     await db.update(users).set({ telegramLinkToken: null }).where(eq(users.id, MEMBER));
   });
 
@@ -383,12 +400,19 @@ describe('وضعیتِ هوشِ مصنوعی در ربات و مینی‌اپ (�
     try {
       const now = String(Math.floor(Date.now() / 1000));
       const as = (id: number) => signInitData({ auth_date: now, user: JSON.stringify({ id }) }, token);
-      expect(await miniAppLogin(as(CHAT))).toEqual({ ok: true, userId: MEMBER, next: null });
+      await sql`truncate table telegram_seen`;
+      const first = as(CHAT);
+      expect(await miniAppLogin(first)).toEqual({ ok: true, userId: MEMBER, next: null });
+      // ۳.۲۷.۰: همان رشته دوباره ورود نمی‌دهد (فقط نشستِ موجودِ همین کاربر می‌ماند).
+      expect(await miniAppLogin(first)).toEqual({ ok: false, reason: 'used', userId: MEMBER, next: null });
+      // رشتهٔ کهنه‌تر از ده دقیقه.
+      const old = String(Math.floor(Date.now() / 1000) - 11 * 60);
+      expect(await miniAppLogin(signInitData({ auth_date: old, user: JSON.stringify({ id: CHAT }) }, token))).toEqual({ ok: false, reason: 'invalid' });
       expect(await miniAppLogin(as(123))).toEqual({ ok: false, reason: 'not_linked' });
       expect(await miniAppLogin(signInitData({ auth_date: now, user: JSON.stringify({ id: CHAT }) }, '999:wrong'))).toEqual({ ok: false, reason: 'invalid' });
       expect(await miniAppLogin('')).toEqual({ ok: false, reason: 'invalid' });
       await db.update(users).set({ memberState: 'locked' }).where(eq(users.id, MEMBER));
-      expect(await miniAppLogin(as(CHAT))).toEqual({ ok: false, reason: 'inactive' });
+      expect(await miniAppLogin(signInitData({ auth_date: now, user: JSON.stringify({ id: CHAT }), query_id: 'q2' }, token))).toEqual({ ok: false, reason: 'inactive' });
       await db.update(users).set({ memberState: 'active' }).where(eq(users.id, MEMBER));
     } finally {
       delete process.env.TELEGRAM_BOT_TOKEN;
@@ -565,5 +589,17 @@ describe('ربات چندزبانه (۲.۱۳.۰)', () => {
     } finally {
       await db.update(users).set({ locale: null }).where(eq(users.id, MEMBER));
     }
+  });
+});
+
+describe('تکراری‌گیریِ ماندگار (۳.۲۷.۰)', () => {
+  it('هر کلید یک بار؛ پس از انقضا دوباره', async () => {
+    const { claimOnce } = await import('@/server/telegram/seen');
+    await sql`truncate table telegram_seen`;
+    expect(await claimOnce('update:1:42', 60_000)).toBe(true);
+    expect(await claimOnce('update:1:42', 60_000)).toBe(false);
+    expect(await claimOnce('update:1:43', 60_000)).toBe(true);
+    await sql`update telegram_seen set expires_at = now() - interval '1 minute' where key = 'update:1:42'`;
+    expect(await claimOnce('update:1:42', 60_000)).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from '@/domain/auth/session';
+import { createSessionToken, readSessionToken, SESSION_COOKIE, sessionCookieOptions } from '@/domain/auth/session';
 import { safeNextPath } from '@/domain/auth/next-path';
 import { sessionSecret } from '@/server/auth';
 import { miniAppLogin } from '@/server/telegram/webapp';
@@ -25,6 +25,16 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null) as { initData?: unknown; next?: unknown } | null;
   const initData = typeof body?.initData === 'string' ? body.initData : '';
   const result = await miniAppLogin(initData);
+  /**
+   * رشتهٔ تکراری (۳.۲۷.۰): بارگذاریِ دوبارهٔ همان صفحه در مینی‌اپ همان رشته را می‌فرستد.
+   * اگر نشستِ همین کاربر از قبل هست، بی نشستِ تازه به مقصد؛ وگرنه رد — رشتهٔ دزدیده‌شده
+   * بی کوکیِ صاحبش ورود نمی‌دهد.
+   */
+  if (!result.ok && result.reason === 'used') {
+    const session = await readSessionToken((await cookies()).get(SESSION_COOKIE)?.value, sessionSecret());
+    if (session?.userId === result.userId) return Response.json({ ok: true, to: result.next ?? safeNextPath(body?.next) });
+    return Response.json({ ok: false, reason: 'invalid' }, { status: 401 });
+  }
   if (!result.ok) return Response.json({ ok: false, reason: result.reason }, { status: result.reason === 'invalid' ? 401 : 403 });
 
   const token = await createSessionToken({ userId: result.userId }, sessionSecret());

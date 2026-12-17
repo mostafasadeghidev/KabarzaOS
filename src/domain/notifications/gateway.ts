@@ -45,6 +45,8 @@ const CATEGORY_OF: Record<string, NotifyCategory> = {
   'project.team_changed': 'projects',
   // دعوت به گروهِ تلگرامِ پروژه (۲.۳۶.۰).
   'project.telegram_group': 'projects',
+  /** ۳.۲۷.۰ — ربات اختیارِ گروه را از دست داد، بیرون‌کردن نشد، یا گروه عوض شد. */
+  'project.telegram_group_alert': 'projects',
   'tender_opened': 'projects',
   'business': 'projects',
 

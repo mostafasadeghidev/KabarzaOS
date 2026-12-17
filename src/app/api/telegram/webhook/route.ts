@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { after } from 'next/server';
 import { telegramCredentials } from '@/server/settings/telegram-service';
 import { handleUpdate, webhookSecret, type TgUpdate } from '@/server/telegram/bot';
+import { claimOnce } from '@/server/telegram/seen';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,14 @@ export async function POST(req: Request) {
   }
 
   const update = await req.json().catch(() => null) as TgUpdate | null;
-  if (update) after(() => handleUpdate(update));
+  /**
+   * ⚠️ تکراری‌گیریِ ماندگار (۳.۲۷.۰، ممیزیِ ربات): تلگرام تا یک روز دوباره می‌فرستد و
+   * حافظهٔ `handleUpdate` با راه‌اندازیِ دوباره یا نمونهٔ دوم خالی است — یک «بله» دو بار
+   * اجرا می‌شد. حالتِ polling هم از همین مسیر می‌گذرد.
+   */
+  if (update && typeof update.update_id === 'number') {
+    const fresh = await claimOnce(`update:${token.split(':')[0]}:${update.update_id}`, 24 * 3600_000).catch(() => true);
+    if (fresh) after(() => handleUpdate(update));
+  }
   return Response.json({ ok: true });
 }

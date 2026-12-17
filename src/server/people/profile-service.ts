@@ -343,10 +343,11 @@ export async function tryConnectTelegram(actor: Actor): Promise<TelegramConnectR
   if (!me?.linkToken && me?.chatId) return { ok: true };
   if (!me?.linkToken) return { ok: false, reason: 'not_found' };
 
-  let updates: Array<{ message?: { text?: string; chat?: { id?: number }; from?: { id?: number } } }>;
+  let updates: Array<{ message?: { text?: string; chat?: { id?: number; type?: string }; from?: { id?: number } } }>;
   try {
     const res = await fetch(
       `https://api.telegram.org/bot${token}/getUpdates?limit=100&timeout=0`,
+      { signal: AbortSignal.timeout(15_000) },
     );
     const data = await res.json() as { ok?: boolean; result?: typeof updates };
     if (!data.ok || !Array.isArray(data.result)) return { ok: false, reason: 'network' };
@@ -356,16 +357,32 @@ export async function tryConnectTelegram(actor: Actor): Promise<TelegramConnectR
   }
 
   // پیامی که کاربر به بات زده: «/start <token>».
+  // ⚠️ فقط چتِ خصوصی (۳.۲۷.۰): کدی که در گروه فرستاده شود اعلان‌های شخصی و مالی را
+  // به آن گروه نمی‌برد.
   const want = `/start ${me.linkToken}`;
-  const hit = updates.find((u) => (u.message?.text ?? '').trim() === want);
+  const hit = updates.find((u) => (u.message?.text ?? '').trim() === want && (u.message?.chat?.type ?? 'private') === 'private');
   const rawChat = hit?.message?.chat?.id ?? hit?.message?.from?.id;
   if (rawChat === undefined) return { ok: false, reason: 'not_found' };
 
-  const chatId = String(rawChat).replace(/[^0-9-]/g, '');
-  if (chatId === '') return { ok: false, reason: 'not_found' };
+  const chatId = String(rawChat).replace(/[^0-9]/g, '');
+  if (chatId === '' || String(rawChat).startsWith('-')) return { ok: false, reason: 'not_found' };
 
   const result = await linkTelegramChat(me.linkToken, chatId);
   return result === 'ok' ? { ok: true } : { ok: false, reason: result };
+}
+
+/**
+ * صاحبِ یک کدِ اتصال، پیش از وصل کردن (۳.۲۷.۰) — ربات اول می‌پرسد «به حسابِ X وصل شود؟».
+ * ⚠️ بی این، کسی می‌توانست لینکِ اتصالِ خودش را برای همکاری بفرستد و با یک «Start»
+ * تلگرامِ او را به حسابِ خودش ببندد. ایمیل نیمه‌پوشیده است.
+ */
+export async function peekTelegramLink(token: string): Promise<{ name: string; email: string } | null> {
+  if (!token || !telegramLinkTokenFresh(token)) return null;
+  const [owner] = await db.select({ name: users.name, email: users.email }).from(users)
+    .where(and(eq(users.telegramLinkToken, token), isNull(users.deletedAt)));
+  if (!owner) return null;
+  const [local = '', domain = ''] = (owner.email ?? '').split('@');
+  return { name: owner.name ?? '', email: local && domain ? `${local.slice(0, 1)}•••@${domain}` : '' };
 }
 
 /**
