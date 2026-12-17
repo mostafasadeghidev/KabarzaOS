@@ -2,6 +2,15 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.28.0] - 2026-12-17
+
+### Added
+- **"Your projects" filter for people who see all projects:** staff with project-view access (for example a manager colleague) saw every project in one list, so the projects they are a member of were lost among the rest. The relation tabs ("Your projects", "As client", "Managed offices") are now computed for them too and shown next to "All"; the status tabs work inside the chosen section, so "Your projects + Completed" is two clicks. "All" stays the default and the choice is kept in the address (`?rel=member`).
+
+### Fixed
+- **"Your earnings" no longer lists zero-amount projects:** a membership with a zero agreed amount and no payments, unit entries or payment requests (for example a manager on the project) showed as "0 of 0, unpaid". Such projects are now left out.
+- **Zero agreement with a payment counts as settled:** the payment status showed "partial" with a remaining of 0 when the agreed amount was 0 but something had been paid. It now shows "settled", on the earnings page, the project finance tab and in reports.
+
 ## [3.27.1] - 2026-12-17
 
 ### Fixed

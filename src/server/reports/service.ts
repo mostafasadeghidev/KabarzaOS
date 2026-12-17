@@ -12,7 +12,7 @@ import { assertCanView, visibleScopes } from '@/domain/access/guard';
 import { overallSummary, sumReportable, isReportableExpense } from '@/domain/reports/summary';
 import { currentLocale } from '@/i18n/server';
 import { isSettledFormer, memberCommitments, perCurrencyLines, rateBanner, sumInBase } from '@/domain/reports/money';
-import { contractBalance, rowValueIn } from '@/domain/team-money/payments';
+import { contractBalance, paymentStatus, rowValueIn } from '@/domain/team-money/payments';
 import { monthlyAverage, withBars, weekRange } from '@/domain/reports/filters';
 import { tagName } from '@/db/tag-name';
 import { alias } from 'drizzle-orm/pg-core';
@@ -876,8 +876,8 @@ export async function getMemberDetail(actor: Actor, userId: number) {
       agreed: agreed.toFixed(2),
       paid: paid.toFixed(2),
       remaining: Math.max(0, agreed - paid).toFixed(2),
-      // ⚠️ همان سه‌حالتی نسخهٔ قبلی؛ «تسویه» یعنی پرداختی به توافقی رسیده.
-      status: paid <= 0 ? 'unpaid' : (agreed > 0 && paid + 0.001 >= agreed ? 'paid' : 'partial'),
+      // ⚠️ همان `paymentStatus` ِ صفحهٔ دریافتی‌ها (۳.۲۸.۰) — توافقِ صفر با پرداخت «تسویه» است، نه «جزئی».
+      status: paymentStatus(String(paid), String(agreed)),
       minutes: Number(r.minutes),
     };
   });
