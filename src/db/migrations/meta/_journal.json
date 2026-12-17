@@ -631,6 +631,13 @@
       "when": 1789698000060,
       "tag": "0089_notification_message",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1789698000061,
+      "tag": "0090_telegram_hardening",
+      "breakpoints": true
     }
   ]
 }

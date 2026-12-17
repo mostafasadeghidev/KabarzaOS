@@ -18,7 +18,7 @@ import { isLocale, LOCALES, LOCALE_NAMES, type Locale } from '@/i18n/config';
 import { createTranslator, type Translator } from '@/i18n/translate';
 import { loadMessages } from '@/i18n/server';
 import { loadActor } from '@/server/auth';
-import { linkTelegramChat } from '@/server/people/profile-service';
+import { linkTelegramChat, peekTelegramLink } from '@/server/people/profile-service';
 import { addComment, getTaskDetail, listProjects, myTasks } from '@/server/projects/service';
 import { reply as replyInThread } from '@/server/messaging/service';
 import { addAttachment, type UploadBlob } from '@/server/files/service';
@@ -30,7 +30,7 @@ import { decideRequest, listRequests } from '@/server/finance/payouts';
 import { canManageSection, canViewSection } from '@/domain/access/permissions';
 import { MUTABLE_REMINDERS } from '@/server/notifications/service';
 import { groupLocale, groupNamer, linkProjectGroup, openButton } from './group';
-import { answerJoinRequest, forgetGroup, migrateGroup, projectOfGroup, setupGroup } from './group-members';
+import { answerJoinRequest, botLostAdmin, checkMemberChange, forgetGroup, migrateGroup, projectOfGroup, setupGroup } from './group-members';
 import { canViewProject, isClientOnly } from '@/server/projects/authority';
 import { listMeetings, listReminders } from '@/server/meetings/service';
 import { getSystemConfig } from '@/server/settings/system-service';
@@ -49,7 +49,7 @@ import type { ContentPart } from '@/domain/ai/chat';
 import { clock, imageMessage, parseLoomUrl, quotedVoiceMessage, videoMessage, withoutLoomUrl, type Segment } from '@/domain/ai/media';
 import { downloadSmall, extractVideo, extractVideoBytes, loomVideo, type ExtractedVideo } from '@/server/ai/media';
 import {
-  bullet, bulletHtml, clip, code, dueHtml, esc, heading, hint, hm, HTML, isParseError, mdToHtml,
+  bold, bullet, bulletHtml, clip, code, dueHtml, esc, heading, hint, hm, HTML, isParseError, mdToHtml,
   moreHtml, NL, splitHtml, stripHtml, subline, truncateHtml, whenHtml, wrapLongLines,
 } from './format';
 
@@ -93,6 +93,8 @@ export interface TgUpdate {
   my_chat_member?: { chat: TgChat; new_chat_member?: { status?: string } };
   /** درخواستِ عضویت با لینکِ گروه (۲.۳۶.۰). */
   chat_join_request?: { chat: TgChat; from: TgUser; user_chat_id?: number };
+  /** کسی واردِ گروه شد یا رفت — هر راهی، نه فقط لینکِ ربات (۳.۲۷.۰). */
+  chat_member?: { chat: TgChat; new_chat_member?: { status?: string; is_member?: boolean; user?: TgUser & { is_bot?: boolean } } };
 }
 
 type Api = (method: string, payload: Record<string, unknown>) => Promise<unknown>;
@@ -931,12 +933,41 @@ const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 420, 480];
 
 /* ---------------- دکمه‌ها ---------------- */
 
+/** «بله، وصل کن» / «نه» زیرِ پرسشِ اتصال. پیامِ پرسش جایش را به نتیجه می‌دهد. */
+async function answerLink(chatId: number, messageId: number, data: string) {
+  const tr = await translatorFor((await systemLocale()).locale);
+  if (data === 'lkx') {
+    await edit(chatId, messageId, `✖️ ${esc(tr('وصل نشد. اگر خودتان می‌خواهید وصل کنید، از پروفایلِ خودتان در برنامه «اتصال» را بزنید.'))}`);
+    return;
+  }
+  const result = await linkTelegramChat(data.slice(3), String(chatId));
+  if (result !== 'ok') {
+    await edit(chatId, messageId, result === 'taken'
+      ? `⚠️ ${esc(tr('این حسابِ تلگرام به کاربرِ دیگری وصل است.'))}`
+      : `⚠️ ${esc(tr('این لینک معتبر نیست یا قبلاً استفاده شده؛ از پروفایل دوباره «اتصال» را بزنید.'))}`);
+    return;
+  }
+  const who = await whoIs(chatId);
+  if (!who) {
+    // ⚠️ وصل شد ولی حساب فعال نیست (مثلاً «فقط مالی») — بی‌جواب نماند.
+    await sendNotLinked(chatId);
+    return;
+  }
+  await edit(chatId, messageId, `✅ <b>${esc(who.tr('تلگرامِ شما وصل شد. از این به بعد اعلان‌ها هم اینجا می‌آیند.'))}</b>`);
+  await localizeChatMenu(chatId, who);
+  // صفحه‌کلیدِ پایین با پیامِ خودش می‌آید — `editMessageText` آن را نمی‌پذیرد.
+  await postHtml('sendMessage', { chat_id: chatId, text: `👋 ${esc(who.tr('خوش آمدید!'))}`, reply_markup: replyKeyboard(who) });
+  await showMenu(chatId, who);
+}
+
 async function onCallback(update: NonNullable<TgUpdate['callback_query']>) {
   const msg = update.message;
   if (msg && (msg.chat.type === 'group' || msg.chat.type === 'supergroup')) return await onGroupCallback(update, msg);
   await api('answerCallbackQuery', { callback_query_id: update.id });
   if (!msg || (msg.chat.type && msg.chat.type !== 'private')) return;
   const chatId = msg.chat.id;
+  // 🔗 تأییدِ اتصال (۳.۲۷.۰) — پیش از `whoIs`، چون هنوز وصل نیست.
+  if (update.data === 'lkx' || update.data?.startsWith('lk:')) return await answerLink(chatId, msg.message_id, update.data);
   const who = await whoIs(chatId);
   if (!who) { await sendNotLinked(chatId); return; }
   const data = update.data ?? '';
@@ -1745,18 +1776,25 @@ async function onMessage(msg: TgMessage) {
     }
     const [c, token] = (msg.text ?? '').trim().split(/\s+/);
     if ((c ?? '').toLowerCase().replace(/@.*$/, '') === '/start' && token) {
-      const title = await linkProjectGroup(token, msg.chat.id);
+      // ⚠️ ۳.۲۷.۰: فرستنده هم سنجیده می‌شود — فقط مدیرِ همان پروژه.
+      const linked = await linkProjectGroup(token, msg.chat.id, msg.from?.id);
       const tr = await translatorFor(await groupLocale());
-      await send(msg.chat.id, title
+      await send(msg.chat.id, linked.ok
         ? [
-          `✅ ${esc(tr('این گروه به پروژهٔ «{project}» وصل شد؛ کامنت‌ها و تسک‌های تازه و انجام‌شده اینجا هم می‌آیند.', { project: title }))}`,
+          `✅ ${esc(tr('این گروه به پروژهٔ «{project}» وصل شد؛ کامنت‌ها و تسک‌های تازه و انجام‌شده اینجا هم می‌آیند.', { project: linked.title }))}`,
           '',
           `🤖 ${esc(tr('برای پرسیدن از دستیار: «/ask» و بعد درخواست، یا پاسخ به پیامِ ربات. ویدیو، لینکِ Loom، عکس و ویس هم می‌فهمد. برای منشنِ ساده با @ربات را مدیرِ گروه کنید.'))}`,
+          '',
+          `🔒 ${esc(tr('ربات کسانی را که از قبل در گروه بوده‌اند نمی‌شناسد؛ مطمئن شوید فقط اعضای تیمِ پروژه در گروه‌اند. از این به بعد هر کسِ بیرون از تیم که وارد شود، بیرون می‌رود.'))}`,
         ].join(NL)
-        // ⚠️ لینکِ گروه از صفحهٔ پروژه می‌آید، نه از پروفایل.
-        : `⚠️ ${esc(tr('این لینک معتبر نیست یا قبلاً استفاده شده؛ از تبِ «مدیریت» ِ پروژه دوباره «افزودنِ ربات به گروه» را بزنید.'))}`);
+        : linked.reason === 'forbidden'
+          ? `⚠️ ${esc(tr('فقط مدیرِ همین پروژه، با تلگرامی که در برنامه وصل کرده، می‌تواند گروه را وصل کند.'))}`
+          : linked.reason === 'taken'
+            ? `⚠️ ${esc(tr('این گروه به پروژهٔ دیگری وصل است. برای هر پروژه یک گروهِ جدا بسازید.'))}`
+            // ⚠️ لینکِ گروه از صفحهٔ پروژه می‌آید، نه از پروفایل.
+            : `⚠️ ${esc(tr('این لینک معتبر نیست، منقضی شده (نیم ساعت عمر دارد) یا قبلاً استفاده شده؛ از تبِ «مدیریت» ِ پروژه دوباره «افزودنِ ربات به گروه» را بزنید.'))}`);
       // ۲.۳۶.۰: لینکِ عضویت و دعوتِ تیم — اگر ربات مدیر است.
-      const project = title ? await projectOfGroup(msg.chat.id) : null;
+      const project = linked.ok ? await projectOfGroup(msg.chat.id) : null;
       if (project) await announceSetup(msg.chat.id, project.id);
       return;
     }
@@ -1794,31 +1832,25 @@ async function onMessage(msg: TgMessage) {
   const cmd = (command ?? '').toLowerCase().replace(/@.*$/, '');
 
   // اتصال از لینکِ پروفایل: «/start <token>».
+  // ⚠️ ۳.۲۷.۰: اول می‌پرسد «به حسابِ X وصل شود؟» — لینکِ اتصالِ کسِ دیگر با یک «Start»
+  // تلگرامِ شما را به حسابِ او نمی‌بندد. وصل شدنِ واقعی با دکمهٔ «lk:» در `onCallback`.
   if (cmd === '/start' && rest[0]) {
-    const result = await linkTelegramChat(rest[0], String(chatId));
     const sys = await systemLocale();
-    if (result === 'taken') {
-      await send(chatId, `⚠️ ${esc((await translatorFor(sys.locale))('این حسابِ تلگرام به کاربرِ دیگری وصل است.'))}`);
+    const tr = await translatorFor(sys.locale);
+    const owner = await peekTelegramLink(rest[0]);
+    if (!owner) {
+      await send(chatId, `⚠️ ${esc(tr('این لینک معتبر نیست یا قبلاً استفاده شده؛ از پروفایل دوباره «اتصال» را بزنید.'))}`);
       return;
     }
-    if (result === 'not_found') {
-      await send(chatId, `⚠️ ${esc((await translatorFor(sys.locale))('این لینک معتبر نیست یا قبلاً استفاده شده؛ از پروفایل دوباره «اتصال» را بزنید.'))}`);
-      return;
-    }
-    const who = await whoIs(chatId);
-    if (who) {
-      await localizeChatMenu(chatId, who);
-      // یک پیام با صفحه‌کلیدِ پایین، بعد منو — پیش از این سه پیامِ پشتِ‌هم بود.
-      await postHtml('sendMessage', {
-        chat_id: chatId,
-        text: `✅ <b>${esc(who.tr('تلگرامِ شما وصل شد. از این به بعد اعلان‌ها هم اینجا می‌آیند.'))}</b>`,
-        reply_markup: replyKeyboard(who),
-      });
-      await showMenu(chatId, who);
-    } else {
-      // ⚠️ وصل شد ولی حساب فعال نیست (مثلاً «فقط مالی») — بی‌جواب نماند.
-      await sendNotLinked(chatId);
-    }
+    await send(chatId, [
+      `🔗 ${bold(tr('این تلگرام به این حساب در Kabarza وصل شود؟'))}`,
+      `👤 ${esc(owner.name)}${owner.email ? ` · <code>${esc(owner.email)}</code>` : ''}`,
+      '',
+      esc(tr('اگر این حسابِ خودتان نیست، «نه» را بزنید؛ کسی ممکن است لینکِ اتصالِ خودش را برایتان فرستاده باشد.')),
+    ].join(NL), [[
+      { text: `✅ ${tr('بله، وصل کن')}`, callback_data: `lk:${rest[0]}` },
+      { text: `✖️ ${tr('نه')}`, callback_data: 'lkx' },
+    ]]);
     return;
   }
 
@@ -2181,13 +2213,21 @@ async function announceSetup(chatId: number, projectId: number) {
   }
 }
 
-/** ربات در گروهی مدیر شد ← دعوت؛ بیرون رفت ← گروه از پروژه جدا. */
+/**
+ * ربات در گروهی مدیر شد ← دعوت؛ بیرون رفت ← گروه از پروژه جدا؛ از مدیری کنار رفت
+ * (۳.۲۷.۰) ← لینک کنار، پست‌ها می‌ایستند و مدیرِ پروژه خبردار می‌شود.
+ */
 async function onBotStatus(change: NonNullable<TgUpdate['my_chat_member']>) {
   const status = change.new_chat_member?.status ?? '';
   const project = await projectOfGroup(change.chat.id);
   if (!project) return;
   if (status === 'administrator') return announceSetup(change.chat.id, project.id);
-  if (status === 'left' || status === 'kicked') await forgetGroup(change.chat.id);
+  if (status === 'left' || status === 'kicked') return forgetGroup(change.chat.id);
+  if (status === 'member' || status === 'restricted') {
+    await botLostAdmin(project.id);
+    const tr = await translatorFor(await groupLocale());
+    await send(change.chat.id, `⚠️ ${esc(tr('ربات دیگر مدیرِ این گروه نیست، پس نمی‌تواند عضویت‌ها را کنترل کند. تا دوباره مدیر نشود (با اجازهٔ «افزودنِ اعضا» و «محدود کردنِ اعضا») پیامی از پروژه اینجا نمی‌آید.'))}`);
+  }
 }
 
 /* ---------------- ورودی ---------------- */
@@ -2215,6 +2255,9 @@ export async function handleUpdate(update: TgUpdate): Promise<void> {
     else if (update.chat_join_request) {
       const r = update.chat_join_request;
       await answerJoinRequest(r.chat.id, r.from.id, r.user_chat_id);
+    } else if (update.chat_member?.new_chat_member?.user) {
+      const m = update.chat_member.new_chat_member;
+      await checkMemberChange(update.chat_member.chat.id, m.user!, m.status ?? '', m.is_member);
     }
   } catch (error) {
     console.error('[telegram] update failed', error instanceof Error ? error.message : error);

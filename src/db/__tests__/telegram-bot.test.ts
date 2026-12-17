@@ -72,8 +72,20 @@ describe('ربات — اتصال و دستورها', () => {
     expect(texts()[0]).toContain('وصل نیست');
   });
 
-  it('«/start <token>» چت را وصل می‌کند و توکن یک‌بارمصرف است', async () => {
+  it('«/start <token>» اول نام و ایمیلِ حساب را می‌پرسد؛ «نه» وصل نمی‌کند (۳.۲۷.۰)', async () => {
     await handleUpdate(message(`/start ${LINK}`));
+    expect(texts()[0]).toContain('سارا');
+    expect(texts()[0]).toContain('b•••@t');
+    expect(lastKeyboard().map((b) => b.callback_data)).toEqual([`lk:${LINK}`, 'lkx']);
+    await handleUpdate(press('lkx'));
+    const [row] = await db.select().from(users).where(eq(users.id, MEMBER));
+    expect(row!.telegramChatId).toBe('');
+    expect(row!.telegramLinkToken).toBe(LINK);
+  });
+
+  it('«بله، وصل کن» چت را وصل می‌کند و توکن یک‌بارمصرف است', async () => {
+    await handleUpdate(message(`/start ${LINK}`));
+    await handleUpdate(press(`lk:${LINK}`));
     const [row] = await db.select().from(users).where(eq(users.id, MEMBER));
     expect(row!.telegramChatId).toBe(String(CHAT));
     expect(row!.telegramLinkToken).toBeNull();
@@ -81,6 +93,10 @@ describe('ربات — اتصال و دستورها', () => {
 
     sent = [];
     await handleUpdate(message(`/start ${LINK}`, 9999));
+    expect(texts()[0]).toContain('معتبر نیست');
+    // دکمهٔ قدیمی هم دیگر کاری نمی‌کند.
+    sent = [];
+    await handleUpdate(press(`lk:${LINK}`, 9999));
     expect(texts()[0]).toContain('معتبر نیست');
   });
 
@@ -97,7 +113,8 @@ describe('ربات — اتصال و دستورها', () => {
   it('چتی که مالِ کاربرِ دیگری است با لینکِ تازه گرفته نمی‌شود', async () => {
     await db.update(users).set({ telegramLinkToken: TOK2 }).where(eq(users.id, MEMBER));
     await handleUpdate(message(`/start ${TOK2}`, 777));
-    expect(texts()[0]).toContain('کاربرِ دیگری');
+    await handleUpdate(press(`lk:${TOK2}`, 777));
+    expect(texts().at(-1)).toContain('کاربرِ دیگری');
     await db.update(users).set({ telegramLinkToken: null }).where(eq(users.id, MEMBER));
   });
 

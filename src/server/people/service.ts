@@ -404,6 +404,8 @@ export async function updatePerson(actor: Actor, userId: number, input: PersonIn
   });
 
   await audit(actor, 'person.update', userId, { ...before, ...relationsBefore }, input);
+  // دفتر یا دسترسیِ خصوصی ممکن است دیدنِ پروژه‌ای را برداشته باشد.
+  syncTelegramGroups(userId);
 }
 
 /**
@@ -425,6 +427,18 @@ async function relationsOf(userId: number) {
     officeIds: officeRows.map((r) => r.id),
     managedOfficeIds: officeRows.filter((r) => r.manages).map((r) => r.id),
   };
+}
+
+/**
+ * گروه‌های تلگرامِ پروژه (۳.۲۷.۰، ممیزیِ ربات): حسابی که قفل، اخراج یا حذف شد، یا دفتر
+ * و دسترسیِ خصوصی‌اش عوض شد، از هر گروهی که دیگر حقش را ندارد بیرون می‌رود. پیش از این
+ * فقط تغییرِ تیمِ خودِ پروژه بیرون می‌برد و عضوِ اخراجی گفتگوی تیم را می‌دید.
+ * بی‌انتظار و با import ِ پویا — مثلِ `syncTelegramGroup` در سرویسِ پروژه.
+ */
+function syncTelegramGroups(userId: number) {
+  void import('@/server/telegram/group-members')
+    .then((m) => m.syncUserGroups(userId))
+    .catch(() => {});
 }
 
 /** تغییرِ حالتِ off-boarding — فعال / فقط مالی / قطع‌شده (R-PEOPLE-01). */
@@ -453,6 +467,7 @@ export async function setMemberState(actor: Actor, userId: number, raw: string) 
       await notifyRevocationNeeded(userId);
     } catch { /* اعلان بهترین‌کوشش است */ }
   }
+  if (state !== 'active') syncTelegramGroups(userId);
 
   return state;
 }
@@ -493,6 +508,7 @@ export async function removePerson(
   }
 
   await audit(actor, `person.remove.${outcome}`, userId, person, null);
+  if (outcome !== 'noop') syncTelegramGroups(userId);
   return { outcome, message: removeMessage(outcome) };
 }
 

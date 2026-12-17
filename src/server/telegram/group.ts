@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/db/client';
-import { auditLog, projectMembers, projects, tags, taskRoles, tasks, userRoles, users } from '@/db/schema';
+import { auditLog, projectMembers, projects, tags, taskRoles, tasks, telegramGroupMembers, userRoles, users } from '@/db/schema';
 import { tagName } from '@/db/tag-name';
 import * as repo from '@/server/projects/repository';
 import {
@@ -13,11 +13,13 @@ import { loadMessages } from '@/i18n/server';
 import { isLocale, type Locale } from '@/i18n/config';
 import { getSystemConfig } from '@/server/settings/system-service';
 import type { Actor } from '@/domain/access/permissions';
-import { assertCanManageProject } from '@/server/projects/authority';
+import { assertCanManageProject, canManageProject } from '@/server/projects/authority';
+import { loadActor } from '@/server/auth';
+import { makeTelegramLinkToken, telegramLinkTokenFresh } from '@/domain/people/profile';
 import { telegramCredentials } from '@/server/settings/telegram-service';
 import { bold, esc, HTML, isParseError, quote, stripHtml } from './format';
 import { miniAppDirectLink } from '@/domain/telegram/webapp';
-import { BOT_ADMIN_RIGHTS, inviteToGroup, revokeInvite, setupGroup } from './group-members';
+import { alertGroupManagers, BOT_ADMIN_RIGHTS, inviteToGroup, revokeInvite, setupGroup } from './group-members';
 
 /**
  * گروهِ تلگرامِ پروژه (۲.۱۴.۰).
@@ -31,6 +33,9 @@ import { BOT_ADMIN_RIGHTS, inviteToGroup, revokeInvite, setupGroup } from './gro
  * تسکِ خصوصی و «پنهان از کارفرما» هرگز به گروه نمی‌رود. ربات در گروه به هیچ
  * دستوری جز همان `/start <token>` جواب نمی‌دهد؛ دادهٔ کسی را آنجا نمی‌پرسد.
  * ⚠️ توکن یک‌بارمصرف است؛ وصلِ دوباره لینکِ تازه می‌خواهد.
+ * ۳.۲۷.۰ (ممیزیِ ربات): توکن نیم ساعت عمر دارد، فقط مدیرِ همان پروژه می‌تواند با آن
+ * گروه وصل کند، گروهی که به پروژهٔ دیگری وصل است پذیرفته نمی‌شود، و وصل شدن به
+ * مدیرانِ پروژه خبر داده می‌شود.
  */
 
 async function audit(actor: Actor, action: string, projectId: number, after: Record<string, unknown> = {}) {
@@ -53,7 +58,9 @@ export async function createProjectGroupLink(actor: Actor, projectId: number): P
   await assertCanManageProject(actor, projectId);
   const { username, token } = await telegramCredentials();
   if (!username || !token) return null;
-  const linkToken = randomBytes(18).toString('base64url');
+  // ⚠️ «زمانِ base36-هگز»، مثلِ کدِ اتصالِ شخصی (۳.۲۷.۰): لینکِ جامانده در تاریخچهٔ چت
+  // یا مرورگر پس از نیم ساعت دیگر گروهی را به پروژه نمی‌بندد.
+  const linkToken = makeTelegramLinkToken(randomBytes(18).toString('hex'));
   await db.update(projects).set({ telegramGroupToken: linkToken }).where(eq(projects.id, projectId));
   // ⚠️ `admin=`: تلگرام ربات را از همان اول **مدیر** اضافه می‌کند (۲.۳۶.۰) و پیش از آن
   // فهرستِ همین دسترسی‌ها را به کاربر نشان می‌دهد — دعوت و بیرون‌کردن بی آن نمی‌شود.
@@ -78,22 +85,49 @@ export async function disconnectProjectGroup(actor: Actor, projectId: number): P
   // لینکِ عضویتِ گروهِ جداشده باطل می‌شود — دیگر کسی با آن نیاید.
   await revokeInvite(projectId).catch(() => {});
   await db.update(projects).set({ telegramGroupId: '', telegramGroupToken: null }).where(eq(projects.id, projectId));
+  await db.delete(telegramGroupMembers).where(eq(telegramGroupMembers.projectId, projectId));
   await audit(actor, 'project.telegram_group_off', projectId);
 }
 
-/** «/start <token>» در گروه ← گروه به پروژه بسته می‌شود. نامِ پروژه یا null. */
-export async function linkProjectGroup(linkToken: string, chatId: number): Promise<string | null> {
-  if (!/^[A-Za-z0-9_-]{16,64}$/.test(linkToken)) return null;
+export type GroupLinkResult =
+  | { ok: true; title: string }
+  | { ok: false; reason: 'invalid' | 'forbidden' | 'taken' };
+
+/**
+ * «/start <token>» در گروه ← گروه به پروژه بسته می‌شود.
+ *
+ * ⚠️ ۳.۲۷.۰ — سه گاردِ تازه:
+ * - توکن فقط نیم ساعت (`telegramLinkTokenFresh`)؛ پیش از این تا مصرف نمی‌شد معتبر بود.
+ * - فرستنده (`fromTelegramId`) باید حسابِ وصل‌شده و فعالی باشد که همین پروژه را مدیریت
+ *   می‌کند — لینکِ لورفته به دستِ دیگری گروهِ پروژه را با گروهِ او عوض نمی‌کند.
+ * - گروهی که به پروژهٔ دیگری وصل است پذیرفته نمی‌شود؛ یک گروه، یک پروژه.
+ */
+export async function linkProjectGroup(linkToken: string, chatId: number, fromTelegramId?: number): Promise<GroupLinkResult> {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(linkToken) || !telegramLinkTokenFresh(linkToken)) return { ok: false, reason: 'invalid' };
   const [row] = await db.select({ id: projects.id, title: projects.title }).from(projects)
     .where(eq(projects.telegramGroupToken, linkToken));
-  if (!row) return null;
-  // گروهِ قبلیِ همین پروژه: لینکش باطل (۲.۳۶.۰).
+  if (!row) return { ok: false, reason: 'invalid' };
+
+  const [sender] = fromTelegramId
+    ? await db.select({ id: users.id }).from(users).where(eq(users.telegramChatId, String(fromTelegramId)))
+    : [];
+  const loaded = sender ? await loadActor(sender.id) : null;
+  if (!loaded || loaded.user.memberState !== 'active' || !(await canManageProject(loaded.actor, row.id))) {
+    return { ok: false, reason: 'forbidden' };
+  }
+
+  const [other] = await db.select({ id: projects.id }).from(projects).where(eq(projects.telegramGroupId, String(chatId)));
+  if (other && other.id !== row.id) return { ok: false, reason: 'taken' };
+
+  // گروهِ قبلیِ همین پروژه: لینکش باطل (۲.۳۶.۰) و فهرستِ اعضای ثبت‌شده‌اش کنار (۳.۲۷.۰).
   await revokeInvite(row.id).catch(() => {});
   await db.update(projects).set({ telegramGroupId: String(chatId), telegramGroupToken: null, telegramGroupInvite: '' }).where(eq(projects.id, row.id));
+  await db.delete(telegramGroupMembers).where(eq(telegramGroupMembers.projectId, row.id));
   await db.insert(auditLog).values({
-    actorType: 'system', actorId: null, action: 'project.telegram_group_on', objectType: 'project', objectId: row.id, after: { chatId },
+    actorType: 'user', actorId: loaded.actor.id, action: 'project.telegram_group_on', objectType: 'project', objectId: row.id, after: { chatId },
   });
-  return row.title;
+  await alertGroupManagers(row.id, 'connected');
+  return { ok: true, title: row.title };
 }
 
 /**
@@ -111,15 +145,19 @@ export async function openButton(path: string, label: string) {
   return { inline_keyboard: [[{ text: `${label} ↗`, url: `${base}${path}` }]] };
 }
 
-/** پست در گروهِ پروژه — اگر وصل باشد. شکست بی‌صداست؛ کارِ اصلی را نمی‌شکند. */
+/**
+ * پست در گروهِ پروژه — اگر وصل باشد. شکست بی‌صداست؛ کارِ اصلی را نمی‌شکند.
+ * ⚠️ ۳.۲۷.۰: فقط وقتی ربات مدیرِ گروه است (لینکِ عضویت دارد). رباتی که مدیر نیست
+ * نمی‌تواند غریبه را بیرون کند، پس پروژه هم چیزی در آن گروه نمی‌گذارد.
+ */
 export async function postToProjectGroup(
   projectId: number,
   html: string,
   replyMarkup?: { inline_keyboard: Array<Array<{ text: string; url: string }>> },
 ): Promise<void> {
   try {
-    const [row] = await db.select({ groupId: projects.telegramGroupId }).from(projects).where(eq(projects.id, projectId));
-    if (!row?.groupId) return;
+    const [row] = await db.select({ groupId: projects.telegramGroupId, invite: projects.telegramGroupInvite }).from(projects).where(eq(projects.id, projectId));
+    if (!row?.groupId || !row.invite) return;
     const { token } = await telegramCredentials();
     if (!token) return;
     const post = (body: Record<string, unknown>) => fetch(`https://api.telegram.org/bot${token}/sendMessage`, {

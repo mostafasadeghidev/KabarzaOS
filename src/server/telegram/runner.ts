@@ -47,8 +47,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * ۲.۳۶.۰: `my_chat_member` (ربات مدیر شد / از گروه بیرون رفت) و `chat_join_request`
  * (درخواستِ عضویت با لینکِ گروه) هم. ⚠️ وب‌هوک با هر راه‌اندازیِ دوباره ثبت می‌شود،
  * پس سرورِ به‌روزشده این‌ها را بی کارِ دستی می‌گیرد.
+ * ۳.۲۷.۰: `chat_member` — هر ورود و خروجِ دیگران، تا کسی که بی لینکِ ربات وارد شد سنجیده شود.
+ * ⚠️ تلگرام این را فقط وقتی می‌فرستد که صریحاً خواسته شود و ربات مدیرِ گروه باشد.
  */
-const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'chat_join_request'];
+const ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member', 'chat_join_request', 'chat_member'];
 
 let started = false;
 

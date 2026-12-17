@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, sql } from '../client';
-import { notifications, projectClients, projectMembers, projects, tags, tasks, userRoles, users } from '../schema';
+import { notifications, projectClients, projectMembers, projects, tags, tasks, telegramGroupMembers, userRoles, users } from '../schema';
 import { handleUpdate, resetBotState, setTelegramApi, type TgUpdate } from '@/server/telegram/bot';
 import { createProjectGroupLink } from '@/server/telegram/group';
-import { groupInviteFor } from '@/server/telegram/group-members';
+import { groupInviteFor, syncUserGroups } from '@/server/telegram/group-members';
 import { announceComment, announceTask } from '@/server/telegram/group';
 import { miniAppLogin } from '@/server/telegram/webapp';
 import { decodeStartParam, encodeStartParam, signInitData } from '@/domain/telegram/webapp';
@@ -166,7 +166,7 @@ describe('گروهِ تلگرامِ پروژه با دعوتِ خودکار', ()
   });
 
   it('با نامِ کوتاهِ مینی‌اپ، دکمهٔ پیامِ گروه لینکِ مستقیم است و مقصد را می‌برد (۲.۴۰.۰)', async () => {
-    await db.update(projects).set({ telegramGroupId: String(GROUP) }).where(eq(projects.id, P));
+    await db.update(projects).set({ telegramGroupId: String(GROUP), telegramGroupInvite: INVITE }).where(eq(projects.id, P));
     await saveSystemConfig(as(OWNER, ['owner']), { telegramAppName: 'https://t.me/kabarza_bot/crm' });
     try {
       await announceComment(P, MEMBER, 'سلام');
@@ -191,7 +191,7 @@ describe('گروهِ تلگرامِ پروژه با دعوتِ خودکار', ()
   });
 
   it('زبانِ گروه = زبانِ مدیرِ کل، نه پیش‌فرضِ سامانه؛ پیامِ انجام‌شده با پیشرفت (۲.۴۰.۰)', async () => {
-    await db.update(projects).set({ telegramGroupId: String(GROUP) }).where(eq(projects.id, P));
+    await db.update(projects).set({ telegramGroupId: String(GROUP), telegramGroupInvite: INVITE }).where(eq(projects.id, P));
     const [task] = await db.insert(tasks).values({ projectId: P, title: 'Style your message box', createdBy: OWNER }).returning({ id: tasks.id });
     try {
       await saveSystemConfig(as(OWNER, ['owner']), { defaultLocale: 'en' });
@@ -213,5 +213,101 @@ describe('گروهِ تلگرامِ پروژه با دعوتِ خودکار', ()
       await saveSystemConfig(as(OWNER, ['owner']), { defaultLocale: 'fa' });
       await db.update(users).set({ locale: null }).where(eq(users.id, OWNER));
     }
+  });
+});
+
+describe('بیرون‌ماندنِ غریبه‌ها و رفته‌ها (۳.۲۷.۰، ممیزیِ ربات)', () => {
+  const joined = (user: { id: number; is_bot?: boolean }, status = 'member'): TgUpdate =>
+    ({ update_id: nextId++, chat_member: { chat: { id: GROUP, type: 'group' }, new_chat_member: { status, user } } });
+  const alerts = () => db.select().from(notifications).where(eq(notifications.type, 'project.telegram_group_alert'));
+
+  beforeEach(async () => {
+    await db.update(projects).set({ telegramGroupId: String(GROUP), telegramGroupInvite: INVITE }).where(eq(projects.id, P));
+    await db.delete(notifications).where(eq(notifications.type, 'project.telegram_group_alert'));
+  });
+
+  it('پذیرشِ درخواستِ عضویت ثبت می‌شود؛ پیامِ ردشده نامِ پروژه را نمی‌گوید', async () => {
+    await db.delete(telegramGroupMembers);
+    const ask = (from: number) => handleUpdate({ update_id: nextId++, chat_join_request: { chat: { id: GROUP, type: 'group' }, from: { id: from }, user_chat_id: from } });
+    await ask(C.member);
+    await ask(C.other);
+    const rows = await db.select().from(telegramGroupMembers).where(eq(telegramGroupMembers.projectId, P));
+    expect(rows.map((r) => [r.telegramUserId, r.userId])).toEqual([[C.member, MEMBER]]);
+    const text = String(dmTo(C.other)[0]?.body.text);
+    expect(text).toContain('تأیید نشد');
+    expect(text).not.toContain('بتا');
+  });
+
+  it('غریبه‌ای که بی لینکِ ربات وارد شد بیرون می‌رود و مدیر خبردار می‌شود', async () => {
+    await handleUpdate(joined({ id: C.other }));
+    expect(method('banChatMember').map((c) => c.body.user_id)).toEqual([C.other]);
+    expect(method('unbanChatMember')).toHaveLength(1);
+    const a = await alerts();
+    expect(a.map((n) => n.userId)).toContain(OWNER);
+    expect(a.map((n) => n.userId)).not.toContain(MEMBER);
+    expect(a.map((n) => n.userId)).not.toContain(CLIENT);
+  });
+
+  it('عضوِ تیم که مستقیم اضافه شد ثبت می‌شود، بیرون نمی‌رود', async () => {
+    await db.delete(telegramGroupMembers);
+    await handleUpdate(joined({ id: C.member }));
+    expect(method('banChatMember')).toHaveLength(0);
+    const rows = await db.select().from(telegramGroupMembers).where(eq(telegramGroupMembers.projectId, P));
+    expect(rows.map((r) => r.userId)).toEqual([MEMBER]);
+  });
+
+  it('رباتِ دیگر و سازندهٔ گروه بیرون نمی‌روند ولی مدیر خبردار می‌شود؛ رفتن فراموش می‌شود', async () => {
+    await handleUpdate(joined({ id: 555, is_bot: true }));
+    await handleUpdate(joined({ id: 556 }, 'creator'));
+    expect(method('banChatMember')).toHaveLength(0);
+    expect((await alerts()).length).toBeGreaterThan(0);
+    await handleUpdate(joined({ id: C.member }, 'left'));
+    expect(await db.select().from(telegramGroupMembers).where(eq(telegramGroupMembers.userId, MEMBER))).toHaveLength(0);
+  });
+
+  it('حسابِ قفل‌شده از گروه بیرون می‌رود — با همهٔ شناسه‌های تلگرامیِ ثبت‌شده‌اش، حتی پس از قطعِ تلگرام', async () => {
+    await db.insert(telegramGroupMembers).values([
+      { projectId: P, telegramUserId: C.member, userId: MEMBER },
+      { projectId: P, telegramUserId: 8800001, userId: MEMBER },
+    ]).onConflictDoNothing();
+    // قطعِ همهٔ دسترسی‌ها شناسهٔ تلگرام را پاک می‌کند؛ ثبتِ ورود هنوز می‌داند چه کسی آنجاست.
+    await db.update(users).set({ memberState: 'locked', telegramChatId: '' }).where(eq(users.id, MEMBER));
+    try {
+      await syncUserGroups(MEMBER);
+      expect(method('banChatMember').map((c) => c.body.user_id).sort()).toEqual([C.member, 8800001].sort());
+      expect(await db.select().from(telegramGroupMembers).where(eq(telegramGroupMembers.userId, MEMBER))).toHaveLength(0);
+    } finally {
+      await db.update(users).set({ memberState: 'active', telegramChatId: String(C.member) }).where(eq(users.id, MEMBER));
+    }
+  });
+
+  it('بیرون‌کردنِ ناموفق به مدیر خبر داده می‌شود', async () => {
+    await db.insert(telegramGroupMembers).values({ projectId: P, telegramUserId: 8800002, userId: MEMBER }).onConflictDoNothing();
+    await db.update(users).set({ memberState: 'locked' }).where(eq(users.id, MEMBER));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const m = url.split('/').at(-1)!;
+      calls.push({ method: m, body: {} });
+      return Response.json(m === 'banChatMember' ? { ok: false, description: 'not enough rights' } : { ok: true, result: {} });
+    }));
+    try {
+      await syncUserGroups(MEMBER);
+      expect((await alerts()).map((n) => n.userId)).toContain(OWNER);
+      // ثبت می‌ماند تا دفعهٔ بعد دوباره تلاش شود.
+      expect(await db.select().from(telegramGroupMembers).where(eq(telegramGroupMembers.telegramUserId, 8800002))).toHaveLength(1);
+    } finally {
+      await db.update(users).set({ memberState: 'active' }).where(eq(users.id, MEMBER));
+      await db.delete(telegramGroupMembers).where(eq(telegramGroupMembers.telegramUserId, 8800002));
+    }
+  });
+
+  it('ربات از مدیری کنار رفت ← لینک کنار، پستِ پروژه می‌ایستد، مدیر خبردار', async () => {
+    await handleUpdate({ update_id: nextId++, my_chat_member: { chat: { id: GROUP, type: 'group' }, new_chat_member: { status: 'member' } } });
+    const [row] = await db.select().from(projects).where(eq(projects.id, P));
+    expect(row!.telegramGroupId).toBe(String(GROUP));
+    expect(row!.telegramGroupInvite).toBe('');
+    expect((await alerts()).map((n) => n.userId)).toContain(OWNER);
+    calls = [];
+    await announceComment(P, MEMBER, 'سلام');
+    expect(method('sendMessage').filter((c) => c.body.chat_id === String(GROUP))).toHaveLength(0);
   });
 });
