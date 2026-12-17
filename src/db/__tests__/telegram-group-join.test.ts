@@ -35,7 +35,7 @@ const groupMsg = (text: string, from = C.owner, chat = GROUP): TgUpdate =>
   ({ update_id: nextId++, message: { message_id: nextId, text, chat: { id: chat, type: 'group' }, from: { id: from } } });
 
 beforeAll(async () => {
-  await sql`truncate table notifications, project_clients, project_members, projects, user_roles, tags, audit_log, users restart identity cascade`;
+  await sql`truncate table telegram_seen, notifications, project_clients, project_members, projects, user_roles, tags, audit_log, users restart identity cascade`;
   const u = await db.insert(users).values([
     { email: 'own@g', name: 'مالک', telegramChatId: String(C.owner) },
     { email: 'mem@g', name: 'عضو', telegramChatId: String(C.member) },
