@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  hasMoneyActivity,
   paidDisplay,
   paymentStatus, remaining, summarizeProject, rowValueIn, contractBalance, teamSummary,
   outstandingTotal, requestableAmount, assertRequestAllowed,
@@ -20,6 +21,7 @@ describe('R-TEAM-02 — وضعیتِ سه‌حالته با اپسیلون', () 
   it('بدونِ پرداخت', () => expect(paymentStatus('0', '1000')).toBe('unpaid'));
   it('پرداختِ ناقص', () => expect(paymentStatus('400', '1000')).toBe('partial'));
   it('پرداختِ کامل', () => expect(paymentStatus('1000', '1000')).toBe('paid'));
+  it('توافقِ صفر با پرداخت = تسویه، نه جزئی', () => expect(paymentStatus('50', '0')).toBe('paid'));
 
   it('⚠️ جمعِ اعشاری نباید مانعِ «تمام‌شدن» شود', () => {
     // سه پرداختِ ۳۳.۳۳۳ در برابرِ ۱۰۰
@@ -280,5 +282,16 @@ describe('۲.۶۶.۱ — مبلغِ نمایشی با ارزِ خودش', () => 
   it('⚠️ عددِ تسویه بی ارزِ تسویه حساب نمی‌شود (همان قاعدهٔ rowValueIn)', () => {
     expect(paidDisplay({ amount: '100', currencyId: irt, currencyCode: 'IRT', amountSettled: '5', settledCurrencyId: null }))
       .toEqual({ amount: '100', currencyCode: 'IRT', original: null });
+  });
+});
+
+describe('hasMoneyActivity — پروژه در «دریافتی‌های شما» (۳.۲۸.۰)', () => {
+  const empty = { agreed: '0.00', paid: '0.00', units: [], payouts: [], requests: [] };
+  it('عضویتِ صفر بی هیچ ردیفی نمی‌آید', () => expect(hasMoneyActivity(empty)).toBe(false));
+  it('توافق، پرداخت، کارکرد یا درخواست ← می‌آید', () => {
+    expect(hasMoneyActivity({ ...empty, agreed: '10' })).toBe(true);
+    expect(hasMoneyActivity({ ...empty, paid: '5' })).toBe(true);
+    expect(hasMoneyActivity({ ...empty, units: [{}] })).toBe(true);
+    expect(hasMoneyActivity({ ...empty, requests: [{}] })).toBe(true);
   });
 });

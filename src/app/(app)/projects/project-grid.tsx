@@ -119,7 +119,8 @@ export function ProjectGrid({
       {/* دکمهٔ «پروژهٔ جدید» به نوارِ بالا می‌رود (۲.۳۸.۰، `PageHeader` ِ صفحهٔ منو). */}
       <PageHeader title={header.title} description={header.description} actions={header.actions} />
 
-      {!searching && relations.length > 1 && (
+      {/* ⚠️ با یک رابطه هم وقتی فهرست چیزِ بیشتری دارد (مدیر همه را می‌بیند) — وگرنه «همه» و تنها بخش یکی‌اند. */}
+      {!searching && (relations.length > 1 || (relations.length === 1 && relations[0]!.count < projects.length)) && (
         <div className="overflow-x-auto overflow-y-hidden" data-tour="projects-relations">
           <Tabs value={relation} onValueChange={(v) => selectRelation(v as typeof relation)}>
             <TabsList variant="line" className="w-max">

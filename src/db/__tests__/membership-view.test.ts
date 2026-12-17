@@ -108,6 +108,13 @@ describe('فهرستِ پروژه‌ها', () => {
     expect(rows).toHaveLength(2);
   });
 
+  it('بینندهٔ مجوزی هم «رابطهٔ من» را می‌گیرد — بخشِ «پروژه‌های شما» (۳.۲۸.۰)', async () => {
+    const rows = await listProjects(actor({ id: sara, roles: ['member'], permissions: ['projects.view'] }));
+    expect(rows).toHaveLength(2);
+    const mine = rows.filter((r) => r.relations?.includes('member')).map((r) => r.title);
+    expect(mine).toEqual(['آلفا']);
+  });
+
   /**
    * ⚠️ چیپ‌های کارت هم باید ماسکِ نام بخورند.
    *

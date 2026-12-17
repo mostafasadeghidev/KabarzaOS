@@ -7,7 +7,7 @@ import { membershipProjectIds } from '@/server/projects/authority';
 import { rateSource } from '@/server/finance/service';
 import { unitPaidOf, unitRemaining } from '@/domain/team-money/unit-installments';
 import {
-  contractBalance, paidDisplay, paymentStatus, rowValueIn, summarizeProject, type PaymentStatus,
+  contractBalance, hasMoneyActivity, paidDisplay, paymentStatus, rowValueIn, summarizeProject, type PaymentStatus,
 } from '@/domain/team-money/payments';
 import type { Actor } from '@/domain/access/permissions';
 import { isUnitMember } from '@/domain/projects/pay-type';
@@ -328,7 +328,9 @@ export async function getMyMoney(actor: Actor) {
           createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
         })),
     };
-  });
+  })
+    // ⚠️ پروژه‌ای که برای این عضو هیچ مبلغی ندارد (عضویتِ صفر، بی پرداخت/کارکرد/درخواست) نمی‌آید (۳.۲۸.۰).
+    .filter(hasMoneyActivity);
 
   /* ---------------- بخشِ کارفرما ---------------- */
 

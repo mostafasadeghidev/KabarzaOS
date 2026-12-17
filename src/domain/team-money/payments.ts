@@ -32,8 +32,22 @@ export function paymentStatus(paid: string, totalDue: string): PaymentStatus {
   const p = num(paid);
   const due = num(totalDue);
   if (p <= 0) return 'unpaid';
-  if (due > 0 && p + EPSILON >= due) return 'paid';
+  // ⚠️ توافقِ صفر + پرداخت = تسویه (۳.۲۸.۰)؛ پیش از این «جزئی» می‌ماند، با ماندهٔ صفر.
+  if (due <= 0 || p + EPSILON >= due) return 'paid';
   return 'partial';
+}
+
+/**
+ * آیا این پروژه در «دریافتی‌های شما» جایی دارد (۳.۲۸.۰)؟ عضوی که با مبلغِ صفر
+ * عضوِ پروژه است (مثلاً مدیر) و هیچ پرداخت، کارکرد یا درخواستی ندارد، چیزی
+ * برای دیدن ندارد — پیش از این با «۰ از ۰» و برچسبِ «پرداخت‌نشده» می‌آمد.
+ */
+export function hasMoneyActivity(row: {
+  agreed: string | number; paid: string | number;
+  units: readonly unknown[]; payouts: readonly unknown[]; requests: readonly unknown[];
+}): boolean {
+  return num(String(row.agreed)) > 0 || num(String(row.paid)) > 0
+    || row.units.length > 0 || row.payouts.length > 0 || row.requests.length > 0;
 }
 
 /** R-TEAM-03 — باقی‌مانده هیچ‌وقت منفی نیست (اضافه‌پرداخت ≠ طلبِ منفی). */

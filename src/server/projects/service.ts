@@ -75,7 +75,19 @@ import { getSystemConfig } from '@/server/settings/system-service';
 /** فهرستِ پروژه‌ها — فقط scopeهایی که بازیگر اجازه دارد. */
 export async function listProjects(actor: Actor): Promise<VisibleProjectRow[]> {
   if (canViewSection(actor, 'projects')) {
-    return maskLinks(actor, await maskNames(actor, await maskPrices(actor, await repo.listProjects(visibleScopes(actor)))));
+    /**
+     * ⚠️ مدیرِ سراسری هم رابطه‌هایش را می‌گیرد (۳.۲۸.۰): بی آن فهرستش همهٔ پروژه‌ها
+     * بود و بخشِ «پروژه‌های شما» هرگز نمی‌آمد — همکارِ مدیر پروژه‌هایی را که خودش
+     * عضوشان است لای بقیه پیدا نمی‌کرد.
+     */
+    const [rows, asMember, asClient, managed] = await Promise.all([
+      repo.listProjects(visibleScopes(actor)),
+      membershipProjectIds(actor.id, ['member', 'tender']),
+      membershipProjectIds(actor.id, ['client']),
+      managedOfficeProjectIds(actor.id),
+    ]);
+    const masked = maskLinks(actor, await maskNames(actor, await maskPrices(actor, rows)));
+    return withRelations(masked, asMember, asClient, managed);
   }
   /**
    * مسیرِ عضویتی — پورتِ «پروژه‌های من» ِ نسخهٔ قبلی: عضو/کارفرما فقط
@@ -95,12 +107,20 @@ export async function listProjects(actor: Actor): Promise<VisibleProjectRow[]> {
    * («پروژه‌های شما / به‌عنوان کارفرما / دفاترِ تحتِ مدیریت»). پیش از این
    * همه در یک شبکه بودند و معلوم نبود کدام پروژه با کدام نقش آمده.
    */
+  return withRelations(rows, asMember, asClient, managed);
+}
+
+/** رابطهٔ من با هر پروژه — مشترکِ مسیرِ مدیر و مسیرِ عضویتی. */
+function withRelations<T extends { id: number }>(
+  rows: T[], asMember: number[], asClient: number[], managed: number[],
+): Array<T & { relations: RelationKey[] }> {
+  const m = new Set(asMember), c = new Set(asClient), o = new Set(managed);
   return rows.map((r) => ({
     ...r,
     relations: ([
-      asMember.includes(r.id) && 'member',
-      asClient.includes(r.id) && 'client',
-      managed.includes(r.id) && 'managed',
+      m.has(r.id) && 'member',
+      c.has(r.id) && 'client',
+      o.has(r.id) && 'managed',
     ] as const).filter((k): k is RelationKey => k !== false),
   }));
 }
