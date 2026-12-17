@@ -2,6 +2,49 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.27.0] - 2026-12-17
+
+Telegram bot and AI assistant audit: membership leaks, confirmation gaps, data exposure and resource limits. Migration 0090.
+
+### Security — Telegram groups
+- **Departed members are removed from project groups.** Locking, offboarding, deleting or changing a person's offices now removes them from every project Telegram group they no longer have the right to see. Before, only changes to a project's own team did this, and a dismissed member kept reading the team chat. The bot now records every Telegram id it admits (`telegram_group_members`), so removal still works after the person's Telegram link was cleared.
+- **People who join without the bot's link are checked.** The bot now receives `chat_member` updates: anyone outside the project team who is added directly by a human admin, or joins through another link, is removed and the project managers get a notification. Other bots and the group creator are not removed, but managers are told. The bot cannot see people who were already in the group before it was connected; the connect message says so.
+- **Group link hardening:** the "add bot to group" link expires after 30 minutes, only an active manager of that project (with their linked Telegram) can use it, a group already linked to another project is refused, and project managers are notified when a group is connected.
+- **Bot loses admin rights:** the invite link is dropped, project posts to the group stop, the group and the project managers are told why.
+- The decline message for a refused join request no longer names the project.
+
+### Security — Telegram account link
+- Opening the personal connect link now shows the account name and a masked email with "Yes, connect" / "No" before linking. Before, someone could send their own connect link to a colleague and one tap of Start tied the colleague's Telegram to their account.
+- The profile "check connection" button only accepts private chats and has a timeout.
+- Unique indexes on a project's Telegram group and on a user's Telegram chat (created only if the data has no duplicates).
+
+### Security — AI assistant
+- **Confirmations show everything that will happen.** Multi-action confirmations list every argument of every action (description, assignee, due date, attachments), and published text (comments, descriptions, notes) is shown in full instead of being cut at 300 characters.
+- **Activity log:** bot and MCP calls store ids, numbers, dates and short choices only; free text is replaced by its length, so private messages and client-hidden comments no longer sit in the activity log.
+- **Review items from video:** the scene frame is attached only when the model names it in `attach`, which is shown in the confirmation; review items with an attachment are hidden from the client by default.
+- **Partial edits:** `update_review`, `update_person` and `access_register save_service` change only the fields sent. Before, "change the title" wiped the notes, video link, roles, audience and client visibility of a review; editing a person wiped their role tags, offices, username and private access; editing a service wiped its download link, guide and subscription link.
+- At most 8 read tools per step and 24 per request.
+- Provider error details are shown only in private chat, not to the whole group.
+- When someone replies in a group to another person's photo, voice or video, the group is told that media goes to the asker's AI provider.
+- Photo metadata (GPS, device) is removed before an image goes to the AI provider or is attached.
+- New system setting "AI assistant in the bot" (on by default). Off: the bot works with buttons and commands only and nothing is sent to an AI provider. The profile AI panel now explains what data is shared with the provider.
+- Evening report only lists done tasks of projects the user can still see.
+- Double taps on project choice and file buttons no longer run the action twice.
+- Stale access-register tool descriptions corrected.
+
+### Fixed — media limits
+- The message rate limit is checked before a photo, voice or video is downloaded and processed.
+- Video processing runs in a queue: at most two jobs on the server and one per user, with a "queued" message; ffmpeg is limited to two threads and ten minutes.
+- Signed Loom URLs are redacted from ffmpeg error logs.
+- Media kept in a conversation's memory is capped at 25 MB.
+
+### Fixed — mini app and updates
+- Telegram mini-app sign-in data is valid for 10 minutes instead of an hour and can sign in only once; reloading the mini app keeps an existing session of the same user.
+- Telegram update de-duplication is stored in the database (`telegram_seen`, 24 hours), so a restart or a second app instance no longer runs the same button twice.
+
+### Fixed — Telegram copies of messages
+- Deleting a group message or a whole conversation also deletes its Telegram notifications (Telegram allows this for 48 hours); editing a message updates the Telegram copy.
+
 ## [3.26.1] - 2026-12-15
 
 ### Fixed
