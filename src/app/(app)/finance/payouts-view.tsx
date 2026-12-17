@@ -51,6 +51,7 @@ import { Amount, useAmountsMasked } from '@/components/amount-privacy';
 import { Lightbox } from '@/components/lightbox';
 import { ReceiptThumb } from './ledger-detail';
 import type { ReceiptView } from './ledger-view';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 export interface RequestRow {
   id: number;
@@ -421,7 +422,7 @@ export function PayoutsView({
                     <TableCell>
                       <UserName userId={r.userId} name={r.userName ?? '—'} size="sm" />
                       {/* یادداشتِ خودِ عضو روی درخواست — پورتِ ستونِ «توضیح». */}
-                      {r.note && <span className="block text-xs text-muted-foreground">{r.note}</span>}
+                      {r.note && <span className="block text-xs text-muted-foreground">{localizeProjectTag(r.note, t)}</span>}
                     </TableCell>
                     <TableCell>{r.projectTitle ?? '—'}</TableCell>
                     <TableNumericCell><Amount>{formatIn(r.amount, r.currencyCode)} {r.currencyCode ?? ''}</Amount></TableNumericCell>
@@ -577,7 +578,7 @@ export function PayoutsView({
                 <TableCell><UserName userId={p.userId} name={p.userName ?? '—'} size="sm" /></TableCell>
                 <TableCell>{t(PAY_DIRECTION_LABELS[p.direction] ?? p.direction)}</TableCell>
                 <TableNumericCell><Amount>{formatIn(p.amount, p.currencyCode)} {p.currencyCode ?? ''}</Amount></TableNumericCell>
-                <TableCell className="text-muted-foreground">{p.note || '—'}</TableCell>
+                <TableCell className="text-muted-foreground">{localizeProjectTag(p.note ?? '', t) || '—'}</TableCell>
                 <TableCell>
                   {p.receiptId ? (
                     <a href={`/api/files/${p.receiptId}`} target="_blank" rel="noopener noreferrer" className="underline" onClick={(e) => e.stopPropagation()}>

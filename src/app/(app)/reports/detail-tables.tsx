@@ -11,6 +11,7 @@ import {
 import { TablePager, TableSearch, useTableView } from '@/components/ui/table-search';
 import { useT } from '@/i18n/client';
 import { Hint } from '@/components/ui/tooltip';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 /**
  * جدول‌های ریزِ عضو/کارفرما در گزارش‌ها — پورتِ `member-detail.php` /
@@ -65,7 +66,7 @@ function Lines({ lines, showNote }: { lines: PaymentLine[]; showNote: boolean })
                 <span dir="ltr" className="num block whitespace-nowrap text-end text-[11px] opacity-80">= {formatIn(l.settledAmount, l.settledCode)} {l.settledCode}</span>
               )}
             </TableCell>
-            {showNote && <TableCell className="text-muted-foreground">{l.note || '—'}</TableCell>}
+            {showNote && <TableCell className="text-muted-foreground">{localizeProjectTag(l.note ?? '', t) || '—'}</TableCell>}
             <TableCell className="text-muted-foreground">
               {(l.receiptIds?.length ?? 0) > 0
                 ? <a href={`/api/files/${l.receiptIds![0]}`} target="_blank" rel="noopener noreferrer" className="underline">{t("مشاهده")}</a>

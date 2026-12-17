@@ -20,6 +20,7 @@ import { Section } from '@/components/page-shell';
 import { Button } from '@/components/ui/button';
 import { Amount } from '@/components/amount-privacy';
 import { PaidAmount } from '@/components/paid-amount';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 /** برچسبِ وضعیتِ پرداخت — همان سه حالتِ `Payments::status_label`. */
 const STATUS_LABEL: Record<string, string> = {
@@ -81,7 +82,7 @@ function PaymentLines({
                 {l.counted ? money(l.counted, currencyCode) : '—'}
               </TableNumericCell>
             )}
-            <TableCell>{l.note || '—'}</TableCell>
+            <TableCell>{localizeProjectTag(l.note ?? '', t) || '—'}</TableCell>
             <TableCell>
               {l.receiptId ? (
                 <a
@@ -399,7 +400,7 @@ export function MyMoneyView({
                       {money(l.amount, l.currencyCode)}
                     </TableNumericCell>
                     <TableCell>
-                      <span dir="auto">{[l.recurringTitle, l.projectTitle, l.note].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' — ') || '—'}</span>
+                      <span dir="auto">{[l.recurringTitle, l.projectTitle, l.note && localizeProjectTag(l.note, t)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(' — ') || '—'}</span>
                       {l.dueDate && <>{' '}<span className="ms-1 text-xs text-muted-foreground">{t('موعد: {date}', { date: l.dueDate })}</span></>}
                     </TableCell>
                   </TableRow>

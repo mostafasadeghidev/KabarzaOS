@@ -105,6 +105,20 @@ export function projectNoteTag(projectTitle: string): string {
 }
 
 /**
+ * برچسبِ «بابت پروژه:» به زبانِ پنلِ **بیننده** — فقط هنگامِ نمایش.
+ *
+ * ⚠️ متنِ ذخیره‌شده عمداً فارسی می‌ماند: `paymentNote` و `userNoteOf` با همین
+ * عبارتِ ثابت تشخیص می‌دهند برچسب از قبل هست یا نه. پس ترجمه فقط در نمایش است
+ * و ردیف‌های قدیمی هم بی‌هیچ تغییرِ داده‌ای درست دیده می‌شوند. نامِ پروژه و
+ * یادداشتِ کاربر دست نمی‌خورند.
+ */
+export function localizeProjectTag(text: string, t: (key: string) => string): string {
+  if (!text.includes(PROJECT_TAG)) return text;
+  const label = t('بابت پروژه:');
+  return label === PROJECT_TAG ? text : text.split(PROJECT_TAG).join(label);
+}
+
+/**
  * یادداشتِ کاربر بی‌برچسبِ خودکار (۲.۲۹.۰) — فرمِ ویرایش برچسب را جدا و ثابت نشان
  * می‌دهد؛ اگر در خانهٔ متن هم می‌ماند دوبار دیده می‌شد. فقط برچسبِ **انتهای** متن
  * (« — بابت پروژه: …») برداشته می‌شود؛ ذخیره دوباره همان را می‌چسباند.

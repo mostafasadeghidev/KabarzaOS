@@ -44,6 +44,10 @@ Telegram bot and AI assistant audit: membership leaks, confirmation gaps, data e
 
 ### Fixed — Telegram copies of messages
 - Deleting a group message or a whole conversation also deletes its Telegram notifications (Telegram allows this for 48 hours); editing a message updates the Telegram copy.
+## [3.26.2] - 2026-12-16
+
+### Fixed
+- **"For project: …" note follows the viewer's language:** the automatic project tag on payment notes was always shown in Persian, even in an English, German, Arabic or Kurdish panel. The stored text stays Persian (it is the marker `paymentNote`/`userNoteOf` use to detect the tag), and only the label is translated when shown: ledger, payouts, my money, project money tab, reports, the offboarded view and the live preview in the payment form. Old rows are fixed without any data change; user notes and project names are untouched.
 
 ## [3.26.1] - 2026-12-15
 

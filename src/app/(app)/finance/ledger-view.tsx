@@ -45,6 +45,7 @@ import { StatCard } from '@/components/stat-card';
 import { FileInput } from '@/components/ui/file-input';
 import { Hint } from '@/components/ui/tooltip';
 import { Amount } from '@/components/amount-privacy';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 /** یک حساب — همان شکلی که `listAccounts` برمی‌گرداند. */
 export interface AccountOption {
@@ -415,7 +416,7 @@ export function LedgerView({
                     ))}
                   </span>
                 </TableCell>
-                <TableCell>{e.description || '—'}</TableCell>
+                <TableCell>{localizeProjectTag(e.description, t) || '—'}</TableCell>
                 {/* پورتِ `amount_html`/`amount_color`: علامت و رنگ جهت را می‌گویند. */}
                 <TableNumericCell className={e.direction === 'in' ? 'text-emerald-700 dark:text-emerald-500' : 'text-destructive'}>
                   <Amount>{e.direction === 'in' ? '+' : '−'}{formatIn(e.amountAccount, currencyCode)}</Amount>
