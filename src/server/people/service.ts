@@ -409,6 +409,21 @@ export async function updatePerson(actor: Actor, userId: number, input: PersonIn
 }
 
 /**
+ * وضعِ فعلیِ فرد به شکلِ `PersonInput` — برای ویرایشِ جزئی از دستیار (۳.۲۷.۰): فیلدی که
+ * نیامده همین مقدار را نگه می‌دارد. ⚠️ گارد ندارد؛ فقط پیش از `updatePerson` (که خودش
+ * می‌سنجد) و بی برگرداندن به کاربر صدا زده شود.
+ */
+export async function currentPersonInput(userId: number): Promise<PersonInput | null> {
+  const person = await repo.getPerson(userId);
+  if (!person) return null;
+  const rel = await relationsOf(userId);
+  return {
+    name: person.name, email: person.email, phone: person.phone ?? '', username: person.username ?? '',
+    tagIds: rel.tagIds, officeIds: rel.officeIds, managedOfficeIds: rel.managedOfficeIds, privateAccess: person.privateAccess,
+  };
+}
+
+/**
  * نقش‌ها و دفترهای فعلیِ فرد — همان شکلِ فیلدهای فرم.
  *
  * ⚠️ این‌ها در جدول‌های جدا (`tag_relations`, `user_offices`) هستند، نه در ردیفِ

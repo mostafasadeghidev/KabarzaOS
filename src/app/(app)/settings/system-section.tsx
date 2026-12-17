@@ -323,6 +323,15 @@ export function SystemSection({ config, health, bucket, isOwner, version }: {
 
       {/* ۲.۳۵.۰ — سقف‌های دستیارِ تلگرام؛ هزینه با کلیدِ هوشِ مصنوعیِ خودِ هر کاربر است. */}
       <Panel title={t("دستیارِ تلگرام")}>
+        <div className="grid gap-1">
+          <label className="flex items-center gap-1.5 text-sm">
+            <Switch name="aiBotEnabled" defaultChecked={config.aiBotEnabled} />
+            {tr("دستیارِ هوشِ مصنوعی در ربات")}
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {tr("هر پیام، ویس، عکس یا ویدیویی که به دستیار داده شود — در گروه، رسانهٔ دیگران هم — به ارائه‌دهنده‌ای می‌رود که هر کاربر خودش در پروفایل وصل کرده است. خاموش: ربات فقط با دکمه‌ها و دستورها کار می‌کند و چیزی بیرون نمی‌رود.")}
+          </p>
+        </div>
         <div data-tour="settings-system-ai" className="grid gap-3 sm:grid-cols-3">
           <Field>
             <FieldLabel htmlFor="s-ai-voice">{t("سقفِ ویسِ خودِ کاربر")}</FieldLabel>

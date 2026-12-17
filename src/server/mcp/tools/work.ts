@@ -6,7 +6,7 @@ import { parseInZone } from '@/i18n/datetime';
 import {
   addTaskNote, applyQa, claimTask, getTaskDetail, referTask, toggleCommentStatus, toggleQaItem, updateTask,
 } from '@/server/projects/service';
-import { addReviewItem, createReview, getReview, updateReview } from '@/server/projects/reviews';
+import { addReviewItem, createReview, getReview, updateReview, type ReviewInput } from '@/server/projects/reviews';
 import { createProjectGroup, createChannel, reply, setThreadMuted } from '@/server/messaging/service';
 import { markAllRead, markRead } from '@/server/notifications/service';
 import { createMeeting, updateMeeting, listMeetings } from '@/server/meetings/service';
@@ -142,14 +142,33 @@ export function registerWork(kit: Kit) {
     return { created: true, reviewId: id };
   }));
 
+  /**
+   * ⚠️ ویرایشِ جزئی (۳.۲۷.۰، ممیزیِ ربات): فقط فیلدهایی که آمده‌اند عوض می‌شوند. پیش از این
+   * هر فیلدِ نیامده پیش‌فرض می‌گرفت — «فقط عنوان را عوض کن» یادداشت، لینک، نقش‌ها و افرادِ
+   * مخاطب را پاک می‌کرد و بازبینیِ آشکار را برای کارفرما پنهان.
+   */
   server.registerTool('update_review', {
     title: 'Edit a review round',
-    description: 'Change a review\'s title, link, notes, roles or client visibility.',
-    inputSchema: { review_id: ID, ...reviewFields },
+    description: 'Change a review\'s title, link, notes, roles or client visibility. Send only the fields to change; the rest stay as they are.',
+    inputSchema: {
+      review_id: ID,
+      title: reviewFields.title.optional(),
+      video_url: z.string().max(1000).optional(),
+      source: z.enum(REVIEW_SOURCES).nullable().optional(),
+      notes: z.string().max(5000).optional(),
+      role_ids: z.array(ID).optional(),
+      client_visible: z.boolean().optional(),
+    },
   }, async (a) => write('update_review', a, async () => {
-    await getReview(actor, a.review_id);
+    const { review: cur } = await getReview(actor, a.review_id);
     await updateReview(actor, a.review_id, {
-      title: a.title, videoUrl: a.video_url, source: a.source, notes: a.notes, roleTagIds: a.role_ids, clientVisible: a.client_visible,
+      title: a.title ?? cur.title,
+      videoUrl: a.video_url ?? cur.videoUrl ?? '',
+      source: a.source !== undefined ? a.source : (cur.source as ReviewInput['source']),
+      notes: a.notes ?? cur.notes,
+      roleTagIds: a.role_ids ?? cur.roles.map((r) => r.id),
+      userIds: cur.people.map((p) => p.id),
+      clientVisible: a.client_visible ?? cur.clientVisible,
     });
     return { updated: true };
   }));
@@ -163,16 +182,24 @@ export function registerWork(kit: Kit) {
       assignee_user_id: ID.nullable().default(null), role_ids: z.array(ID).default([]),
       due_date: DATE.nullable().default(null),
       start_seconds: z.number().int().min(0).nullable().default(null), end_seconds: z.number().int().min(0).nullable().default(null),
-      area: z.string().max(100).default(''), client_hidden: z.boolean().default(false),
-      // فقط در تلگرام با رسانه (۲.۳۴.۰): بی `attach`، عکسِ صحنهٔ همان ثانیه خودکار.
+      area: z.string().max(100).default(''),
+      client_hidden: z.boolean().optional().describe('Hide this item from the client. Defaults to true when media is attached, false otherwise.'),
+      // فقط در تلگرام با رسانه (۲.۳۴.۰).
       ...(kit.session.media ? { attach: ATTACH } : {}),
     },
   }, async (a) => write('add_review_item', a, async () => {
-    const media = kit.session.media?.((a as { attach?: string[] }).attach ?? [], { start: a.start_seconds }) ?? [];
+    /**
+     * ⚠️ ۳.۲۷.۰ (ممیزیِ ربات): پیوست فقط با شناسهٔ صریح در `attach` — همان که در تأیید دیده
+     * می‌شود. پیش از این بی `attach` عکسِ صحنهٔ همان ثانیه خودکار و نادیده پیوست می‌شد، و
+     * چون موردِ بازبینی پیش‌فرض برای کارفرما آشکار بود، صحنه‌ای از ویدیوی داخلیِ تیم به
+     * دستِ کارفرما می‌رسید. با پیوست، پیش‌فرض «پنهان از کارفرما» است.
+     */
+    const ids = (a as { attach?: string[] }).attach ?? [];
+    const media = ids.length > 0 ? kit.session.media?.(ids) ?? [] : [];
     const { taskId: id } = await addReviewItem(actor, a.review_id, {
       title: a.title, description: a.description, statusTagId: a.status_id, priorityTagId: a.priority_id,
       assignedTo: a.assignee_user_id, dueDate: a.due_date, isPrivate: false, roleTagIds: a.role_ids,
-      start: a.start_seconds, end: a.end_seconds, area: a.area, clientHidden: a.client_hidden,
+      start: a.start_seconds, end: a.end_seconds, area: a.area, clientHidden: a.client_hidden ?? media.length > 0,
     }, media);
     return { created: true, taskId: id, ...(media.length > 0 ? { attached: media.map((m) => m.name) } : {}) };
   }));

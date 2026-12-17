@@ -109,7 +109,7 @@ export interface TokenSession {
    * ویدیو. فقط وقتی هست، تسک و موردِ بازبینی فیلدِ `attach` می‌گیرند. `start`: ثانیهٔ
    * موردِ بازبینی — بی `attach`، عکسِ نزدیک‌ترین صحنه به همان لحظه.
    */
-  media?: (ids: readonly string[], hint?: { start?: number | null }) => UploadBlob[];
+  media?: (ids: readonly string[]) => UploadBlob[];
 }
 
 /** شمارندهٔ درخواست‌ها به‌ازای هر کلید — در حافظهٔ همین فرایند. */

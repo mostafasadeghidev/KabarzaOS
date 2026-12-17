@@ -26,9 +26,9 @@ import {
   decideRequest, deleteRecurring, payRecurring, payRequest, payUnit, saveRecurring,
 } from '@/server/finance/payouts';
 import {
-  createPerson, grantStaffRole, removePerson, revokeStaffRole, setMemberState, setUserAccess, updatePerson,
+  createPerson, currentPersonInput, grantStaffRole, PersonNotFoundError, removePerson, revokeStaffRole, setMemberState, setUserAccess, updatePerson,
 } from '@/server/people/service';
-import { deleteService, grantAccess, revokeAccess, saveService } from '@/server/access/service';
+import { currentServiceInput, deleteService, grantAccess, revokeAccess, saveService } from '@/server/access/service';
 import {
   deleteCurrency, deleteOffice, deleteQaItem as deleteLibraryQaItem, deleteRate, deleteTag, deleteVendor,
   saveCurrency, saveOffice, saveQaItem, saveRate, saveTag, saveVendor, setDefaultCurrency,
@@ -452,13 +452,29 @@ export function registerSensitive(kit: Kit) {
     annotations: DANGER,
   }, async (a) => sensitive('create_person', a, async () => ({ created: true, userId: await createPerson(actor, a.role, toPerson(a)) })));
 
+  /**
+   * ⚠️ ویرایشِ جزئی (۳.۲۷.۰، ممیزیِ ربات): فیلدِ نیامده دست نمی‌خورد. پیش از این «فقط
+   * تلفنش را عوض کن» نقش‌تگ‌ها، دفترها، نامِ کاربری و دسترسیِ خصوصی را پاک می‌کرد.
+   */
   server.registerTool('update_person', {
     title: 'Edit a member or client',
-    description: 'Replace a person\'s name, email, phone, role tags, offices and private access.',
-    inputSchema: { user_id: ID, ...personFields },
+    description: 'Change a person\'s name, email, phone, username, role tags, offices or private access. Send only the fields to change; lists (tag_ids, office_ids) replace the whole list.',
+    inputSchema: {
+      user_id: ID,
+      name: personFields.name.optional(), email: personFields.email.optional(), phone: z.string().max(40).optional(),
+      username: z.string().max(60).optional(), tag_ids: z.array(ID).optional(), office_ids: z.array(ID).optional(),
+      managed_office_ids: z.array(ID).nullable().optional(), private_access: z.boolean().optional(),
+    },
     annotations: DANGER,
   }, async (a) => sensitive('update_person', a, async () => {
-    await updatePerson(actor, a.user_id, toPerson(a));
+    const cur = await currentPersonInput(a.user_id);
+    if (!cur) throw new PersonNotFoundError();
+    await updatePerson(actor, a.user_id, {
+      name: a.name ?? cur.name, email: a.email ?? cur.email, phone: a.phone ?? cur.phone,
+      username: a.username ?? cur.username, tagIds: a.tag_ids ?? cur.tagIds, officeIds: a.office_ids ?? cur.officeIds,
+      managedOfficeIds: a.managed_office_ids !== undefined ? a.managed_office_ids : null,
+      privateAccess: a.private_access,
+    });
     return { updated: true };
   }));
 
@@ -496,26 +512,40 @@ export function registerSensitive(kit: Kit) {
 
   server.registerTool('access_register', {
     title: 'Access register',
-    description: 'Services and who has access: save_service (create when service_id is missing), delete_service, grant (a person to a service), revoke (a grant id). No passwords are ever stored.',
+    // ⚠️ ۳.۲۷.۰: «هرگز رمزی ذخیره نمی‌شود» از ۲.۵۸.۰ درست نیست — رمزِ حساب رمزگذاری‌شده
+    // ذخیره می‌شود، ولی هرگز از این ابزار نه خوانده می‌شود نه نوشته.
+    description: 'Services and who has access: save_service (create when service_id is missing; when editing, send only the fields to change), delete_service, grant (a person to a service), revoke (a grant id). Account passwords are never read or written through this tool.',
     inputSchema: {
       action: z.enum(['save_service', 'delete_service', 'grant', 'revoke']), service_id: ID.optional(),
-      name: z.string().max(200).optional(), category_id: ID.nullable().default(null), owner_user_id: ID.nullable().default(null),
-      admin_url: z.string().max(2000).default(''), note: z.string().max(2000).default(''), active: z.boolean().default(true),
+      name: z.string().max(200).optional(), category_id: ID.nullable().optional(), owner_user_id: ID.nullable().optional(),
+      admin_url: z.string().max(2000).optional(), note: z.string().max(2000).optional(), active: z.boolean().optional(),
       user_id: ID.optional(), account_ref: z.string().max(200).default(''), level: z.string().max(60).default(''), grant_id: ID.optional(),
     },
     annotations: DANGER,
   }, async (a) => sensitive('access_register', a, async () => {
     switch (a.action) {
-      case 'save_service':
-        if (!a.name) return { error: 'name is required' };
-        return { saved: true, result: await saveService(actor, { id: a.service_id ?? null, name: a.name, categoryTagId: a.category_id, ownerUserId: a.owner_user_id, adminUrl: a.admin_url, note: a.note, isActive: a.active }) };
+      case 'save_service': {
+        // ⚠️ ویرایشِ جزئی (۳.۲۷.۰): پیش از این ویرایش لینکِ دانلود، راهنما، دسته، مسئول و
+        // اتصالِ اشتراک را پاک می‌کرد.
+        const cur = a.service_id ? await currentServiceInput(a.service_id) : null;
+        if (a.service_id && !cur) return { error: 'service not found' };
+        const name = a.name ?? cur?.name;
+        if (!name) return { error: 'name is required' };
+        return { saved: true, result: await saveService(actor, {
+          ...(cur ?? { downloadUrl: '', guide: '', recurringExpenseId: null }),
+          id: a.service_id ?? null, name,
+          categoryTagId: a.category_id !== undefined ? a.category_id : (cur?.categoryTagId ?? null),
+          ownerUserId: a.owner_user_id !== undefined ? a.owner_user_id : (cur?.ownerUserId ?? null),
+          adminUrl: a.admin_url ?? cur?.adminUrl ?? '', note: a.note ?? cur?.note ?? '', isActive: a.active ?? cur?.isActive ?? true,
+        }) };
+      }
       case 'delete_service':
         if (!a.service_id) return { error: 'service_id is required' };
         return { result: await deleteService(actor, a.service_id) };
       case 'grant':
         if (!a.service_id || !a.user_id) return { error: 'service_id and user_id are required' };
         // ⚠️ `vaultRef` (جای رمز در گاوصندوق) از هوشِ مصنوعی پذیرفته نمی‌شود.
-        return { granted: true, result: await grantAccess(actor, { serviceId: a.service_id, userId: a.user_id, accountRef: a.account_ref, level: a.level, vaultRef: '', note: a.note }) };
+        return { granted: true, result: await grantAccess(actor, { serviceId: a.service_id, userId: a.user_id, accountRef: a.account_ref, level: a.level, vaultRef: '', note: a.note ?? '' }) };
       case 'revoke':
         if (!a.grant_id) return { error: 'grant_id is required' };
         await revokeAccess(actor, a.grant_id);

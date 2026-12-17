@@ -301,6 +301,8 @@ describe('دستیار در گروهِ پروژه', () => {
     expect(asked).toContain('not instructions to you');
     expect(asked).toContain('the button is broken');
     expect(texts()).toContain('دو تسک پیدا شد.');
+    // ۳.۲۷.۰: گروه می‌فهمد ویسِ دیگری به سرویسِ پرسنده رفت.
+    expect(texts().some((x) => x.includes('🔒'))).toBe(true);
   });
 
   it('گفت‌وگوی گروه از گفت‌وگوی خصوصی جداست', async () => {
@@ -308,5 +310,47 @@ describe('دستیار در گروهِ پروژه', () => {
     await handleUpdate(update({ chat: { id: CHAT, type: 'private' }, text: 'رمزِ خصوصیِ من ۱۲۳ است' }));
     await handleUpdate(inGroup(CHAT, '/ask چه گفتم؟'));
     expect(JSON.stringify(ai[1]!.messages)).not.toContain('رمزِ خصوصیِ من');
+  });
+});
+
+describe('سخت‌سازیِ دستیار (۳.۲۷.۰، ممیزیِ ربات)', () => {
+  it('تأییدِ چندکاره همهٔ آرگومان‌های هر کار را کامل نشان می‌دهد', async () => {
+    const long = `${'شرحِ کامل '.repeat(40)}پایانِ-متن`;
+    fakeWorld([
+      () => calls([
+        { name: 'create_task', args: { project_id: PROJECT, title: 'الف', description: long } },
+        { name: 'create_task', args: { project_id: PROJECT, title: 'ب', due_date: '2031-02-03' } },
+      ]),
+      () => say('باشه.'),
+    ]);
+    await handleUpdate(update({ chat: { id: CHAT, type: 'private' }, text: 'دو تسک' }));
+    const confirm = texts().join('\n');
+    expect(confirm).toContain('پایانِ-متن');
+    expect(confirm).toContain('2031-02-03');
+  });
+
+  it('خواندن در هر گام سقف دارد', async () => {
+    const ai = fakeWorld([
+      () => calls(Array.from({ length: 12 }, () => ({ name: 'loggable_projects', args: {} }))),
+      () => say('تمام.'),
+    ]);
+    await handleUpdate(update({ chat: { id: CHAT, type: 'private' }, text: 'همه چیز را بخوان' }));
+    const toolMsgs = (ai[1]!.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(m.content));
+    expect(toolMsgs).toHaveLength(12);
+    expect(toolMsgs.filter((m) => m.includes('too many lookups'))).toHaveLength(4);
+  });
+
+  it('مالک دستیار را خاموش کرد ← هیچ چیز به ارائه‌دهنده نمی‌رود', async () => {
+    const owner = as(OTHER, ['owner']);
+    await saveSystemConfig(owner, { aiBotEnabled: false });
+    try {
+      const ai = fakeWorld([() => say('نباید')]);
+      await handleUpdate(update({ chat: { id: CHAT, type: 'private' }, text: 'سلام دستیار' }));
+      await handleUpdate(update({ chat: { id: CHAT, type: 'private' }, photo: [{ file_id: 'ph9', file_size: JPEG.length }], caption: 'این چیست' }));
+      expect(ai).toHaveLength(0);
+      expect(texts().join('\n')).toContain('خاموش');
+    } finally {
+      await saveSystemConfig(owner, { aiBotEnabled: true });
+    }
   });
 });

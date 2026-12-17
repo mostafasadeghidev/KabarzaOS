@@ -236,7 +236,7 @@ export function registerRead(kit: Kit) {
 
   server.registerTool('access_board', {
     title: 'Access register',
-    description: 'Who has access to which service/account (no passwords are ever stored).',
+    description: 'Who has access to which service/account (account passwords are never shown here).',
     annotations: RO,
   }, async () => j(() => accessBoard(actor)));
 

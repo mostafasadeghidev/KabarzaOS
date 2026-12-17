@@ -106,7 +106,29 @@ export async function run(fn: () => Promise<Json>) {
   }
 }
 
-async function logCall(session: TokenSession, tool: string, args: unknown, sensitive: boolean) {
+/**
+ * آرگومان‌ها برای «رویدادها» (۳.۲۷.۰، ممیزیِ ربات): شناسه، عدد، تاریخ و گزینه‌های کوتاه
+ * می‌مانند؛ متنِ آزاد (پیام، کامنت، توضیح) فقط با طولش. ⚠️ پیش از این متنِ کاملِ پیامِ خصوصی
+ * یا کامنتِ «پنهان از کارفرما» در ردیفی می‌ماند که هر کس رویدادهای آن کاربر را می‌دید می‌خواند.
+ * کلیدِ رازگونه (رمز، توکن، …) اصلاً نمی‌آید.
+ */
+const LOG_TEXT_MAX = 40;
+export function logArgs(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') {
+    return value.length > LOG_TEXT_MAX || /\s{1}\S+\s/.test(value) ? `‹${value.length}›` : value;
+  }
+  if (value === null || typeof value !== 'object' || depth > 4) return typeof value === 'object' ? '…' : value;
+  if (Array.isArray(value)) return value.slice(0, 20).map((v) => logArgs(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SECRET_KEY.test(k)) continue;
+    out[k] = logArgs(v, depth + 1);
+  }
+  return out;
+}
+
+async function logCall(session: TokenSession, tool: string, rawArgs: unknown, sensitive: boolean) {
+  const args = logArgs(rawArgs);
   if (session.via === 'telegram') {
     // ربات توکنی ندارد؛ «مورد» ِ رویداد خودِ کاربر است.
     await db.insert(auditLog).values({

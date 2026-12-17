@@ -38,7 +38,7 @@ import { telegramCredentials } from '@/server/settings/telegram-service';
 import {
   addOrMerge, canLogGeneral, canLogTime, loggableProjects, myLogs, myTotals, startTimer, stopTimer, timerState, TimerError,
 } from '@/server/timelogs/service';
-import { loadAiSecret, loadAiSecrets, type AiConnectionView } from '@/server/ai/connections';
+import { loadAiSecret, loadAiSecrets as loadAllAiSecrets, type AiConnectionView } from '@/server/ai/connections';
 import { PROVIDERS, type ProviderId } from '@/domain/ai/providers';
 import {
   askAgent, forgetConversation, pendingOwner, resolveChoice, resolvePending,
@@ -47,6 +47,7 @@ import {
 import { MAX_MEDIA_AUDIO_BYTES, transcribe, transcriptionModel } from '@/server/ai/transcribe';
 import type { ContentPart } from '@/domain/ai/chat';
 import { clock, imageMessage, parseLoomUrl, quotedVoiceMessage, videoMessage, withoutLoomUrl, type Segment } from '@/domain/ai/media';
+import { stripMetadata } from '@/server/files/preview';
 import { downloadSmall, extractVideo, extractVideoBytes, loomVideo, type ExtractedVideo } from '@/server/ai/media';
 import {
   bold, bullet, bulletHtml, clip, code, dueHtml, esc, heading, hint, hm, HTML, isParseError, mdToHtml,
@@ -503,6 +504,16 @@ const pendingFiles = new Map<number, { file: TgFile; name: string; mime: string;
 /** تصویری که مدل می‌تواند ببیند. */
 const VISION_MIME = /^image\/(jpeg|png|webp)$/;
 
+/**
+ * کلیدهای هوشِ مصنوعیِ کاربر برای ربات — اگر مالک دستیار را خاموش کرده باشد هیچ (۳.۲۷.۰).
+ * ⚠️ همهٔ مسیرهای ربات (متن، ویس، عکس، ویدیو، گروه) از همین می‌گذرند؛ `loadAllAiSecrets`
+ * را مستقیم صدا نزنید.
+ */
+async function loadAiSecrets(userId: number) {
+  const sys = await getSystemConfig();
+  return sys.aiBotEnabled ? loadAllAiSecrets(userId) : [];
+}
+
 /** کاربر هوشِ مصنوعیِ آماده دارد؟ */
 async function hasAi(who: Who): Promise<boolean> {
   return (await loadAiSecrets(who.actor.id)).some((x) => x.model);
@@ -554,8 +565,10 @@ async function fileProjects(who: Who) {
 
 async function finishFile(chatId: number, who: Who, messageId: number, where: { projectId: number } | { taskId: number }) {
   const pending = pendingFiles.get(chatId);
+  // ⚠️ همان لحظه برداشته می‌شود (۳.۲۷.۰) — پیش از این تا پایانِ دانلود می‌ماند و دو لمسِ
+  // پشتِ‌هم فایل را دو بار ذخیره می‌کرد.
+  pendingFiles.delete(chatId);
   if (!pending || Date.now() - pending.at > 10 * 60_000) {
-    pendingFiles.delete(chatId);
     await edit(chatId, messageId, `⚠️ ${esc(who.tr('این درخواست منقضی شده است؛ دوباره بپرسید.'))}`);
     return;
   }
@@ -563,11 +576,12 @@ async function finishFile(chatId: number, who: Who, messageId: number, where: { 
   // ⚠️ هر نتیجه همان پیامِ «⏳» را عوض می‌کند؛ پیش از این خطا ⏳ را آویزان می‌گذاشت.
   const bytes = await downloadTelegramFile(pending.file.file_id);
   if (!bytes) {
+    // فایل گرفته نشد ← درخواست برمی‌گردد تا با همان دکمه دوباره امتحان شود.
+    if (!pendingFiles.has(chatId)) pendingFiles.set(chatId, pending);
     await edit(chatId, messageId, `⚠️ ${esc(who.tr('فایل از تلگرام گرفته نشد؛ دوباره بفرستید.'))}`);
     return;
   }
   const blob: UploadBlob = { name: pending.name, mime: pending.mime, bytes };
-  pendingFiles.delete(chatId);
   // ⚠️ گاردِ پروژه/تسک و نوع و اندازهٔ مجازِ فایل همان سرویسِ برنامه است.
   try {
     // نتیجه می‌گوید **کجا** رفت؛ نام‌ها با همان گاردِ دیدن (`projectTitle`/`taskTitle`).
@@ -1326,6 +1340,13 @@ const ARG_LABELS: Record<string, string> = {
  */
 const FULL_TEXT_TOOLS = new Set(['send_message', 'reply_message', 'message_management']);
 
+/**
+ * متن‌هایی که منتشر می‌شوند (کامنت، توضیحِ تسک و بازبینی، یادداشت) در تأیید **کامل** می‌آیند
+ * (۳.۲۷.۰، ممیزیِ ربات). پیش از این از ۳۰۰ نویسه بریده می‌شد و هرچه مدل پس از آن نوشته بود
+ * — مثلاً اطلاعاتِ خصوصیِ کسِ دیگر — بی‌آنکه کسی ببیند با «بله» منتشر می‌شد.
+ */
+const PUBLISHED_KEYS = new Set(['text', 'title', 'description', 'notes', 'note', 'body', 'content', 'message', 'summary']);
+
 /** نامِ شخص در پیامِ تأیید — در گروهِ پروژه با دیدِ کارفرما ماسک می‌شود (۳.۲۶.۰). */
 type Namer = (userId: number | null, name: string | null) => string;
 
@@ -1358,14 +1379,16 @@ async function describeArgs(actor: Actor, tr: Translator, args: Record<string, u
     const label = ARG_LABELS[k] ? tr(ARG_LABELS[k]!) : k;
     // ثانیهٔ ویدیو ← «۱:۲۴»، نه «84».
     const value = k.endsWith('_seconds') && typeof v === 'number' ? clock(v) : String(typeof v === 'object' ? JSON.stringify(v) : v);
-    lines.push(row(label, fullText && k === 'text' ? wrapLongLines(value) : clip(value, 300)));
+    lines.push(row(label, (fullText && k === 'text') || PUBLISHED_KEYS.has(k) ? wrapLongLines(value) : clip(value, 300)));
   }
   return lines;
 }
 
 /**
- * چند کار در یک تأیید (۲.۳۴.۰): یک خط برای هر کار — عنوان و لحظهٔ ویدیو؛ پروژهٔ
- * مشترک یک بار بالای فهرست.
+ * چند کار در یک تأیید (۲.۳۴.۰): هر کار با شماره و **همهٔ** آرگومان‌هایش؛ پروژهٔ مشترک
+ * یک بار بالای فهرست.
+ * ⚠️ ۳.۲۷.۰ (ممیزیِ ربات): پیش از این فقط عنوانِ هر کار می‌آمد و توضیح، مسئول، مهلت و
+ * پیوست‌ها دیده نمی‌شد — «بله» چیزی را تأیید می‌کرد که کاربر ندیده بود.
  */
 async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args: Record<string, unknown> }>, scope?: GroupScope): Promise<string[]> {
   const namer = scope ? await groupNamer(scope.projectId, who.tr, who.locale) : undefined;
@@ -1378,11 +1401,12 @@ async function describeBatch(who: Who, items: ReadonlyArray<{ tool: string; args
   if (typeof pid === 'number' && items.every((i) => i.args.project_id === pid)) {
     lines.push(`• ${esc(who.tr('پروژه'))}: <b>${esc(await projectTitle(who.actor, pid))}</b>`);
   }
+  const shared = typeof pid === 'number' && items.every((i) => i.args.project_id === pid);
   for (const [i, item] of items.entries()) {
-    const label = String(item.args.title ?? item.args.text ?? item.args.name ?? '').trim();
-    const at = typeof item.args.start_seconds === 'number' ? ` · ⏱ ${clock(item.args.start_seconds)}` : '';
-    const shown = FULL_TEXT_TOOLS.has(item.tool) ? wrapLongLines(label) : clip(label, 120);
-    lines.push(`${i + 1}. ${esc(who.tr(WRITE_TITLES[item.tool] ?? item.tool))}${shown ? `: <b>${esc(shown)}</b>` : ''}${at}`);
+    if (i > 0) lines.push('');
+    lines.push(`<b>${i + 1}.</b> ${esc(who.tr(WRITE_TITLES[item.tool] ?? item.tool))}`);
+    const args = shared ? Object.fromEntries(Object.entries(item.args).filter(([k]) => k !== 'project_id')) : item.args;
+    lines.push(...(await describeArgs(who.actor, who.tr, args, FULL_TEXT_TOOLS.has(item.tool), namer)));
   }
   return lines;
 }
@@ -1451,7 +1475,8 @@ async function deliver(chatId: number, who: Who, result: AgentResult, opts: AiOp
     default: {
       // ⚠️ متنِ خطای ارائه‌دهنده (۲.۳۲.۰) — مثلاً «این مدل max_tokens را نمی‌پذیرد» یا «مدل پیدا نشد».
       // پیش از این فقط «جواب نداد» می‌آمد و علت حدس‌زدنی بود. کلید هرگز در این متن نیست.
-      const detail = result.kind === 'error' && result.detail ? `
+      // ⚠️ ۳.۲۷.۰: فقط در چتِ خصوصی — متنِ خطا نامِ مدل/ارائه‌دهندهٔ شخصی را به همهٔ گروه نشان می‌داد.
+      const detail = result.kind === 'error' && result.detail && !opts.scope ? `
 <code>${esc(result.detail)}</code>` : '';
       await send(chatId, `⚠️ ${esc(who.tr('هوشِ مصنوعی جواب نداد؛ کمی بعد دوباره امتحان کنید یا از دکمه‌ها استفاده کنید.'))}${detail}`, await menu(), replyTo);
     }
@@ -1475,7 +1500,10 @@ async function askAi(chatId: number, who: Who, input: string | ContentPart[], op
 
 /** «به دستیار وصل نیستید» — در خصوصی با منو، در گروه بی آن. */
 async function sendNoAi(chatId: number, who: Who, opts: AiOpts) {
-  await send(chatId, `🤖 ${esc(who.tr('برای این کار، در پروفایل ← «دستیارِ هوشِ مصنوعی» یک ارائه‌دهنده وصل کنید.'))}`,
+  const off = !(await getSystemConfig()).aiBotEnabled;
+  await send(chatId, off
+    ? `🤖 ${esc(who.tr('دستیارِ هوشِ مصنوعیِ ربات را مدیر خاموش کرده است؛ دکمه‌ها و دستورها همچنان کار می‌کنند.'))}`
+    : `🤖 ${esc(who.tr('برای این کار، در پروفایل ← «دستیارِ هوشِ مصنوعی» یک ارائه‌دهنده وصل کنید.'))}`,
     opts.scope ? undefined : await menuFor(who), opts.replyTo);
 }
 
@@ -1488,11 +1516,14 @@ async function onImage(
 ) {
   if (!(await hasAi(who))) return sendNoAi(chatId, who, opts);
   await api('sendChatAction', { chat_id: chatId, action: 'typing' });
-  const bytes = await downloadTelegramFile(image.file.file_id);
-  if (!bytes) {
+  const raw = await downloadTelegramFile(image.file.file_id);
+  if (!raw) {
     await send(chatId, `⚠️ ${esc(who.tr('فایل از تلگرام گرفته نشد؛ دوباره بفرستید.'))}`, undefined, opts.replyTo);
     return;
   }
+  // ⚠️ EXIF (موقعیتِ GPS، مدلِ گوشی) پیش از رفتن به ارائه‌دهندهٔ هوشِ مصنوعی و پیش از
+  // پیوست پاک می‌شود (۳.۲۷.۰، ممیزیِ ربات) — عکسی که «سند» فرستاده شود فشرده نشده و EXIF دارد.
+  const bytes = await stripMetadata(raw, image.mime);
   const id = `photo-${image.messageId}`;
   const dataUrl = `data:${image.mime};base64,${Buffer.from(bytes).toString('base64')}`;
   await askAi(chatId, who, imageMessage(instruction, dataUrl, id), {
@@ -1675,6 +1706,14 @@ async function onGroupMessage(msg: TgMessage) {
     // رسانه در خودِ پیام، وگرنه در پیامی که به آن پاسخ داده (نه پیامِ خودِ ربات).
     const own = mediaOf(msg);
     const media = own ?? (msg.reply_to_message && !replyToBot ? mediaOf(msg.reply_to_message) : null);
+    /**
+     * ⚠️ رسانهٔ کسِ دیگر (۳.۲۷.۰، ممیزیِ ربات): به ارائه‌دهندهٔ هوشِ مصنوعیِ **پرسنده** می‌رود،
+     * نه صاحبِ رسانه. گروه بداند — صاحبِ ویدیو/ویس/عکس بی‌خبر نماند که محتوایش بیرون رفت.
+     */
+    const author = msg.reply_to_message?.from?.id;
+    if (media && !own && author && author !== msg.from?.id && await hasAi(who)) {
+      await send(chatId, hint(`🔒 ${who.tr('این رسانه برای پردازش به سرویسِ هوشِ مصنوعی‌ای فرستاده می‌شود که پرسنده در پروفایلش وصل کرده است.')}`), undefined, msg.reply_to_message!.message_id);
+    }
     if (media?.kind === 'video') return await onVideo(chatId, who, { kind: 'telegram', file: media.file }, text, opts);
     if (media?.kind === 'image') return await onImage(chatId, who, media, text, opts);
     if (media?.kind === 'loom') return await onVideo(chatId, who, media, withoutLoomUrl(text), opts);
@@ -1950,7 +1989,10 @@ async function onMessage(msg: TgMessage) {
     if (quoted?.kind === 'voice') return await onVoice(chatId, who, quoted.voice, {}, { instruction: text });
 
     if (!(await askAi(chatId, who, text))) {
-      await send(chatId, `🤖 ${esc(who.tr('برای جوابِ هوشمند به متنِ آزاد، در پروفایل ← «دستیارِ هوشِ مصنوعی» یک ارائه‌دهنده وصل کنید. تا آن موقع:'))}`, await menuFor(who));
+      await send(chatId, (await getSystemConfig()).aiBotEnabled
+        ? `🤖 ${esc(who.tr('برای جوابِ هوشمند به متنِ آزاد، در پروفایل ← «دستیارِ هوشِ مصنوعی» یک ارائه‌دهنده وصل کنید. تا آن موقع:'))}`
+        // ۳.۲۷.۰: مالک دستیار را خاموش کرده — «وصل کنید» گمراه‌کننده است.
+        : `🤖 ${esc(who.tr('دستیارِ هوشِ مصنوعیِ ربات را مدیر خاموش کرده است؛ دکمه‌ها و دستورها همچنان کار می‌کنند.'))}`, await menuFor(who));
     }
   } catch (error) {
     await send(chatId, explainError(who.tr, error), await menuFor(who));
@@ -2125,10 +2167,10 @@ export async function sendEveningReport(userId: number): Promise<boolean> {
   const tz = who.tz || 'UTC';
   const today = todayIn(tz);
   const tomorrow = dayAfter(today);
-  const [inbox, meetingsList, done, logged] = await Promise.all([
+  const [inbox, meetingsList, doneRaw, logged] = await Promise.all([
     myTasks(who.actor),
     listMeetings(who.actor).then((r) => r.meetings).catch(() => []),
-    db.select({ title: tasks.title, projectTitle: projects.title }).from(tasks)
+    db.select({ title: tasks.title, projectTitle: projects.title, projectId: tasks.projectId }).from(tasks)
       .innerJoin(tags, eq(tags.id, tasks.statusTagId))
       .leftJoin(projects, eq(projects.id, tasks.projectId))
       .where(and(
@@ -2141,6 +2183,15 @@ export async function sendEveningReport(userId: number): Promise<boolean> {
       : db.select({ minutes: sql<number>`coalesce(sum(${timelogs.minutes}), 0)::int` }).from(timelogs)
         .where(and(eq(timelogs.userId, userId), eq(timelogs.logDate, today))),
   ]);
+  /**
+   * ⚠️ گاردِ دیدن (۳.۲۷.۰، ممیزیِ ربات): پرسشِ «انجام‌شده‌ها» مستقیم از جدول است؛ عضوی که
+   * امروز از پروژه‌ای بیرون رفت، عنوانِ تسک‌ها و نامِ آن پروژه را هنوز در گزارش می‌دید.
+   */
+  const allowed = new Map<number, boolean>();
+  for (const id of new Set(doneRaw.map((t) => t.projectId).filter((x): x is number => typeof x === 'number'))) {
+    allowed.set(id, await canViewProject(who.actor, id));
+  }
+  const done = doneRaw.filter((t) => typeof t.projectId === 'number' && allowed.get(t.projectId));
   const minutes = logged[0]?.minutes ?? 0;
   const dayOf = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
   const timeOf = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);

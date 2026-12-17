@@ -388,6 +388,20 @@ export async function findOrCreateService(actor: Actor, raw: string): Promise<nu
   return row!.id;
 }
 
+/**
+ * وضعِ فعلیِ یک سرویس به شکلِ `ServiceInput` — ویرایشِ جزئی از دستیار (۳.۲۷.۰): فیلدی که
+ * نیامده همین را نگه می‌دارد. ⚠️ گارد ندارد؛ فقط پیش از `saveService` و بی برگرداندن.
+ */
+export async function currentServiceInput(id: number): Promise<ServiceInput | null> {
+  const [s] = await db.select().from(services).where(eq(services.id, id));
+  if (!s) return null;
+  return {
+    id, name: s.name, categoryTagId: s.categoryTagId, ownerUserId: s.ownerUserId, adminUrl: s.adminUrl ?? '',
+    note: s.note ?? '', isActive: s.isActive, downloadUrl: s.downloadUrl ?? '', guide: s.guide ?? '',
+    recurringExpenseId: s.recurringExpenseId,
+  };
+}
+
 export async function saveService(actor: Actor, input: ServiceInput) {
   assertCanManage(actor, 'members');
   const name = assertServiceName(input.name);
