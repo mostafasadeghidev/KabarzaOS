@@ -128,6 +128,23 @@ const RATE = { limit: 20, windowMs: 5 * 60_000 };
 const memory = new Map<string, { messages: ChatMessage[]; at: number; media: MediaItem[] }>();
 /** سقفِ رسانه‌های نگه‌داشته در هر گفت‌وگو. */
 const MAX_MEDIA = 40;
+/**
+ * سقفِ حجمِ رسانهٔ هر گفت‌وگو در حافظه (۳.۲۷.۰، ممیزیِ ربات) — پیش از این فقط شمار بود؛
+ * ۴۰ عکسِ «سند» ِ ۲۰ مگابایتی یعنی ۸۰۰ مگابایت برای یک نفر. کهنه‌ترها اول کنار می‌روند.
+ */
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+
+/** جدیدترها تا سقفِ شمار و حجم. */
+export function capMedia(items: readonly MediaItem[]): MediaItem[] {
+  const out: MediaItem[] = [];
+  let total = 0;
+  for (const m of [...items].reverse()) {
+    if (out.length >= MAX_MEDIA || total + m.bytes.length > MAX_MEDIA_BYTES) break;
+    total += m.bytes.length;
+    out.unshift(m);
+  }
+  return out;
+}
 
 function memKey(ctx: AgentContext): string {
   return ctx.scope ? `${ctx.actor.id}:${ctx.scope.chatId}` : String(ctx.actor.id);
@@ -149,6 +166,15 @@ const pending = new Map<string, Pending>();
 function sweep(now: number) {
   for (const [k, v] of pending) if (now - v.at > PENDING_MS) pending.delete(k);
   for (const [k, v] of memory) if (now - v.at > MEMORY_MS) memory.delete(k);
+}
+
+/**
+ * سهمیهٔ پیامِ کاربر پر است؟ — بی مصرف کردن (۳.۲۷.۰، ممیزیِ ربات). ربات پیش از دانلود و
+ * ffmpeg می‌پرسد؛ پیش از این سنجش فقط در `askAgent` بود، یعنی **پس از** دانلودِ ویدیو و
+ * چند دقیقه پردازش — کاربری که سهمیه‌اش تمام شده بود هنوز سرور را مشغول می‌کرد.
+ */
+export function aiRateFull(userId: number, now = Date.now()): boolean {
+  return !allow(rates.get(userId), now, RATE.limit, RATE.windowMs).allowed;
 }
 
 /** فقط برای تست. */
@@ -688,7 +714,7 @@ export async function askAgent(ctx: AgentContext, input: string | ContentPart[],
   // ویدیوی تازه صحنه‌های ویدیوی قبلی را کنار می‌گذارد — «frame@42» دو معنا نداشته باشد.
   const newFrames = media.some((m) => m.t !== undefined);
   const kept = (entry?.media ?? []).filter((m) => !(newFrames && m.t !== undefined));
-  ctx.media = [...kept, ...media].slice(-MAX_MEDIA);
+  ctx.media = capMedia([...kept, ...media]);
   const content = typeof input === 'string' ? input.slice(0, 4000) : input;
   const messages: ChatMessage[] = [
     { role: 'system', content: systemPrompt(ctx) },

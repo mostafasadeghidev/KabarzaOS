@@ -41,14 +41,14 @@ import {
 import { loadAiSecret, loadAiSecrets as loadAllAiSecrets, type AiConnectionView } from '@/server/ai/connections';
 import { PROVIDERS, type ProviderId } from '@/domain/ai/providers';
 import {
-  askAgent, forgetConversation, pendingOwner, resolveChoice, resolvePending,
+  aiRateFull, askAgent, forgetConversation, pendingOwner, resolveChoice, resolvePending,
   type AgentResult, type GroupScope, type MediaItem,
 } from '@/server/ai/agent';
 import { MAX_MEDIA_AUDIO_BYTES, transcribe, transcriptionModel } from '@/server/ai/transcribe';
 import type { ContentPart } from '@/domain/ai/chat';
 import { clock, imageMessage, parseLoomUrl, quotedVoiceMessage, videoMessage, withoutLoomUrl, type Segment } from '@/domain/ai/media';
 import { stripMetadata } from '@/server/files/preview';
-import { downloadSmall, extractVideo, extractVideoBytes, loomVideo, type ExtractedVideo } from '@/server/ai/media';
+import { downloadSmall, extractVideo, extractVideoBytes, loomVideo, withVideoSlot, type ExtractedVideo } from '@/server/ai/media';
 import {
   bold, bullet, bulletHtml, clip, code, dueHtml, esc, heading, hint, hm, HTML, isParseError, mdToHtml,
   moreHtml, NL, splitHtml, stripHtml, subline, truncateHtml, whenHtml, wrapLongLines,
@@ -1498,6 +1498,16 @@ async function askAi(chatId: number, who: Who, input: string | ContentPart[], op
 
 /* ---------------- عکس و ویدیو برای دستیار (۲.۳۴.۰) ---------------- */
 
+/**
+ * سهمیهٔ پیامِ کاربر پر است ← همان پیامِ «صبر کنید»، **پیش از** دانلود و پردازشِ رسانه (۳.۲۷.۰).
+ * `true` یعنی کار همین‌جا تمام است.
+ */
+async function rateFull(chatId: number, who: Who, opts: AiOpts): Promise<boolean> {
+  if (!aiRateFull(who.actor.id)) return false;
+  await send(chatId, `⏳ ${esc(who.tr('پیام‌ها زیاد شد؛ چند دقیقه صبر کنید. تا آن موقع دکمه‌ها کار می‌کنند.'))}`, opts.scope ? undefined : await menuFor(who), opts.replyTo);
+  return true;
+}
+
 /** «به دستیار وصل نیستید» — در خصوصی با منو، در گروه بی آن. */
 async function sendNoAi(chatId: number, who: Who, opts: AiOpts) {
   const off = !(await getSystemConfig()).aiBotEnabled;
@@ -1515,6 +1525,7 @@ async function onImage(
   chatId: number, who: Who, image: { file: TgFile; name: string; mime: string; messageId: number }, instruction: string, opts: AiOpts = {},
 ) {
   if (!(await hasAi(who))) return sendNoAi(chatId, who, opts);
+  if (await rateFull(chatId, who, opts)) return;
   await api('sendChatAction', { chat_id: chatId, action: 'typing' });
   const raw = await downloadTelegramFile(image.file.file_id);
   if (!raw) {
@@ -1545,44 +1556,23 @@ async function onVideo(chatId: number, who: Who, src: VideoSource, instruction: 
     await send(chatId, `⚠️ ${esc(who.tr('ویدیو بزرگ‌تر از ۲۰ مگابایت است (سقفِ تلگرام برای ربات)؛ لینکِ Loom یا نسخهٔ کوتاه‌ترش را بفرستید.'))}`, undefined, opts.replyTo);
     return;
   }
+  if (await rateFull(chatId, who, opts)) return;
   const sys = await getSystemConfig();
   const limits = { maxSeconds: sys.aiMediaMinutes * 60, maxFrames: sys.aiVideoFrames };
   const status = await sendStatus(chatId, `🎬 ${esc(who.tr('در حالِ دیدنِ ویدیو… ممکن است یکی‌دو دقیقه طول بکشد.'))}`, opts.replyTo);
   const say = (text: string) => (status ? edit(chatId, status, text) : send(chatId, text, undefined, opts.replyTo));
   await api('sendChatAction', { chat_id: chatId, action: 'typing' });
-
-  let title = '';
-  let url: string | undefined;
-  let duration = 0;
-  let extracted: ExtractedVideo | null = null;
-  // بی ffmpeg: خودِ فایل به Whisper می‌رود (فقط صدا).
-  let raw: { blob: Blob; name: string } | null = null;
-  if (src.kind === 'loom') {
-    const loom = await loomVideo(src.id);
-    if (!loom) {
-      await say(`⚠️ ${esc(who.tr('این ویدیوی Loom خوانده نشد. اگر خصوصی است، دسترسی‌اش را «هر کس با لینک» کنید یا خودِ فایل را بفرستید.'))}`);
-      return;
-    }
-    title = loom.title;
-    url = src.url;
-    duration = loom.duration;
-    extracted = await extractVideo(loom.mediaUrl, limits);
-    if (!extracted) {
-      const blob = await downloadSmall(loom.mediaUrl, MAX_MEDIA_AUDIO_BYTES);
-      if (blob) raw = { blob, name: 'video.mp4' };
-    }
-  } else {
-    const bytes = await downloadTelegramFile(src.file.file_id);
-    if (!bytes) {
-      await say(`⚠️ ${esc(who.tr('ویدیو از تلگرام گرفته نشد؛ دوباره بفرستید.'))}`);
-      return;
-    }
-    const ext = (src.file.mime_type ?? 'video/mp4').split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'mp4';
-    title = src.file.file_name ?? '';
-    duration = src.file.duration ?? 0;
-    extracted = await extractVideoBytes(bytes, ext, limits);
-    if (!extracted && bytes.length <= MAX_MEDIA_AUDIO_BYTES) raw = { blob: new Blob([new Uint8Array(bytes)], { type: src.file.mime_type ?? 'video/mp4' }), name: `video.${ext}` };
+  // ⚠️ صفِ ویدیو (۳.۲۷.۰): هم‌زمان دو کار روی سرور و از هر کاربر یکی.
+  const slot = await withVideoSlot(who.actor.id, () => watchVideo(who, src, limits, say),
+    () => say(`⏳ ${esc(who.tr('ویدیوهای دیگری در حالِ پردازش‌اند؛ این یکی در صف است و پس از آنها دیده می‌شود.'))}`));
+  if (!slot.ok) {
+    await say(`⏳ ${esc(who.tr('ویدیوی قبلی‌تان هنوز در حالِ پردازش است؛ پس از تمام شدنش این را بفرستید.'))}`);
+    return;
   }
+  if (!slot.value) return;
+  const { title, url, extracted, raw } = slot.value;
+  let { duration } = slot.value;
+
   if (extracted?.duration) duration = extracted.duration;
 
   // صدا ← متنِ زمان‌دار، با اولین اتصالی که صدا می‌فهمد.
@@ -1619,6 +1609,39 @@ async function onVideo(chatId: number, who: Who, src: VideoSource, instruction: 
     frames: frames.map((f) => ({ t: f.t, dataUrl: `data:image/jpeg;base64,${f.jpeg.toString('base64')}` })),
   });
   await askAi(chatId, who, content, { ...opts, media });
+}
+
+/**
+ * دانلود و ffmpeg ِ یک ویدیو — همان بخشی که در صف اجرا می‌شود (۳.۲۷.۰). `null` یعنی
+ * خطا به کاربر گفته شد.
+ */
+async function watchVideo(
+  who: Who, src: VideoSource, limits: { maxSeconds: number; maxFrames: number }, say: (text: string) => Promise<unknown>,
+): Promise<{ title: string; url?: string; duration: number; extracted: ExtractedVideo | null; raw: { blob: Blob; name: string } | null } | null> {
+  // بی ffmpeg: خودِ فایل به Whisper می‌رود (فقط صدا).
+  let raw: { blob: Blob; name: string } | null = null;
+  if (src.kind === 'loom') {
+    const loom = await loomVideo(src.id);
+    if (!loom) {
+      await say(`⚠️ ${esc(who.tr('این ویدیوی Loom خوانده نشد. اگر خصوصی است، دسترسی‌اش را «هر کس با لینک» کنید یا خودِ فایل را بفرستید.'))}`);
+      return null;
+    }
+    const extracted = await extractVideo(loom.mediaUrl, limits);
+    if (!extracted) {
+      const blob = await downloadSmall(loom.mediaUrl, MAX_MEDIA_AUDIO_BYTES);
+      if (blob) raw = { blob, name: 'video.mp4' };
+    }
+    return { title: loom.title, url: src.url, duration: loom.duration, extracted, raw };
+  }
+  const bytes = await downloadTelegramFile(src.file.file_id);
+  if (!bytes) {
+    await say(`⚠️ ${esc(who.tr('ویدیو از تلگرام گرفته نشد؛ دوباره بفرستید.'))}`);
+    return null;
+  }
+  const ext = (src.file.mime_type ?? 'video/mp4').split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'mp4';
+  const extracted = await extractVideoBytes(bytes, ext, limits);
+  if (!extracted && bytes.length <= MAX_MEDIA_AUDIO_BYTES) raw = { blob: new Blob([new Uint8Array(bytes)], { type: src.file.mime_type ?? 'video/mp4' }), name: `video.${ext}` };
+  return { title: src.file.file_name ?? '', duration: src.file.duration ?? 0, extracted, raw };
 }
 
 /** رسانهٔ یک پیام برای دستیار: ویدیو، عکس، صدا یا لینکِ Loom. */
@@ -1746,6 +1769,7 @@ async function onVoice(chatId: number, who: Who, voice: TgVoice, opts: AiOpts = 
   const all = await loadAiSecrets(who.actor.id);
   // اولین اتصالی که صدا می‌فهمد — DeepSeek برای متن و Groq برای ویس کنارِ هم کار می‌کنند.
   const secret = all.find((x) => transcriptionModel(x.provider)) ?? all[0];
+  if (!secret && !sys.aiBotEnabled) return sendNoAi(chatId, who, opts);
   if (!secret) {
     await send(chatId, `🎤 ${esc(who.tr('برای فهمیدنِ پیامِ صوتی، اول یک هوشِ مصنوعی وصل کنید (Groq رایگان است). تا آن موقع بنویسید یا از دکمه‌ها استفاده کنید.'))}`, await menu(), opts.replyTo);
     return;
@@ -1760,6 +1784,7 @@ async function onVoice(chatId: number, who: Who, voice: TgVoice, opts: AiOpts = 
     await send(chatId, `⚠️ ${esc(who.tr('پیامِ صوتی بیش از {minutes} دقیقه است؛ کوتاه‌ترش را بفرستید.', { minutes }))}`, undefined, opts.replyTo);
     return;
   }
+  if (await rateFull(chatId, who, opts)) return;
   await api('sendChatAction', { chat_id: chatId, action: 'typing' });
   const audio = await downloadVoice(voice.file_id, maxBytes);
   if (!audio) {
