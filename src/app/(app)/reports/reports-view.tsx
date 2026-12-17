@@ -29,6 +29,7 @@ import { Progress } from '@/components/ui/progress';
 import { Section } from '@/components/page-shell';
 import { TagChip } from '@/components/ui/tag-chip';
 import { cn } from '@/lib/utils';
+import { localizeProjectTag } from '@/domain/ledger/mirror';
 
 /** «دورهٔ بسته» هم خروجی دارد ولی تبِ صادرشدنی نیست — تاریخ لازم دارد. */
 function isExportable(tab: string): boolean {
@@ -618,7 +619,7 @@ export function ReportsView({
                   {expensesView.rows.map((r) => (
                     <TableRow key={r.id}>
                       <TableDateCell>{r.entryDate}</TableDateCell>
-                      <TableCell>{r.description || '—'}</TableCell>
+                      <TableCell>{localizeProjectTag(r.description, tr) || '—'}</TableCell>
                       <TableCell>{r.accountName ?? '—'}</TableCell>
                       <TableCell>{tr(r.direction === 'in' ? 'درآمد' : 'هزینه')}</TableCell>
                       <TableNumericCell>{format(r.amountEur)}</TableNumericCell>

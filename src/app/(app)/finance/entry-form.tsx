@@ -6,7 +6,7 @@ import { useFormStatus } from 'react-dom';
 import type { EntryRow, FormOptions } from './ledger-view';
 import { ReceiptPicker } from './receipt-picker';
 import { SplitRows } from './split-rows';
-import { projectNoteTag, userNoteOf } from '@/domain/ledger/mirror';
+import { localizeProjectTag, projectNoteTag, userNoteOf } from '@/domain/ledger/mirror';
 import { Badge } from '@/components/ui/badge';
 import {
   rateFromAmounts, relocateParty,
@@ -707,7 +707,7 @@ export function EntryForm({
           <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             {tr('در توضیحات ثبت می‌شود:')}
             {(splitOn ? splitLabels : [projectLabel]).map((label) => (
-              <Badge key={label} variant="secondary" className="font-normal">{projectNoteTag(label)}</Badge>
+              <Badge key={label} variant="secondary" className="font-normal">{localizeProjectTag(projectNoteTag(label), tr)}</Badge>
             ))}
           </p>
         )}
