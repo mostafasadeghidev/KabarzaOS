@@ -2,6 +2,14 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.29.0] - 2026-12-19
+
+### Changed
+- **Work hours are edited in place:** the pencil now turns the row itself into the edit form. Before, the form opened in a panel below the whole list, so in a long list it was off screen and the click looked like it did nothing. The pencil reacts while pressed, the form slides in, and the row is highlighted for a moment after saving. Escape closes the form without saving.
+
+### Fixed
+- **A rejected edit keeps what you typed:** when saving an hours entry failed (for example a missing duration), the fields went back to their old values. They now stay as typed.
+
 ## [3.28.0] - 2026-12-17
 
 ### Added
