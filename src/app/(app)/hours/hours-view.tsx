@@ -1,7 +1,7 @@
 'use client';
 
 import { shortName } from '@/lib/short-name';
-import { useActionState, useEffect, useState } from 'react';
+import { startTransition, useActionState, useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import Link from 'next/link';
 import { Clock, Lock, Pause, Pencil, Play, Trash2 } from 'lucide-react';
@@ -190,6 +190,96 @@ export function ManualLogForm({ projects, canLogGeneral, today }: {
 }
 
 /**
+ * ردیفِ در حالِ ویرایش (۳.۲۹.۰) — جای همان ردیف در جدول می‌نشیند.
+ *
+ * ⚠️ پیش از این فرم در پنلی زیرِ کلِ فهرست باز می‌شد: در فهرستِ بلند بیرون از دید بود و
+ * کلیکِ مداد «کار نکرد» به نظر می‌رسید.
+ *
+ * ⚠️ ذخیره با `onSubmit` است، نه `action={…}`: React پس از هر اکشنِ فرم فیلدها را به مقدارِ
+ * آغازین برمی‌گرداند، حتی اگر سرور رد کرده باشد؛ یعنی با یک خطا («تاریخِ آینده») همهٔ
+ * نوشته‌های کاربر می‌پرید.
+ */
+function EditLogRow({ log, projects, canLogGeneral, saving, onSave, onClose }: {
+  log: LogRow;
+  projects: HoursData['projects'];
+  canLogGeneral: boolean;
+  saving: boolean;
+  onSave: (form: FormData) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    // روی گوشی فوکوس نمی‌دهیم: صفحه‌کلید بالا می‌آید و خودِ ردیف را می‌پوشاند.
+    if (window.matchMedia('(pointer: fine)').matches) {
+      form.querySelector<HTMLInputElement>('#e-h')?.focus({ preventScroll: true });
+    }
+    // فرم از ردیف بلندتر است؛ برای ردیف‌های پایینِ صفحه فقط به اندازهٔ لازم می‌لغزد.
+    form.scrollIntoView({ block: 'nearest' });
+  }, []);
+
+  return (
+    <TableRow className="bg-primary/5 hover:bg-primary/5">
+      <TableCell colSpan={5} className="py-3">
+        <form
+          ref={formRef}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const form = new FormData(e.currentTarget);
+            startTransition(() => onSave(form));
+          }}
+          onKeyDown={(e) => {
+            // ⚠️ Escape ِ تقویم یا فهرستِ باز مالِ خودِ آن‌هاست (پورتال‌اند ولی رویدادشان اینجا می‌رسد).
+            if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) onClose();
+          }}
+          aria-label={t('ویرایشِ ثبتِ {date}', { date: ltr(log.logDate) })}
+          data-tour="hours-edit-form"
+          className="sticky start-3 grid w-[calc(100cqw-1.625rem)] scroll-my-20 animate-in gap-2 duration-200 fade-in-0 slide-in-from-top-2 motion-reduce:animate-none @lg/logs:grid-cols-[9.5rem_minmax(0,1fr)_auto] @lg/logs:items-end @4xl/logs:grid-cols-[9.5rem_minmax(0,1fr)_auto_minmax(0,1.5fr)_auto]"
+        >
+          <input type="hidden" name="logId" value={log.id} />
+          <Field>
+            <FieldLabel htmlFor="e-date">{t("تاریخ")}</FieldLabel>
+            <DatePicker id="e-date" name="logDate" defaultValue={log.logDate} />
+          </Field>
+          <Field className="min-w-0">
+            <FieldLabel htmlFor="e-project">{t("پروژه")}</FieldLabel>
+            <ProjectSelect
+              projects={withCurrentTarget(projects, log)}
+              id="e-project"
+              allowGeneral={canLogGeneral}
+              defaultValue={log.projectId === null ? '' : (log.unitEntryId === null ? String(log.projectId) : `${log.projectId}:${log.unitEntryId}`)}
+            />
+          </Field>
+          <div className="flex items-end gap-2">
+            <Field className="w-16">
+              <FieldLabel htmlFor="e-h">{t("ساعت")}</FieldLabel>
+              <Input id="e-h" name="hours" type="number" min={0} className="num" defaultValue={Math.floor(log.minutes / 60)} />
+            </Field>
+            <Field className="w-16">
+              <FieldLabel htmlFor="e-m">{t("دقیقه")}</FieldLabel>
+              <Input id="e-m" name="minutes" type="number" min={0} max={59} className="num" defaultValue={log.minutes % 60} />
+            </Field>
+          </div>
+          <Field className="min-w-0 @lg/logs:col-span-2 @4xl/logs:col-span-1">
+            <FieldLabel htmlFor="e-desc">{t("توضیح")}</FieldLabel>
+            <Input id="e-desc" name="description" defaultValue={log.description} />
+          </Field>
+          <div className="flex items-center gap-1 @lg/logs:h-9">
+            <Button type="submit" size="sm" disabled={saving}>
+              {saving ? <><Spinner />{t('صبر کنید…')}</> : t("ذخیره")}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={onClose}>{t("بستن")}</Button>
+          </div>
+        </form>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/**
  * تایمرِ زنده — عددِ روی صفحه هر دقیقه جلو می‌رود.
  * ⚠️ فقط نمایش است؛ مدتِ واقعی را سرور از لحظهٔ شروع حساب می‌کند، پس بستنِ
  * تب چیزی را از بین نمی‌برد.
@@ -219,12 +309,30 @@ export function HoursView({ data }: { data: HoursData }) {
   const [confirmState, confirm] = useActionState(confirmPendingAction, {});
   useActionToast(confirmState);
   const [editing, setEditing] = useState<LogRow | null>(null);
-  const [editState, edit] = useActionState<HoursState, FormData>(async (prev, form) => {
+  /** ردیفی که تازه ذخیره شد — چند لحظه رنگ می‌گیرد تا چشم گمش نکند. */
+  const [savedId, setSavedId] = useState<number | null>(null);
+  const [editState, edit, saving] = useActionState<HoursState, FormData>(async (prev, form) => {
     const result = await updateLogAction(prev, form);
-    if (result.message) setEditing(null);
+    if (result.message) {
+      // ⚠️ همراهِ خودِ دادهٔ تازه: بیرون از transition، ردیف یک لحظه با مقدارِ قدیمی برمی‌گشت.
+      startTransition(() => {
+        setSavedId(Number(form.get('logId')));
+        setEditing(null);
+      });
+    }
     return result;
   }, {});
   useActionToast(editState);
+  useEffect(() => {
+    if (savedId === null) return;
+    const timer = setTimeout(() => setSavedId(null), 1600);
+    return () => clearTimeout(timer);
+  }, [savedId]);
+  /** بستن بی‌ذخیره؛ فوکوس به مدادِ همان ردیف برمی‌گردد تا کاربرِ صفحه‌کلید جایش را گم نکند. */
+  const closeEdit = (id: number) => {
+    setEditing(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-edit-log="${id}"]`)?.focus({ preventScroll: true }));
+  };
   const { show } = useToast();
   /** نتیجهٔ اقدام‌های تک‌دکمه‌ای (ادامه/دور انداختنِ تایمر، حذف) — پیش از این نادیده می‌ماند. */
   const notify = (result: { message?: string; error?: string } | void) => {
@@ -377,6 +485,8 @@ export function HoursView({ data }: { data: HoursData }) {
           description={filtered ? undefined : t("با تایمر یا ثبتِ دستی شروع کنید.")}
         />
       ) : (
+        // `@container/logs`: پهنای فرمِ ویرایشِ درونِ ردیف از قابِ جدول می‌آید، نه از خودِ جدول که روی گوشی پهن‌تر است.
+        <div className="@container/logs">
         <Table data-tour="hours-list">
           <TableHeader>
             <TableRow>
@@ -388,8 +498,13 @@ export function HoursView({ data }: { data: HoursData }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.logs.map((l) => (
-              <TableRow key={l.id}>
+            {data.logs.map((l) => (editing?.id === l.id ? (
+              <EditLogRow
+                key={l.id} log={l} projects={data.projects} canLogGeneral={data.canLogGeneral}
+                saving={saving} onSave={edit} onClose={() => closeEdit(l.id)}
+              />
+            ) : (
+              <TableRow key={l.id} className={savedId === l.id ? 'bg-primary/10 duration-500' : 'duration-500'}>
                 {/* روزِ هفته کنارِ تاریخ (۲.۱۰.۰). ⚠️ `num` فقط دورِ خودِ تاریخ؛ نامِ فارسیِ روز داخلش نمی‌رود (تستِ bidi). */}
                 <TableCell className="whitespace-nowrap">
                   <span className="num">{l.logDate}</span>
@@ -404,7 +519,15 @@ export function HoursView({ data }: { data: HoursData }) {
                   {/* ⚠️ بعد از دو هفته ثبت قفل می‌شود — دکمه هم پنهان. */}
                   {l.editable ? (
                     <>
-                      <IconButton variant="ghost" className="size-8" label={t("ویرایش")} onClick={() => setEditing(l)} data-tour="hours-edit">
+                      <IconButton
+                        variant="ghost"
+                        // مداد هنگامِ فشردن کوچک و کج می‌شود: کلیک همان لحظه حس می‌شود.
+                        className="size-8 [&_svg]:transition-transform [&_svg]:duration-150 active:[&_svg]:scale-75 active:[&_svg]:-rotate-12"
+                        label={t("ویرایش")}
+                        onClick={() => setEditing(l)}
+                        data-edit-log={l.id}
+                        data-tour="hours-edit"
+                      >
                         <Pencil className="size-3.5" />
                       </IconButton>
                       <IconButton
@@ -431,9 +554,10 @@ export function HoursView({ data }: { data: HoursData }) {
                   )}
                 </TableActionsCell>
               </TableRow>
-            ))}
+            )))}
           </TableBody>
         </Table>
+        </div>
       )}
 
       {/* پورتِ pager ِ افزونه: ۱۵تایی با حفظِ فیلترها — صفحه در آدرس است، پس پیوند. */}
@@ -445,48 +569,6 @@ export function HoursView({ data }: { data: HoursData }) {
         hrefOf={pageHref}
         label={t('{n} ثبت', { n: data.pager.total })}
       />
-
-      {editing && (
-        <Panel title={tr('ویرایشِ ثبتِ {date}', { date: ltr(editing.logDate) })}>
-          {/* پورتِ ویرایشِ درون‌خطیِ افزونه: تاریخ، پروژه، ساعت، دقیقه، توضیح. */}
-          {/*
-            ⚠️ `key` ِ ردیف: با «ویرایش» ِ ردیفِ دیگر فیلدهای کنترل‌نشده متنِ ردیفِ قبلی را نگه
-            می‌داشتند و ذخیره آن را روی ردیفِ تازه می‌نوشت (۳.۲۵.۰).
-          */}
-          <form key={editing.id} action={edit} className="flex flex-wrap items-end gap-2" data-tour="hours-edit-form">
-            <input type="hidden" name="logId" value={editing.id} />
-            <Field>
-              <FieldLabel htmlFor="e-date">{t("تاریخ")}</FieldLabel>
-              <DatePicker id="e-date" name="logDate" className="w-[9.5rem]" defaultValue={editing.logDate} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="e-project">{t("پروژه")}</FieldLabel>
-              <ProjectSelect
-                projects={withCurrentTarget(data.projects, editing)}
-                id="e-project"
-                allowGeneral={data.canLogGeneral}
-                defaultValue={editing.projectId === null ? '' : (editing.unitEntryId === null ? String(editing.projectId) : `${editing.projectId}:${editing.unitEntryId}`)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="e-h">{t("ساعت")}</FieldLabel>
-              <Input id="e-h" name="hours" type="number" min={0} className="num w-16"
-                defaultValue={Math.floor(editing.minutes / 60)} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="e-m">{t("دقیقه")}</FieldLabel>
-              <Input id="e-m" name="minutes" type="number" min={0} max={59} className="num w-16"
-                defaultValue={editing.minutes % 60} />
-            </Field>
-            <Field className="flex-1">
-              <FieldLabel htmlFor="e-desc">{t("توضیح")}</FieldLabel>
-              <Input id="e-desc" name="description" defaultValue={editing.description} />
-            </Field>
-            <Submit>{t("ذخیره")}</Submit>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>{t("بستن")}</Button>
-          </form>
-        </Panel>
-      )}
     </div>
   );
 }

@@ -2,6 +2,16 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.29.0] - 2026-12-19
+
+### Changed
+- **Work hours are edited in place:** the pencil now turns the row itself into the edit form. Before, the form opened in a panel below the whole list, so in a long list it was off screen and the click looked like it did nothing. The pencil reacts while pressed, the form slides in, and the row is highlighted for a moment after saving. Escape closes the form without saving.
+- **"Show more" makes the card taller:** on the dashboards, "Show more" scrolled the list inside a card of fixed height. Now the card itself grows to show the whole list and the cards below move down, the same as "Manual entry" in the hours card. "Show less" returns it to its saved height. Several cards can be open at once.
+
+### Fixed
+- **A rejected edit keeps what you typed:** when saving an hours entry failed (for example a missing duration), the fields went back to their old values. They now stay as typed.
+- **"Back to my account" is readable in dark mode:** in the "View as user" bar the button had dark text on a dark background.
+
 ## [3.28.0] - 2026-12-17
 
 ### Added

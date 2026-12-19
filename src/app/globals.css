@@ -638,9 +638,10 @@
  * ⚠️ بخشِ بازشونده (۳.۲۰.۴): «ثبتِ دستی» ِ کارتِ ثبتِ ساعت یک `<details>` است. کاربر که بازش کند
  * کارت تا قدِ محتوا بلند می‌شود (کارت‌های زیرین پایین می‌روند، چون چیدمان قدِ واقعی را می‌سنجد)
  * و با بستنش به قدِ کاربر برمی‌گردد — پیش از این کارتِ قدِ ثابت اسکرول می‌خورد.
+ * «مشاهدهٔ بیشتر» ِ فهرست‌ها (ExpandableList، ۳.۲۹.۰) هم همین قاعده را دارد.
  * ظرفِ قد (size) باید به inline-size برگردد، وگرنه قدِ خودکارِ ظرف صفر می‌شود.
  */
-[data-fixed].kz-card:has(details[open]) {
+[data-fixed].kz-card:has(details[open], [data-expandable='open']) {
   container-type: inline-size;
   height: auto;
   min-height: var(--kz-card-h);
@@ -648,13 +649,15 @@
   grid-template-rows: auto;
 }
 /* زیرمجموعه‌های «تمام‌قد» (۱۰۰٪ ِ قدِ ثابت) هم به قدِ محتوا برمی‌گردند. */
-[data-fixed].kz-card:has(details[open]) > *,
-[data-fixed].kz-card:has(details[open]) > .kz-tl > div {
+[data-fixed].kz-card:has(details[open], [data-expandable='open']) > *,
+[data-fixed].kz-card:has(details[open], [data-expandable='open']) > .kz-tl > div {
   height: auto;
 }
-[data-fixed].kz-card:has(details[open]) > .kz-tl { grid-template-rows: auto; }
+[data-fixed].kz-card:has(details[open], [data-expandable='open']) > .kz-tl { grid-template-rows: auto; }
 /* بدنهٔ پنل با `flex: 1 1 0` محتوایش را در قدِ کارت حساب نمی‌کرد. */
-[data-fixed].kz-card:has(details[open]) [data-slot='card'] > div:last-child { flex: none; }
+[data-fixed].kz-card:has(details[open], [data-expandable='open']) [data-slot='card'] > div:last-child { flex: none; }
+/* کارتِ دوفهرستی: با باز شدنِ یکی، قدِ کارت آزاد است؛ فهرستِ بستهٔ دیگر همان قدِ پیشینش را نگه می‌دارد. */
+[data-fixed].kz-card:has([data-expandable='open']) [data-expandable='closed'] { max-height: var(--kz-list-h); }
 [data-fixed] > section,
 [data-fixed] > .kz-metric,
 [data-fixed] > .kz-tl,
