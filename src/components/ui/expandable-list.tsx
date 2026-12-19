@@ -20,6 +20,8 @@ import { cn } from '@/lib/utils';
  * «مشاهدهٔ بیشتر» همه‌جا خودِ کارت را بلند می‌کند (۳.۲۹.۰، به خواستِ کاربر) — مثلِ «ثبتِ دستی» ِ کارتِ
  * ساعت: کارت‌های زیرین پایین می‌روند و با «نمایش کمتر» همه چیز برمی‌گردد. پیش از این در شبکهٔ داشبورد
  * کارت ثابت می‌ماند و فهرست داخلِ خودش اسکرول می‌خورد.
+ * در شبکهٔ داشبورد فقط یک فهرست باز می‌ماند (۳.۳۰.۰): باز شدنِ یکی قبلی را جمع می‌کند و خودِ شبکه جای
+ * کارتِ تازه را روی صفحه ثابت نگه می‌دارد (dashboard-grid.tsx، EXPAND_EVENT) تا صفحه زیرِ دستِ کاربر نپرد.
  * `inPlace` = کارتِ شبکهٔ داشبورد: قدِ ثابتِ کاربر را می‌فهمد و فوکوس روی ردیفِ پنهان بازش می‌کند.
  *
  * سرگروه (`<li data-group-head>`، مثلِ سرِ روز یا نامِ پروژه): در شمارش و limit حساب نمی‌شود — فهرستِ
@@ -40,8 +42,10 @@ export function useExpandFill() {
   return React.useContext(FillCtx);
 }
 
+/** باز شدنِ یک فهرستِ داشبورد — `detail` همان `<ul>` است. بقیه جمع می‌شوند و شبکه جایش را نگه می‌دارد. */
+export const EXPAND_EVENT = 'kz-expandable-open';
 /** زمانِ بلند و کوتاه شدنِ فهرست (همان `duration-300` ِ پایین). */
-const GROW_MS = 300;
+export const GROW_MS = 300;
 /** جای سربرگِ چسبانِ بالای صفحه (پیکسل). */
 const HEADER = 72;
 
@@ -126,6 +130,17 @@ export function ExpandableList({
     // `open`: پس از بسته شدن پیش از نقاشی دوباره سنجیده می‌شود، وگرنه دکمه یک لحظه غیب می‌شد.
   }, [fill, cut, items.length, open]);
 
+  // ⚠️ پیش از `return` ِ زودهنگامِ پایین؛ تابعِ جمع کردن هر رندر در ref تازه می‌شود.
+  const quietCollapse = React.useRef<() => void>(() => {});
+  React.useEffect(() => {
+    if (!inPlace) return;
+    const onOther = (e: Event) => {
+      if ((e as CustomEvent<HTMLUListElement>).detail !== ref.current) quietCollapse.current();
+    };
+    window.addEventListener(EXPAND_EVENT, onOther);
+    return () => window.removeEventListener(EXPAND_EVENT, onOther);
+  }, [inPlace]);
+
   const overflowing = fill ? (m?.hidden ?? 0) > 0 || open : rowCount > limit;
   if (!fill && !overflowing) return <ul ref={setRef} {...listProps} className={className}>{children}</ul>;
 
@@ -133,6 +148,7 @@ export function ExpandableList({
   const expand = () => {
     clearTimeout(timer.current);
     const ul = ref.current;
+    if (inPlace && ul) window.dispatchEvent(new CustomEvent(EXPAND_EVENT, { detail: ul }));
     if (fill && ul) {
       if (!open) shut.current = ul.clientHeight;
       setGrow(shut.current);
@@ -142,11 +158,12 @@ export function ExpandableList({
     }
     setOpen(true);
   };
-  const collapse = () => {
+  /** `quiet`: خودکار، چون کارتِ دیگری باز شد — صفحه را سراغِ این کارت نمی‌برد. */
+  const collapse = (quiet = false) => {
     clearTimeout(timer.current);
     const ul = ref.current;
     // کارت که کوتاه شد، اگر بالایش زیرِ سربرگِ چسبان مانده باشد به دید برمی‌گردد (پس از نشستنِ چیدمان).
-    const back = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const back = () => quiet || requestAnimationFrame(() => requestAnimationFrame(() => {
       const top = (ul?.closest('.kz-card, [data-slot="card"], section') ?? ul)?.getBoundingClientRect().top ?? HEADER;
       if (top < HEADER) window.scrollBy({ top: top - HEADER, behavior: 'smooth' });
     }));
@@ -157,6 +174,7 @@ export function ExpandableList({
     timer.current = setTimeout(() => { setOpen(false); setGrow(undefined); back(); }, GROW_MS + 60);
   };
   const toggle = () => (collapsed ? expand() : collapse());
+  quietCollapse.current = () => { if (open) collapse(true); };
 
   const maxHeight = fill
     ? grow
