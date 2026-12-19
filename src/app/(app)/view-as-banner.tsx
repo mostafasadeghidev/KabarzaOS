@@ -21,7 +21,14 @@ export function ViewAsBanner({ name }: { name: string }) {
         {t('فقط دیدن؛ هیچ تغییری ذخیره نمی‌شود.')}
       </span>
       <form action={stopViewAsAction}>
-        <Button type="submit" size="xs" variant="outline" className="border-amber-950/30 bg-amber-50 text-amber-950 hover:bg-amber-100">
+        {/*
+          ⚠️ نه `outline`: لایهٔ ظاهری (visual-layer.css) زمینهٔ آن را با رنگِ کارت می‌پوشاند و در تمِ تیره متنِ
+          قهوه‌ای روی زمینهٔ تیره خوانده نمی‌شد. این نوار در هر دو تم نارنجی است، پس دکمه هم رنگِ ثابت دارد.
+        */}
+        <Button
+          type="submit" size="xs" variant="ghost"
+          className="bg-amber-950 text-amber-50 hover:bg-amber-900 hover:text-white dark:hover:bg-amber-900"
+        >
           {t('برگشت به حسابِ خودم')}
         </Button>
       </form>

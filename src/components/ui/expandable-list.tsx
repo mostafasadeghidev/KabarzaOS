@@ -17,15 +17,17 @@ import { cn } from '@/lib/utils';
  * و ردیفِ دوخطی هم درست است. سنجش با getBoundingClientRect است، نه offsetTop: offsetParent ِ
  * ردیف و فهرست همیشه یکی نیست و قابِ بسته گاهی تا ته باز می‌ماند.
  *
- * حالتِ «درجا» (`inPlace`، شبکهٔ داشبورد): «مشاهدهٔ بیشتر» کارت را بلند **نمی‌کند** — اسکرولِ
- * داخلی را روشن می‌کند و فهرست را نرم تا ردیف‌های پنهان می‌برد، تا چیدمانِ کارت‌های کناری به هم نریزد.
- * در هر لحظه فقط یک فهرستِ درجا باز است؛ باز کردنِ یکی بقیه را می‌بندد.
+ * «مشاهدهٔ بیشتر» همه‌جا خودِ کارت را بلند می‌کند (۳.۲۹.۰، به خواستِ کاربر) — مثلِ «ثبتِ دستی» ِ کارتِ
+ * ساعت: کارت‌های زیرین پایین می‌روند و با «نمایش کمتر» همه چیز برمی‌گردد. پیش از این در شبکهٔ داشبورد
+ * کارت ثابت می‌ماند و فهرست داخلِ خودش اسکرول می‌خورد.
+ * `inPlace` = کارتِ شبکهٔ داشبورد: قدِ ثابتِ کاربر را می‌فهمد و فوکوس روی ردیفِ پنهان بازش می‌کند.
  *
  * سرگروه (`<li data-group-head>`، مثلِ سرِ روز یا نامِ پروژه): در شمارش و limit حساب نمی‌شود — فهرستِ
  * گروه‌دار را تخت بنویسید (سرگروه و ردیف‌ها هم‌سطح) تا «مشاهدهٔ بیشتر» ردیف‌ها را بشمارد، نه گروه‌ها.
  *
  * حالتِ «پر کردن» (`ExpandFillProvider`، کارتی با قدِ ثابتِ کاربر): فهرست هر جایی که در کارت مانده
  * می‌گیرد و هر چه جا نشد پشتِ «مشاهدهٔ بیشتر» می‌رود — شمارِ ردیف‌ها از قدِ کارت می‌آید، نه از limit.
+ * باز که شد، قاعدهٔ `:has([data-expandable='open'])` در globals.css قدِ ثابتِ کارت را آزاد می‌کند.
  */
 
 const FillCtx = React.createContext(false);
@@ -38,8 +40,10 @@ export function useExpandFill() {
   return React.useContext(FillCtx);
 }
 
-/** فقط یک فهرستِ درجا باز — باز شدنِ هر کدام این رویداد را با شناسهٔ خودش می‌فرستد. */
-const OPEN_EVENT = 'kz-expandable-open';
+/** زمانِ بلند و کوتاه شدنِ فهرست (همان `duration-300` ِ پایین). */
+const GROW_MS = 300;
+/** جای سربرگِ چسبانِ بالای صفحه (پیکسل). */
+const HEADER = 72;
 
 export function ExpandableList({
   children,
@@ -51,7 +55,7 @@ export function ExpandableList({
 }: {
   children: React.ReactNode;
   limit?: number;
-  /** باز شدن بی بلند شدنِ قاب (اسکرولِ داخلی) — کارت‌های شبکهٔ داشبورد. */
+  /** کارت‌های شبکهٔ داشبورد — قدِ ثابتِ کاربر و باز شدن با فوکوس. */
   inPlace?: boolean;
   className?: string;
   /** دسترسی به خودِ ul (مثلاً میان‌برهای صفحه‌کلیدِ صندوق). */
@@ -75,10 +79,17 @@ export function ExpandableList({
     ref.current = el;
     if (listRef) listRef.current = el;
   };
-  const id = React.useId();
   const [open, setOpen] = React.useState(false);
+  /**
+   * قدِ ثابت: max-height ِ فهرست هنگامِ بلند و کوتاه شدن. قدِ بستهٔ این حالت از کارت می‌آید، نه از عدد؛
+   * پس پیش از باز شدن سنجیده می‌شود تا حرکت از همان‌جا شروع و به همان‌جا ختم شود.
+   */
+  const [grow, setGrow] = React.useState<number | undefined>(undefined);
+  const shut = React.useRef(0);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  React.useEffect(() => () => clearTimeout(timer.current), []);
   /** closed: قدِ بسته (حالتِ limit)؛ hidden: شمارِ ردیف‌هایی که کامل دیده نمی‌شوند؛ firstHidden: جای اولین‌شان. */
-  const [m, setM] = React.useState<{ closed: number; full: number; hidden: number; firstHidden: number } | null>(null);
+  const [m, setM] = React.useState<{ shown: number; closed: number; full: number; hidden: number; firstHidden: number } | null>(null);
 
   React.useLayoutEffect(() => {
     const ul = ref.current;
@@ -105,54 +116,57 @@ export function ExpandableList({
           if (firstHidden < 0) firstHidden = b.top;
         }
       }
-      setM({ closed, full: ul.scrollHeight, hidden, firstHidden: Math.max(0, firstHidden) });
+      setM({ shown: ul.clientHeight, closed, full: ul.scrollHeight, hidden, firstHidden: Math.max(0, firstHidden) });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(ul);
     for (const c of ul.children) ro.observe(c);
     return () => ro.disconnect();
-  }, [fill, cut, items.length]);
-
-  // باز شدنِ فهرستِ دیگری این یکی را می‌بندد.
-  React.useEffect(() => {
-    if (!inPlace) return;
-    const onOther = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === id) return;
-      setOpen(false);
-      ref.current?.scrollTo({ top: 0 });
-    };
-    window.addEventListener(OPEN_EVENT, onOther);
-    return () => window.removeEventListener(OPEN_EVENT, onOther);
-  }, [id, inPlace]);
+    // `open`: پس از بسته شدن پیش از نقاشی دوباره سنجیده می‌شود، وگرنه دکمه یک لحظه غیب می‌شد.
+  }, [fill, cut, items.length, open]);
 
   const overflowing = fill ? (m?.hidden ?? 0) > 0 || open : rowCount > limit;
   if (!fill && !overflowing) return <ul ref={setRef} {...listProps} className={className}>{children}</ul>;
 
   const collapsed = !open;
-  const toggle = () => {
+  const expand = () => {
+    clearTimeout(timer.current);
     const ul = ref.current;
-    if (!inPlace) { setOpen((o) => !o); return; }
-    if (collapsed) {
-      window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
-      setOpen(true);
-      // اسکرول روشن شد؛ فهرست را تا اولین ردیفِ پنهان ببر (کمی بالاتر، تا ردیفِ قبلی هم پیدا باشد).
-      requestAnimationFrame(() => ul?.scrollTo({ top: Math.max(0, (m?.firstHidden ?? 0) - 24), behavior: 'smooth' }));
-    } else {
-      ul?.scrollTo({ top: 0, behavior: 'smooth' });
-      setOpen(false);
+    if (fill && ul) {
+      if (!open) shut.current = ul.clientHeight;
+      setGrow(shut.current);
+      requestAnimationFrame(() => requestAnimationFrame(() => setGrow(ul.scrollHeight)));
+      // پس از حرکت سقف برداشته می‌شود تا ردیفِ تازه یا دوخطی شدن بریده نشود.
+      timer.current = setTimeout(() => setGrow(undefined), GROW_MS + 60);
     }
+    setOpen(true);
   };
+  const collapse = () => {
+    clearTimeout(timer.current);
+    const ul = ref.current;
+    // کارت که کوتاه شد، اگر بالایش زیرِ سربرگِ چسبان مانده باشد به دید برمی‌گردد (پس از نشستنِ چیدمان).
+    const back = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const top = (ul?.closest('.kz-card, [data-slot="card"], section') ?? ul)?.getBoundingClientRect().top ?? HEADER;
+      if (top < HEADER) window.scrollBy({ top: top - HEADER, behavior: 'smooth' });
+    }));
+    if (!fill || !ul) { setOpen(false); timer.current = setTimeout(back, GROW_MS + 60); return; }
+    setGrow(ul.scrollHeight);
+    requestAnimationFrame(() => requestAnimationFrame(() => setGrow(shut.current)));
+    // ⚠️ `open` تا پایانِ حرکت می‌ماند: با بسته شدن، کارت همان لحظه به قدِ ثابت می‌پرید.
+    timer.current = setTimeout(() => { setOpen(false); setGrow(undefined); back(); }, GROW_MS + 60);
+  };
+  const toggle = () => (collapsed ? expand() : collapse());
 
   const maxHeight = fill
-    ? undefined
+    ? grow
     : m
-      ? (collapsed || inPlace ? m.closed : m.full)
+      ? (collapsed ? m.closed : m.full)
       : `${(limit + 0.6) * 1.625}rem`; // پیش از سنجش: تخمینِ ردیفِ ۲۶px ِ RiskList، تا صفحه نپرد.
   const hiddenCount = m && (fill || m.hidden > 0) ? m.hidden : rowCount - limit;
 
   return (
-    <div className={cn('grid gap-2', fill && 'flex min-h-0 flex-1 flex-col')}>
+    <div className={cn('grid gap-2', fill && (open ? 'flex flex-none flex-col' : 'flex min-h-0 flex-1 flex-col'))}>
       <ul
         ref={setRef}
         {...listProps}
@@ -162,23 +176,22 @@ export function ExpandableList({
           const ul = ref.current;
           if (!ul || e.target === ul) return;
           if (e.target.getBoundingClientRect().bottom > ul.getBoundingClientRect().bottom + 1) {
-            window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
-            setOpen(true);
+            expand();
           }
         } : undefined}
         className={cn(
-          collapsed || !inPlace ? 'overflow-hidden' : 'overflow-x-hidden overflow-y-auto',
+          'overflow-hidden',
           // ⚠️ `content-start`: در حالتِ پر کردن فهرست تا تهِ کارت کش می‌آید و ردیف‌های grid
           // به‌طورِ پیش‌فرض فضای خالی را بینِ خودشان پخش می‌کنند (دو نامِ «آنلاین اکنون» با فاصلهٔ زیاد).
-          fill && 'min-h-0 flex-1 content-start',
-          !fill && 'transition-[max-height] duration-300 ease-out motion-reduce:transition-none',
+          fill && (open ? 'flex-none content-start' : 'min-h-0 flex-1 content-start'),
+          (!fill || open) && 'transition-[max-height] duration-300 ease-out motion-reduce:transition-none',
           // ردیفِ grid به‌طورِ پیش‌فرض از محتوایش کوچک‌تر نمی‌شود و قابِ overflow-hidden لبه‌اش را می‌بُرد.
           '[&>li]:min-w-0',
           // انتهای قابِ بسته محو می‌شود تا معلوم باشد فهرست ادامه دارد.
           collapsed && overflowing && '[mask-image:linear-gradient(to_bottom,#000_calc(100%-2.75rem),transparent)]',
           className,
         )}
-        style={{ maxHeight }}
+        style={{ maxHeight, '--kz-list-h': fill && collapsed && m ? `${m.shown}px` : undefined } as React.CSSProperties}
       >
         {items.map((item, i) =>
           // ردیف‌های پنهان کمی تار، کنارِ محوشدگی — «متنِ انتها بلور» (فقط حالتِ limit).
