@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, EyeOff, GripVertical, LayoutGrid, Pencil, Plus, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -12,7 +12,7 @@ import { useT } from '@/i18n/client';
 import { CardHelpProvider } from '@/components/ui/card-help';
 import { Hint } from '@/components/ui/tooltip';
 import { HeaderAction } from '@/components/header-actions';
-import { ExpandFillProvider } from '@/components/ui/expandable-list';
+import { EXPAND_EVENT, ExpandFillProvider, GROW_MS } from '@/components/ui/expandable-list';
 import { cn } from '@/lib/utils';
 import { TaskDialog } from '../projects/[id]/task-dialog';
 import { EventDialog } from '../activity/event-dialog';
@@ -314,6 +314,41 @@ export function DashboardGrid({ widgets, userId, scope, defaults }: {
     return () => { elsRef.current.delete(el); roRef.current?.unobserve(el); };
   }, []);
   const measured = Object.keys(spans).length > 0;
+
+  /*
+   * جای کارتی که تازه باز شد روی صفحه ثابت می‌ماند (۳.۳۰.۰): هم‌زمان کارتِ بازِ قبلی جمع می‌شود و اگر بالاتر
+   * باشد، همه چیز بالا می‌پرید و سرِ کارتِ تازه از دید می‌رفت. جای کارت‌ها فقط با رندرِ همین شبکه عوض می‌شود،
+   * پس اصلاحِ اسکرول در useLayoutEffect ِ همان رندر و پیش از نقاشی است — کاربر هیچ پرشی نمی‌بیند.
+   */
+  const hold = useRef<{ el: HTMLElement; top: number } | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const root = document.documentElement;
+    const release = () => { clearTimeout(timer); hold.current = null; root.style.overflowAnchor = ''; };
+    const onExpand = (e: Event) => {
+      const el = (e as CustomEvent<HTMLElement>).detail.closest<HTMLElement>('[data-widget]');
+      if (!el || !gridRef.current?.contains(el)) return;
+      release();
+      hold.current = { el, top: el.getBoundingClientRect().top };
+      // لنگرِ خودِ مرورگر خاموش، تا دو اصلاح روی هم نیفتد.
+      root.style.overflowAnchor = 'none';
+      timer = setTimeout(release, GROW_MS + 500);
+    };
+    window.addEventListener(EXPAND_EVENT, onExpand);
+    // ⚠️ کاربر که خودش اسکرول کند، نگه داشتن تمام است؛ وگرنه صفحه با او کشمکش می‌کرد.
+    const byUser = ['wheel', 'touchmove', 'keydown'] as const;
+    for (const n of byUser) window.addEventListener(n, release, { passive: true });
+    return () => {
+      release();
+      window.removeEventListener(EXPAND_EVENT, onExpand);
+      for (const n of byUser) window.removeEventListener(n, release);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (!hold.current) return;
+    const shift = hold.current.el.getBoundingClientRect().top - hold.current.top;
+    if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: 'instant' });
+  });
 
   /* اسکرولِ خودکار هنگامِ کشیدن: نزدیکِ لبهٔ بالا یا پایین، ظرفِ اسکرول (یا خودِ صفحه) حرکت می‌کند. */
   useEffect(() => {

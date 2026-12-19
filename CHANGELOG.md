@@ -2,6 +2,11 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.30.0] - 2026-12-19
+
+### Changed
+- **One expanded dashboard card at a time:** "Show more" on a card now closes the card that was open before. The card you just opened keeps its place on the screen while the other one shrinks, even when the shrinking card is above it, so the page does not jump. Scrolling during the movement takes over right away.
+
 ## [3.29.0] - 2026-12-19
 
 ### Changed
