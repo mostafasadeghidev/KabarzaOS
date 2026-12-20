@@ -55,6 +55,7 @@ export async function getInvoice(actor: Actor, projectId: number) {
 
   const payments = await db
     .select({
+      id: projectPayments.id,
       direction: projectPayments.direction,
       amount: projectPayments.amount,
       currencyId: projectPayments.currencyId,
@@ -128,6 +129,8 @@ export async function getInvoice(actor: Actor, projectId: number) {
     rateMissing,
     clients: clientRows.map((c) => c.name).filter((n): n is string => Boolean(n)),
     charges,
+    /** هزینه‌ها با شناسه — فرمِ صدورِ فاکتورِ رسمی (۳.۳۱.۰). ردیفِ صفرِ `charges` قیمتِ پروژه است. */
+    expenses: expenses.map((p, i) => ({ id: p.id, note: p.note ?? '', date: day(p.paidAt), amount: charges[i + 1]!.amount })),
     receipts: incoming.map((p) => ({
       description: p.note || 'پرداخت کارفرما',
       date: day(p.paidAt),

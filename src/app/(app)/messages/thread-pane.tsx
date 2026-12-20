@@ -134,6 +134,7 @@ export function ThreadPane({
   viewerId,
   poll,
   onClose,
+  onRead,
   backButtonClass = '@3xl/main:hidden',
   showProjectLink = true,
 }: {
@@ -144,6 +145,8 @@ export function ThreadPane({
   poll: { enabled: boolean; seconds: number };
   /** بستنِ گفتگو (دکمهٔ برگشت، پس از حذف، یا گفتگوی باز‌نشدنی). */
   onClose?: () => void;
+  /** گفتگو (یا پیامِ تازه‌اش) همین حالا خوانده شد — فهرستِ کنارش بجش را بردارد. */
+  onRead?: () => void;
   /** کلاسِ دکمهٔ برگشت؛ `null` = بی‌دکمه (مثلاً در تبِ پروژه). */
   backButtonClass?: string | null;
   /** لینکِ «صفحهٔ پروژه» در سربرگِ گروهِ پروژه — در خودِ صفحهٔ پروژه بی‌معناست. */
@@ -168,7 +171,7 @@ export function ThreadPane({
   useEffect(() => {
     let alive = true;
     openThreadAction(threadId)
-      .then((t) => { if (alive) setThread(t); })
+      .then((t) => { if (alive) { setThread(t); onRead?.(); } })
       .catch(() => {
         show(tr('این گفتگو در دسترس نیست.'), 'error');
         // ⚠️ گفتگوی باز‌نشدنی بسته می‌شود؛ وگرنه قابِ گفتگو در حالتِ بارگذاری می‌ماند.
@@ -217,6 +220,7 @@ export function ThreadPane({
         if (!alive) return;
         if (data.fingerprint) fpRef.current = data.fingerprint;
         if (data.changed && data.messages) {
+          onRead?.();
           setThread((cur) => (cur
             ? {
               ...cur,

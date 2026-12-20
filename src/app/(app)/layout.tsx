@@ -376,7 +376,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         {/* صفحه‌ها همان فهرستِ منو است — یعنی همان فیلترِ مجوزِ سمتِ سرور. */}
         <CommandPalette pages={items.map(({ href, label }) => ({ href, label }))} />
         {/* ۳.۱۲.۰ — منوی پایینِ گوشی + فاصله تا محتوای آخرِ صفحه زیرش پنهان نشود. */}
-        <div aria-hidden className="h-20 md:hidden" />
+        <div aria-hidden className="h-20 md:hidden print:hidden" />
         <MobileBottomNav items={items} unread={unreadMessages} />
         {/* ۳.۱۵.۱ — برچسبِ ستون روی خانه‌های جدول‌های پشته‌ای (کارتِ گوشی). */}
         <TableStackLabels />

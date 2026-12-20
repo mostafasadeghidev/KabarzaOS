@@ -20,6 +20,10 @@ export const ACTION_LABELS: Record<string, string> = {
   'person.password': 'تعیینِ رمز برای فرد',
   'company.update': 'ویرایشِ مشخصاتِ شرکت',
 
+  // فاکتورِ رسمی (۳.۳۱.۰)
+  'invoice.issue': 'صدورِ فاکتور',
+  'invoice.cancel': 'ابطالِ فاکتور',
+
   // مرخصی
   'absence.set': 'ثبتِ مرخصی',
   'absence.delete': 'حذفِ مرخصی',

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { inArray } from 'drizzle-orm';
 import { db, sql } from '../client';
 import {
   comments, currencies, offices, projectMembers, projects, tags, taskRoles, tasks, timelogs,
@@ -138,10 +139,10 @@ describe('بردِ تسک', () => {
   });
 
   it('بسته‌ها و ریویوها با tall؛ شمارِ تب‌ها درونِ فیلترِ عضو', async () => {
-    const b = await teamTasks(manager(), { openOnly: false, assignee: { kind: 'user', id: M1 } });
+    const b = await teamTasks(manager(), { openOnly: false, assignee: { kind: 'member', id: M1 } });
     expect(b.allCount).toBe(3);
     expect(b.statusCounts.map((s) => [s.id, s.n])).toEqual([[todo, 1], [review, 1], [expect.any(Number), 1]]);
-    const onlyReview = await teamTasks(manager(), { openOnly: false, assignee: { kind: 'user', id: M1 }, statusTagId: review });
+    const onlyReview = await teamTasks(manager(), { openOnly: false, assignee: { kind: 'member', id: M1 }, statusTagId: review });
     expect(onlyReview.rows.map((r) => r.title)).toEqual(['ریویو-سارا']);
     expect(onlyReview.total).toBe(1);
     // ⚠️ «همه» شمارِ بی‌تب را نگه می‌دارد، نه شمارِ تبِ انتخاب‌شده.
@@ -164,11 +165,20 @@ describe('بردِ تسک', () => {
     expect(last.rows).toHaveLength(3);
   });
 
-  it('گزینه‌های فیلتر: اعضا و نقش‌هایی که روی تسک‌اند', async () => {
+  it('گزینه‌های فیلتر: همهٔ اعضای تیم (بی‌تسک هم)، و نقش‌هایی که روی تسک‌اند', async () => {
     const o = await taskFilterOptions(manager());
-    expect(o.assignees.map((a) => a.name).sort()).toEqual(['بابک', 'سارا'].sort());
+    // «مدیر» هیچ تسکی ندارد ولی عضوِ دفتر است؛ کارفرما و عضوِ دفترِ دیگر نمی‌آیند.
+    expect(o.assignees.map((a) => a.name).sort()).toEqual(['بابک', 'سارا', 'مدیر'].sort());
     expect(o.roles.map((r) => r.name)).toEqual(['طراح']);
     expect(o.priorities.map((p) => p.name)).toEqual(['فوری']);
+  });
+
+  it('⚠️ عضوِ رفته فقط تا وقتی تسکی به نامش مانده در فیلتر می‌ماند', async () => {
+    const names = async () => (await taskFilterOptions(manager())).assignees.map((a) => a.name);
+    await db.update(users).set({ memberState: 'locked' }).where(inArray(users.id, [MGR, M1]));
+    expect((await names()).sort()).toEqual(['بابک', 'سارا'].sort());
+    await db.update(users).set({ memberState: 'active' }).where(inArray(users.id, [MGR, M1]));
+    expect(await names()).toContain('مدیر');
   });
 });
 
@@ -213,10 +223,6 @@ describe('تسکِ نقشی جزوِ کارِ عضو است (visible_to_user)', 
     const board = await teamTasks(manager(), { assignee: { kind: 'member', id: M1 } });
     expect(board.rows.map((r) => r.title).sort()).toEqual(['باز-سارا', 'نقشی'].sort());
     expect(board.forMember).toEqual({ id: M1, name: 'سارا' });
-
-    // «مستقیم به نامش» (u:) همچنان فقط تسکِ خودش است.
-    const direct = await teamTasks(manager(), { assignee: { kind: 'user', id: M1 } });
-    expect(direct.rows.map((r) => r.title)).toEqual(['باز-سارا']);
 
     const profile = await teamMember(manager(), M1, { range: 'all' });
     expect(profile.stats.openTasks).toBe(2);

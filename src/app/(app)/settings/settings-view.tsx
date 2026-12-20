@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import { ChevronDown, Star } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { CatalogSection } from './catalog-section';
-import { CompanySection } from './company-section';
+import { CompanySection, type CompanyView } from './company-section';
 import { Separator } from '@/components/ui/separator';
 import { ColorPicker } from '@/components/ui/color-picker';
 import {
@@ -62,10 +62,7 @@ export interface SettingsData {
   /** برای پنهان‌کردنِ تب‌های مالکانه از دیدِ حسابدار. */
   isOwner: boolean;
   telegram: TelegramSettingsView;
-  company: {
-    name: string; address: string; taxId: string; email: string; phone: string;
-    website: string; bank: string; invoiceFooter: string; logoFileId: number | null;
-  };
+  company: CompanyView;
   staff: StaffRow[];
   /** کاربرانی که می‌توانند همکارِ ادمین شوند — برای مالک، وگرنه خالی. */
   staffCandidates: Array<{ id: number; name: string; email: string }>;

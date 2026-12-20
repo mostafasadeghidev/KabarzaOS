@@ -11,6 +11,7 @@ import { auditLog, company, files, users } from '@/db/schema';
 import { can, type Actor } from '@/domain/access/permissions';
 import { checkPasswordPolicy, hashPassword } from '@/domain/auth/password';
 import { ForbiddenError } from '@/domain/access/guard';
+import { cleanDecimal, VAT_MODES, type VatMode } from '@/domain/finance/official-invoice';
 import {
   connectDeeplink, hasBankInfo, makeTelegramLinkToken, normalizeBankInfo, normalizeTimezone, telegramLinkTokenFresh,
   telegramState, type BankInfo,
@@ -234,9 +235,19 @@ export interface CompanyInput {
   website: string;
   bank: string;
   invoiceFooter: string;
+  /** مالیات و شماره‌گذاریِ فاکتور (۳.۳۱.۰) — نیامده یعنی دست‌نخورده (ابزارِ MCP این‌ها را نمی‌فرستد). */
+  invoicing?: {
+    vatId: string; vatMode: string; vatRate: string; vatNote: string; pricesIncludeVat: boolean;
+    invoicePrefix: string; invoiceStart: string; invoiceDueDays: string;
+  };
   /** `undefined` = دست‌نخورده · `null` = بردار · عدد = همین فایل. */
   logoFileId?: number | null;
 }
+
+export const INVOICING_DEFAULTS = {
+  vatId: '', vatMode: '' as const, vatRate: '0', vatNote: '', pricesIncludeVat: false,
+  invoicePrefix: 'RE-', invoiceStart: 1, invoiceDueDays: 14,
+};
 
 export async function getCompany() {
   const rows = await db
@@ -249,6 +260,14 @@ export async function getCompany() {
       website: company.website,
       bank: company.bank,
       invoiceFooter: company.invoiceFooter,
+      vatId: company.vatId,
+      vatMode: company.vatMode,
+      vatRate: company.vatRate,
+      vatNote: company.vatNote,
+      pricesIncludeVat: company.pricesIncludeVat,
+      invoicePrefix: company.invoicePrefix,
+      invoiceStart: company.invoiceStart,
+      invoiceDueDays: company.invoiceDueDays,
       logoFileId: company.logoFileId,
     })
     .from(company)
@@ -256,7 +275,7 @@ export async function getCompany() {
 
   return rows[0] ?? {
     name: '', address: '', taxId: '', email: '', phone: '',
-    website: '', bank: '', invoiceFooter: '', logoFileId: null,
+    website: '', bank: '', invoiceFooter: '', logoFileId: null, ...INVOICING_DEFAULTS,
   };
 }
 
@@ -275,6 +294,23 @@ export async function saveCompany(actor: Actor, input: CompanyInput) {
   const logo = input.logoFileId === undefined ? {} : { logoFileId: input.logoFileId };
 
   const trim = (value: string, max = 300) => value.trim().slice(0, max);
+  const inv = input.invoicing;
+  const whole = (raw: string, fallback: number, min: number, max: number) => {
+    const n = Number(cleanDecimal(raw) ?? Number.NaN);
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.trunc(n))) : fallback;
+  };
+  const rate = inv ? Number(cleanDecimal(inv.vatRate) ?? (inv.vatRate.trim() === '' ? '0' : Number.NaN)) : 0;
+  if (inv && (!(rate >= 0 && rate <= 100) || (inv.vatMode === 'standard' && rate <= 0))) throw new ForbiddenError('company.vat_rate');
+  const invoicing = inv ? {
+    vatId: trim(inv.vatId, 60),
+    vatMode: VAT_MODES.includes(inv.vatMode as VatMode) ? (inv.vatMode as VatMode) : ('' as const),
+    vatRate: rate.toFixed(2),
+    vatNote: trim(inv.vatNote, 500),
+    pricesIncludeVat: inv.pricesIncludeVat,
+    invoicePrefix: trim(inv.invoicePrefix, 20),
+    invoiceStart: whole(inv.invoiceStart, 1, 1, 1_000_000),
+    invoiceDueDays: whole(inv.invoiceDueDays, 14, 0, 365),
+  } : {};
 
   await db.insert(company).values({
     id: 1,
@@ -287,6 +323,7 @@ export async function saveCompany(actor: Actor, input: CompanyInput) {
     website: trim(input.website, 200),
     bank: trim(input.bank, 1000),
     invoiceFooter: trim(input.invoiceFooter, 1000),
+    ...invoicing,
     ...logo,
   }).onConflictDoUpdate({
     target: company.id,
@@ -300,6 +337,7 @@ export async function saveCompany(actor: Actor, input: CompanyInput) {
       bank: trim(input.bank, 1000),
       invoiceFooter: trim(input.invoiceFooter, 1000),
       updatedAt: new Date(),
+      ...invoicing,
       ...logo,
     },
   });
@@ -310,7 +348,7 @@ export async function saveCompany(actor: Actor, input: CompanyInput) {
     action: 'company.update',
     objectType: 'company',
     objectId: 1,
-    after: input,
+    after: { ...input, ...input.invoicing, invoicing: undefined },
   });
 }
 

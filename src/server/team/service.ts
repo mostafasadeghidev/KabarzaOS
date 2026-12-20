@@ -474,7 +474,6 @@ function taskFilterConditions(filter: TeamTaskFilter, today: string) {
   const who = filter.assignee;
   // ⚠️ «بدونِ مسئول» یعنی بی‌نفر؛ تسکِ نقش‌محور هم بی‌نفر است و این‌جا می‌آید.
   if (who?.kind === 'none') out.push(isNull(tasks.assignedTo));
-  else if (who?.kind === 'user') out.push(eq(tasks.assignedTo, who.id));
   else if (who?.kind === 'role') {
     out.push(sql`exists (select 1 from ${taskRoles} where ${taskRoles.taskId} = ${tasks.id} and ${taskRoles.roleTagId} = ${who.id})`);
   } else if (who?.kind === 'member') out.push(visibleToUserSql(who.id));
@@ -899,11 +898,11 @@ export async function teamMemberProjects(actor: Actor, userId: number) {
 }
 
 /**
- * گزینه‌های فیلترِ بردِ تسک — اولویت‌ها، و عضوها و نقش‌هایی که **واقعاً** روی
- * تسک‌های دامنه هستند (`task_filter_options`).
+ * گزینه‌های فیلترِ بردِ تسک — اولویت‌ها، همهٔ اعضای تیم، و نقش‌هایی که روی تسک‌های دامنه هستند.
  *
- * ⚠️ فهرستِ مسئول از خودِ تسک‌ها می‌آید، نه از کلِ اعضا: انتخابگری که ۵۰ نام
- * دارد و ۴۷تایشان هیچ تسکی ندارند، فیلتر را بی‌فایده می‌کند.
+ * ۳.۳۱.۰ — فهرستِ اعضا: اعضای فعلیِ دفترها و کسانی که روی پروژه‌هایشان کار کرده‌اند، حتی بی‌تسک. پیش از این
+ * فقط کسی می‌آمد که تسکی **مستقیم** به نامش بود؛ عضوی که کارش از نقش می‌رسد نه در فهرست بود نه در جستجو.
+ * ⚠️ عضوِ رفته فقط وقتی می‌آید که هنوز تسکی به نامش مانده — تا مدیر آن را پیدا کند و به دیگری بدهد.
  */
 export async function taskFilterOptions(actor: Actor) {
   const scope = await teamScope(actor);
@@ -913,16 +912,18 @@ export async function taskFilterOptions(actor: Actor) {
 
   const locale = await currentLocale();
   const inScope = and(inArray(tasks.projectId, scope.projectIds), isNull(tasks.deletedAt));
+  const assigned = new Set(
+    (await db.selectDistinct({ id: tasks.assignedTo }).from(tasks).where(inScope)).flatMap((r) => r.id ?? []),
+  );
   const [priorities, assignees, roles] = await Promise.all([
     db.select({ id: tags.id, name: tagName(locale) })
       .from(tags)
       .where(eq(tags.type, 'task_priority'))
       .orderBy(tags.sortOrder, tags.id),
 
-    db.selectDistinct({ id: users.id, name: users.name })
-      .from(tasks)
-      .innerJoin(users, eq(users.id, tasks.assignedTo))
-      .where(inScope)
+    db.select({ id: users.id, name: users.name, memberState: users.memberState })
+      .from(users)
+      .where(and(isNull(users.deletedAt), inArray(users.id, [...new Set([0, ...scope.monitorable, ...assigned])])))
       .orderBy(users.name),
 
     db.selectDistinct({ id: tags.id, name: tagName(locale), sortOrder: tags.sortOrder })
@@ -933,5 +934,11 @@ export async function taskFilterOptions(actor: Actor) {
       .orderBy(tags.sortOrder, tags.id),
   ]);
 
-  return { priorities, assignees, roles: roles.map(({ id, name }) => ({ id, name })) };
+  return {
+    priorities,
+    assignees: assignees
+      .filter((u) => assigned.has(u.id) || !isInactive(normalizeState(u.memberState)))
+      .map(({ id, name }) => ({ id, name })),
+    roles: roles.map(({ id, name }) => ({ id, name })),
+  };
 }
