@@ -49,6 +49,8 @@ export const invoices = pgTable('invoices', {
   /** سندِ ابطال (Stornorechnung) به فاکتورِ باطل‌شده اشاره می‌کند. */
   cancelsId: fk('cancels_id').references((): AnyPgColumn => invoices.id),
   cancelledAt: ts('cancelled_at'),
+  /** به مشتری فرستاده شد (۳.۳۲.۰). خالی = کارفرما نمی‌بیند و آخرین شماره هنوز حذف‌شدنی است. */
+  sentAt: ts('sent_at'),
   createdBy: fk('created_by').references(() => users.id, { onDelete: 'set null' }),
   ...stamps,
 }, (t) => [

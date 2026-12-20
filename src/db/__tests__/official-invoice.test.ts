@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db, sql } from '../client';
 import { company, currencies, projectClients, projectPayments, projects, userRoles, users } from '../schema';
 import {
-  cancelInvoice, getIssuedInvoice, InvoiceError, invoiceFormData, issueInvoice, listInvoices,
+  cancelInvoice, deleteInvoice, getIssuedInvoice, InvoiceError, invoiceFormData, issueInvoice, listInvoices, markInvoiceSent,
 } from '@/server/finance/official-invoice';
 import { ForbiddenError } from '@/domain/access/guard';
 import type { Actor } from '@/domain/access/permissions';
@@ -77,6 +77,21 @@ describe('فاکتورِ رسمی', () => {
     expect(form.invoicedWork).toBe(2000);
   });
 
+  it('⚠️ تا «فرستاده شد» نخورده، کارفرما نه در فهرست می‌بیند نه با نشانیِ مستقیم', async () => {
+    const rows = await listInvoices(owner, P);
+    expect(await listInvoices(client, P)).toEqual([]);
+    for (const r of rows) {
+      expect(r.sent).toBe(false);
+      expect(await getIssuedInvoice(client, P, r.id)).toBeNull();
+      await expect(markInvoiceSent(client, P, r.id)).rejects.toBeInstanceOf(ForbiddenError);
+      await expect(deleteInvoice(client, P, r.id)).rejects.toBeInstanceOf(ForbiddenError);
+      await markInvoiceSent(owner, P, r.id);
+    }
+    expect(await listInvoices(client, P)).toHaveLength(rows.length);
+    // فرستاده‌شده دیگر پاک نمی‌شود، حتی اگر آخرین شماره باشد.
+    for (const r of rows) await expect(deleteInvoice(owner, P, r.id)).rejects.toBeInstanceOf(InvoiceError);
+  });
+
   it('دسترسی: کارفرمای همان پروژه می‌بیند ولی صادر نمی‌کند؛ عضو و کارفرمای دیگر هیچ', async () => {
     const id = (await listInvoices(client, P))[0]!.id;
     expect((await getIssuedInvoice(client, P, id))!.doc.kind).toBe('invoice');
@@ -103,5 +118,33 @@ describe('فاکتورِ رسمی', () => {
     expect(Number(storno.gross)).toBe(-1249.5);
     await expect(cancelInvoice(owner, P, storno.id)).rejects.toBeInstanceOf(InvoiceError);
     expect((await invoiceFormData(owner, P)).invoicedPaymentIds).toEqual([]);
+    // فاکتور فرستاده شده بود، پس کارفرما سندِ ابطال را هم می‌بیند.
+    expect((await listInvoices(client, P)).filter((r) => r.kind === 'storno')).toHaveLength(2);
+  });
+
+  it('⚠️ حذفِ فرستاده‌نشده: فقط آخرین شماره، و همان شماره دوباره داده می‌شود', async () => {
+    const a = await issueInvoice(owner, P, input());
+    const b = await issueInvoice(owner, P, input());
+    const numberOf = async (id: number) => (await getIssuedInvoice(owner, P, id))!.doc.number;
+    const freed = await numberOf(b);
+    expect((await getIssuedInvoice(owner, P, a))!.deletable).toBe(false);
+    await expect(deleteInvoice(owner, P, a)).rejects.toBeInstanceOf(InvoiceError);
+    await deleteInvoice(owner, P, b);
+    expect(await getIssuedInvoice(owner, P, b)).toBeNull();
+    const c = await issueInvoice(owner, P, input());
+    expect(await numberOf(c)).toBe(freed);
+    // میانی فقط باطل می‌شود و کارفرما نه خودش را می‌بیند نه سندِ ابطالش را.
+    const before = (await listInvoices(client, P)).length;
+    const storno = await cancelInvoice(owner, P, a);
+    expect(await getIssuedInvoice(client, P, storno)).toBeNull();
+    expect(await listInvoices(client, P)).toHaveLength(before);
+    await expect(markInvoiceSent(owner, P, a)).rejects.toBeInstanceOf(InvoiceError);
+    await expect(deleteInvoice(owner, P, storno)).rejects.toBeInstanceOf(InvoiceError);
+  });
+
+  it('حذف و «فرستاده شد» ِ هم‌زمان: فقط یکی انجام می‌شود', async () => {
+    const id = await issueInvoice(owner, P, input());
+    const tries = await Promise.allSettled([markInvoiceSent(owner, P, id), deleteInvoice(owner, P, id)]);
+    expect(tries.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
   });
 });

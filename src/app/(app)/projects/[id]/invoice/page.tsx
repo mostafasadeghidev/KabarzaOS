@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { FilePlus2 } from 'lucide-react';
+import { ChevronDown, FilePlus2 } from 'lucide-react';
 import { currentActor } from '@/server/auth';
 import { getInvoice } from '@/server/finance/invoice-service';
-import { canIssueInvoice, listInvoices } from '@/server/finance/official-invoice';
+import { canIssueInvoice, listInvoices, type IssuedInvoice } from '@/server/finance/official-invoice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ForbiddenError } from '@/domain/access/guard';
@@ -62,6 +62,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     throw error;
   }
 
+  // باطل‌شده و سندِ ابطالش در کارِ روزمره به کار نمی‌آیند؛ بسته می‌مانند.
+  const voided = issued.filter((r) => r.cancelled || r.kind === 'storno');
+  const active = issued.filter((r) => !voided.includes(r));
+
   const cur = data.currencyCode ?? '';
   // پورتِ `Money::format`: اعشار از خودِ ارز (تومان = ۰).
   const currency = { id: 0, code: cur, symbol: '', decimals: data.currencyDecimals } as Currency;
@@ -81,21 +85,18 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         {issued.length === 0 ? (
           <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">{t('هنوز فاکتوری برای این پروژه صادر نشده است.')}</p>
         ) : (
-          <ul className="divide-y rounded-xl border bg-card">
-            {issued.map((row) => (
-              <li key={row.id}>
-                <Link href={`/projects/${id}/invoice/${row.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-accent/50">
-                  <bdi className="num font-semibold">{row.number}</bdi>
-                  <span className="num text-muted-foreground" dir="ltr">{row.issuedOn}</span>
-                  {row.kind === 'storno' && <Badge variant="outline">{t('ابطالِ {number}', { number: ltr(row.relatedNumber ?? '') })}</Badge>}
-                  {row.cancelled && <Badge variant="outline" className="text-destructive">{t('باطل‌شده')}</Badge>}
-                  <span dir="ltr" className={`num ms-auto font-medium${row.cancelled ? ' text-muted-foreground line-through' : ''}`}>
-                    {format(row.gross, { id: 0, code: row.currency.code, symbol: '', decimals: row.currency.decimals })} {row.currency.code}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <>
+            {active.length > 0 && <InvoiceList projectId={id} rows={active} />}
+            {voided.length > 0 && (
+              <details className="group" open={active.length === 0}>
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                  <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                  {t('باطل‌شده‌ها و سندهای ابطال ({n})', { n: voided.length })}
+                </summary>
+                <div className="mt-2"><InvoiceList projectId={id} rows={voided} /></div>
+              </details>
+            )}
+          </>
         )}
       </section>
 
@@ -253,5 +254,28 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         )}
       </article>
     </main>
+  );
+}
+
+function InvoiceList({ projectId, rows }: { projectId: number; rows: IssuedInvoice[] }) {
+  return (
+    <ul className="divide-y rounded-xl border bg-card">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <Link href={`/projects/${projectId}/invoice/${row.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-accent/50">
+            <bdi className="num font-semibold">{row.number}</bdi>
+            <span className="num text-muted-foreground" dir="ltr">{row.issuedOn}</span>
+            {row.kind === 'storno' && <Badge variant="outline">{t('ابطالِ {number}', { number: ltr(row.relatedNumber ?? '') })}</Badge>}
+            {row.cancelled && <Badge variant="outline" className="text-destructive">{t('باطل‌شده')}</Badge>}
+            {!row.sent && !row.cancelled && row.kind === 'invoice' && (
+              <Badge variant="outline" className="text-amber-700 dark:text-amber-400">{t('فرستاده نشده')}</Badge>
+            )}
+            <span dir="ltr" className={`num ms-auto font-medium${row.cancelled ? ' text-muted-foreground line-through' : ''}`}>
+              {format(row.gross, { id: 0, code: row.currency.code, symbol: '', decimals: row.currency.decimals })} {row.currency.code}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

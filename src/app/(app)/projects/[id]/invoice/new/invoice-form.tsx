@@ -134,7 +134,7 @@ export function InvoiceForm({ data }: { data: InvoiceFormData }) {
   async function issue() {
     const yes = await confirm({
       title: t('فاکتور صادر شود؟'),
-      description: t('فاکتور شمارهٔ رسمی می‌گیرد و قفل می‌شود. بعد از آن ویرایش یا حذف ندارد و فقط می‌شود آن را باطل کرد.'),
+      description: t('فاکتور شمارهٔ رسمی می‌گیرد. تا وقتی «به مشتری فرستاده شد» را نزده‌اید، کارفرما آن را نمی‌بیند و اگر اشتباه بود می‌شود پاکش کرد.'),
       confirmLabel: t('صدورِ فاکتور'),
       destructive: false,
     });

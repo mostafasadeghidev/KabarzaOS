@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireActor } from '@/server/auth';
-import { cancelInvoice, InvoiceError, issueInvoice } from '@/server/finance/official-invoice';
+import { cancelInvoice, deleteInvoice, InvoiceError, issueInvoice, markInvoiceSent } from '@/server/finance/official-invoice';
 import { INVOICE_LANGS, VAT_MODES } from '@/domain/finance/official-invoice';
 import { ForbiddenError } from '@/domain/access/guard';
 
@@ -50,6 +50,26 @@ export async function issueInvoiceAction(projectId: number, input: unknown): Pro
   } catch (error) {
     return fail(error);
   }
+}
+
+async function onPending(run: typeof deleteInvoice, projectId: number, invoiceId: number): Promise<InvoiceActionResult> {
+  if (!Number.isInteger(projectId) || !Number.isInteger(invoiceId)) return { ok: false, errors: ['فاکتور پیدا نشد.'] };
+  try {
+    await run(await requireActor(), projectId, invoiceId);
+    revalidatePath(`/projects/${projectId}/invoice`);
+    return { ok: true, id: invoiceId };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+/** «به مشتری فرستاده شد» — از این لحظه کارفرما می‌بیند و سند قفل است. */
+export async function markInvoiceSentAction(projectId: number, invoiceId: number): Promise<InvoiceActionResult> {
+  return onPending(markInvoiceSent, projectId, invoiceId);
+}
+
+export async function deleteInvoiceAction(projectId: number, invoiceId: number): Promise<InvoiceActionResult> {
+  return onPending(deleteInvoice, projectId, invoiceId);
 }
 
 export async function cancelInvoiceAction(projectId: number, invoiceId: number): Promise<InvoiceActionResult> {

@@ -23,6 +23,8 @@ export const ACTION_LABELS: Record<string, string> = {
   // فاکتورِ رسمی (۳.۳۱.۰)
   'invoice.issue': 'صدورِ فاکتور',
   'invoice.cancel': 'ابطالِ فاکتور',
+  'invoice.sent': 'فرستادنِ فاکتور به مشتری',
+  'invoice.delete': 'حذفِ فاکتورِ فرستاده‌نشده',
 
   // مرخصی
   'absence.set': 'ثبتِ مرخصی',

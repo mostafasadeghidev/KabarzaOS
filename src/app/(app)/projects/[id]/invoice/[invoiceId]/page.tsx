@@ -9,7 +9,7 @@ import { PageHeader, PageShell } from '@/components/page-shell';
 import { PrintButton } from '@/components/print-button';
 import { Button } from '@/components/ui/button';
 import { InvoiceSheet } from '../invoice-sheet';
-import { CancelInvoiceButton } from '../cancel-button';
+import { InvoiceControls } from '../invoice-controls';
 
 export const generateMetadata = pageTitle('فاکتور');
 
@@ -30,6 +30,9 @@ export default async function IssuedInvoicePage({ params }: { params: Promise<{ 
   });
   if (!found) notFound();
 
+  const manage = canIssueInvoice(actor) && !actor.viewOnly && !found.isStorno && !found.cancelled;
+  const pending = !found.sent && !found.isStorno && !found.cancelled;
+
   return (
     <PageShell className="print:block print:p-0">
       <div className="print:hidden">
@@ -39,14 +42,20 @@ export default async function IssuedInvoicePage({ params }: { params: Promise<{ 
           actions={
             <>
               <Button asChild size="sm" variant="outline"><Link href={`/projects/${id}/invoice`}>{t('همهٔ فاکتورها')}</Link></Button>
-              {canIssueInvoice(actor) && !actor.viewOnly && !found.isStorno && !found.cancelled && (
-                <CancelInvoiceButton projectId={id} invoiceId={invoiceId} number={found.doc.number} />
+              {manage && (
+                <InvoiceControls projectId={id} invoiceId={invoiceId} number={found.doc.number} sent={found.sent} deletable={found.deletable} />
               )}
               <PrintButton />
             </>
           }
         />
       </div>
+      {pending && (
+        <p className="mx-auto w-full max-w-4xl rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 print:hidden">
+          {t('هنوز فرستاده نشده و کارفرما آن را نمی‌بیند. PDF را که فرستادید، «به مشتری فرستاده شد» را بزنید.')}
+          {!found.deletable && <> {t('چون شماره‌های بعدی صادر شده‌اند، فقط می‌شود باطلش کرد.')}</>}
+        </p>
+      )}
       <div className="mx-auto w-full max-w-4xl print:max-w-none">
         <InvoiceSheet doc={found.doc} cancelled={found.cancelled} />
       </div>
