@@ -5,7 +5,7 @@ import {
 
 describe('فیلترِ عضو / نقش', () => {
   it('شکل‌های نسخهٔ قبلی را می‌خواند', () => {
-    expect(parseAssignee('u:7')).toEqual({ kind: 'user', id: 7 });
+    expect(parseAssignee('u:7')).toEqual({ kind: 'member', id: 7 });
     expect(parseAssignee('r:3')).toEqual({ kind: 'role', id: 3 });
   });
 
@@ -14,7 +14,7 @@ describe('فیلترِ عضو / نقش', () => {
   });
 
   it('لینک‌های قدیمیِ خودمان نمی‌شکنند', () => {
-    expect(parseAssignee('7')).toEqual({ kind: 'user', id: 7 });
+    expect(parseAssignee('7')).toEqual({ kind: 'member', id: 7 });
     expect(parseAssignee('0')).toEqual({ kind: 'none' });
   });
 
@@ -27,7 +27,8 @@ describe('فیلترِ عضو / نقش', () => {
   });
 
   it('رفت‌وبرگشت با آدرس', () => {
-    for (const raw of ['u:4', 'r:9', 'm:3', '0']) expect(assigneeParam(parseAssignee(raw))).toBe(raw);
+    for (const raw of ['r:9', 'm:3', '0']) expect(assigneeParam(parseAssignee(raw))).toBe(raw);
+    expect(assigneeParam(parseAssignee('u:4'))).toBe('m:4');
     expect(assigneeParam(null)).toBe('');
   });
 });

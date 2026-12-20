@@ -4,7 +4,7 @@ import { TaskDue } from '@/components/task-due';
 import { TaskNumber } from '@/components/task-number';
 import { projectCodeOf } from '@/domain/projects/task-ref';
 import { UserName, avatarFor } from '@/components/user-avatar';
-import { useState } from 'react';
+import { useOptimistic, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { X } from 'lucide-react';
@@ -20,7 +20,9 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableDateCell, TableNumericCell, TableRow,
 } from '@/components/ui/table';
+import { assigneeParam, parseAssignee } from '@/domain/team/boards';
 import { useT } from '@/i18n/client';
+import { cn } from '@/lib/utils';
 import { TaskDialog } from '../projects/[id]/task-dialog';
 
 export interface BoardTask {
@@ -116,11 +118,21 @@ export function TaskBoard({ board, options }: { board: TaskBoardData; options: T
   const params = useSearchParams();
   const [openId, setOpenId] = useState<number | null>(null);
 
-  const value = (key: string) => params.get(key) ?? '';
+  /*
+   * ⚠️ فیلترها از آدرس خوانده می‌شوند و آدرس تا آمدنِ پاسخِ سرور عوض نمی‌شود. پیش از ۳.۳۱.۰ در این فاصله
+   * انتخابگر هنوز مقدارِ قبلی را داشت: «همهٔ اعضا» درست پس از انتخابِ یک نفر «بی‌تغییر» شمرده و نادیده گرفته
+   * می‌شد، و دو فیلترِ پشتِ هم یکدیگر را پاک می‌کردند. مقدارِ خواسته‌شده همان لحظه نشان داده می‌شود.
+   */
+  const [loading, startGo] = useTransition();
+  const [wanted, setWanted] = useOptimistic(params.toString(), (_prev, next: string) => next);
+  const current = new URLSearchParams(wanted);
+  const value = (key: string) => current.get(key) ?? '';
+  // از پروفایلِ عضوِ رفته آمده‌ایم و نامش در فهرست نیست — گزینهٔ جدا تا انتخابگر خالی نماند.
+  const outsider = board.forMember && !options.assignees.some((a) => a.id === board.forMember!.id) ? board.forMember : null;
   const hasFilter = ['tassignee', 'tprio', 'tdue'].some((k) => value(k) !== '');
 
   const hrefWith = (changes: Record<string, string>) => {
-    const next = new URLSearchParams(params.toString());
+    const next = new URLSearchParams(wanted);
     next.set('tab', 'tasks');
     for (const [k, v] of Object.entries(changes)) {
       if (v === '') next.delete(k);
@@ -130,10 +142,14 @@ export function TaskBoard({ board, options }: { board: TaskBoardData; options: T
     if (!('tpage' in changes)) next.delete('tpage');
     return `/team?${next.toString()}`;
   };
-  const go = (changes: Record<string, string>) => router.push(hrefWith(changes));
+  const go = (changes: Record<string, string>) => startGo(() => {
+    const href = hrefWith(changes);
+    setWanted(href.slice(href.indexOf('?') + 1));
+    router.push(href);
+  });
 
   return (
-    <div className="grid gap-3">
+    <div aria-busy={loading} className={cn('grid gap-3 transition-opacity', loading && '[&_table]:opacity-60')}>
       {/* تب‌های وضعیت — شمارش درونِ فیلترهای دیگر (همان `$pre` ِ نسخهٔ قبلی). */}
       <div className="overflow-x-auto pb-1.5" data-tour="team-tasks-status">
         <Tabs value={value('tstatus') || 'all'} onValueChange={(v) => go({ tstatus: v === 'all' ? '' : v })}>
@@ -156,24 +172,24 @@ export function TaskBoard({ board, options }: { board: TaskBoardData; options: T
         <SearchableSelect
           size="sm"
           containerClassName="w-full sm:w-52"
-          value={value('tassignee')}
+          // لینکِ قدیمی (`u:7` یا `7`) همان گزینهٔ `m:7` را نشان دهد.
+          value={assigneeParam(parseAssignee(value('tassignee')))}
           onValueChange={(v) => go({ tassignee: v })}
+          clearOnReselect
           aria-label={tr('عضو / نقش')}
-          renderMedia={(v) => (v.startsWith('m:') && board.forMember
-            ? avatarFor([board.forMember], 'm:')(v)
-            : avatarFor(options.assignees, 'u:')(v))}
+          renderMedia={avatarFor(outsider ? [...options.assignees, outsider] : options.assignees, 'm:')}
         >
           <NativeSelectOption value="">{tr('همهٔ اعضا و نقش‌ها')}</NativeSelectOption>
           {/* ⚠️ صفر معنایش «بدونِ مسئول» است، نه «همه». */}
           <NativeSelectOption value="0">{tr('بدونِ مسئول')}</NativeSelectOption>
-          {board.forMember && (
-            <NativeSelectOption value={`m:${board.forMember.id}`}>
-              {tr('کارهای {name}', { name: board.forMember.name })}
+          {outsider && (
+            <NativeSelectOption value={`m:${outsider.id}`}>
+              {tr('کارهای {name}', { name: outsider.name })}
             </NativeSelectOption>
           )}
           {options.assignees.length > 0 && (
             <NativeSelectOptGroup label={tr('اعضا')}>
-              {options.assignees.map((a) => <NativeSelectOption key={a.id} value={`u:${a.id}`}>{a.name}</NativeSelectOption>)}
+              {options.assignees.map((a) => <NativeSelectOption key={a.id} value={`m:${a.id}`}>{a.name}</NativeSelectOption>)}
             </NativeSelectOptGroup>
           )}
           {options.roles.length > 0 && (

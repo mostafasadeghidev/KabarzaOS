@@ -1,6 +1,11 @@
+import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
+import { FilePlus2 } from 'lucide-react';
 import { currentActor } from '@/server/auth';
 import { getInvoice } from '@/server/finance/invoice-service';
+import { canIssueInvoice, listInvoices } from '@/server/finance/official-invoice';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { ForbiddenError } from '@/domain/access/guard';
 import { format, type Currency } from '@/domain/money/money';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -13,7 +18,10 @@ import { pageTitle } from '@/i18n/page-title';
 export const generateMetadata = pageTitle('فاکتور');
 
 /**
- * فاکتورِ پروژه — سندِ قابلِ چاپ.
+ * فاکتورهای پروژه: فهرستِ فاکتورهای رسمیِ صادرشده، دکمهٔ صدور، و زیرش صورت‌حسابِ زنده.
+ *
+ * ⚠️ صورت‌حسابِ زنده فاکتورِ رسمی **نیست** (۳.۳۱.۰): با هر تغییرِ قیمت عوض می‌شود و شمارهٔ
+ * پیاپی ندارد؛ برای همین عنوانش «صورت‌حساب» است و شماره‌اش «مرجع».
  *
  * ⚠️ صفحهٔ جدا و ساده است تا `Ctrl+P` سندِ تمیز بدهد: بدونِ سایدبار،
  * بدونِ دکمه (کلاسِ `print:hidden`)، و با جدولی که در چاپ نمی‌شکند.
@@ -34,9 +42,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
 
-  let data;
+  let data, issued;
   try {
     data = await getInvoice(actor, id);
+    issued = await listInvoices(actor, id);
   } catch (error) {
     if (error instanceof ForbiddenError) {
       // پورتِ افزونه: شناسهٔ ناموجود «پروژه یافت نشد» می‌گوید، نه «دسترسی ندارید».
@@ -60,13 +69,42 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
   return (
     <main className="mx-auto grid w-full max-w-3xl gap-6 p-6 print:max-w-none print:p-0">
-      <div className="flex items-center justify-between print:hidden">
-        {/* بی دکمهٔ برگشت (۲.۴۲.۱) — مسیرِ صفحه در نوارِ بالا برمی‌گرداند. */}
-        <span />
+      <section className="grid gap-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">{t('فاکتورهای رسمی')}</h2>
+          {canIssueInvoice(actor) && !actor.viewOnly && (
+            <Button asChild size="sm">
+              <Link href={`/projects/${id}/invoice/new`}><FilePlus2 />{t('صدورِ فاکتور')}</Link>
+            </Button>
+          )}
+        </div>
+        {issued.length === 0 ? (
+          <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">{t('هنوز فاکتوری برای این پروژه صادر نشده است.')}</p>
+        ) : (
+          <ul className="divide-y rounded-xl border bg-card">
+            {issued.map((row) => (
+              <li key={row.id}>
+                <Link href={`/projects/${id}/invoice/${row.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-accent/50">
+                  <bdi className="num font-semibold">{row.number}</bdi>
+                  <span className="num text-muted-foreground" dir="ltr">{row.issuedOn}</span>
+                  {row.kind === 'storno' && <Badge variant="outline">{t('ابطالِ {number}', { number: ltr(row.relatedNumber ?? '') })}</Badge>}
+                  {row.cancelled && <Badge variant="outline" className="text-destructive">{t('باطل‌شده')}</Badge>}
+                  <span dir="ltr" className={`num ms-auto font-medium${row.cancelled ? ' text-muted-foreground line-through' : ''}`}>
+                    {format(row.gross, { id: 0, code: row.currency.code, symbol: '', decimals: row.currency.decimals })} {row.currency.code}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <h2 className="text-base font-semibold">{t('صورت‌حسابِ پروژه')}</h2>
         <div className="flex items-center gap-3">
           {!data.issuable && (
             <span className="text-xs text-amber-700 dark:text-amber-500">
-              {t("این پروژه کارفرما یا مبلغی ندارد؛ فاکتور صرفاً پیش‌نمایش است.")}
+              {t("این پروژه کارفرما یا مبلغی ندارد؛ این صفحه صرفاً پیش‌نمایش است.")}
             </span>
           )}
           {data.rateMissing > 0 && (
@@ -98,7 +136,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 className="mb-2 h-14 w-auto max-w-[12rem] object-contain"
               />
             )}
-            {data.issuer.name && <h1 className="text-lg font-bold">{data.issuer.name}</h1>}
+            {data.issuer.name && <p className="text-lg font-bold">{data.issuer.name}</p>}
             {data.issuer.address && (
               <p className="text-xs whitespace-pre-line text-muted-foreground">{data.issuer.address}</p>
             )}
@@ -118,7 +156,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <table className="text-sm">
             <tbody>
               <tr>
-                <td className="pe-3 text-muted-foreground">{t("شمارهٔ فاکتور")}</td>
+                <td className="pe-3 text-muted-foreground">{t("شمارهٔ مرجع")}</td>
                 <td className="num font-semibold" dir="ltr">{data.number}</td>
               </tr>
               <tr>

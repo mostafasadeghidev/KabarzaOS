@@ -126,6 +126,11 @@ export interface SearchableSelectProps {
    * عضو در «افزودنِ عضو». مقدارِ خالی (`—`) چیزی نمی‌گیرد.
    */
   renderMedia?: (value: string) => React.ReactNode;
+  /**
+   * برای فیلترها (۳.۳۱.۰): کلیکِ دوباره روی گزینهٔ انتخاب‌شده آن را برمی‌دارد (مقدارِ خالی). در فرم‌ها نه —
+   * آنجا مثلِ `<select>` انتخابِ دوباره کاری نمی‌کند.
+   */
+  clearOnReselect?: boolean;
   'aria-label'?: string;
   'aria-invalid'?: boolean;
   children?: React.ReactNode;
@@ -148,6 +153,7 @@ export function SearchableSelect({
   searchPlaceholder,
   createName,
   renderMedia,
+  clearOnReselect = false,
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
   children,
@@ -207,7 +213,8 @@ export function SearchableSelect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const pick = (next: string) => {
+  const pick = (choice: string) => {
+    const next = clearOnReselect && choice === current ? '' : choice;
     // انتخابِ گزینهٔ موجود، گزینهٔ تازهٔ قبلی را کنار می‌گذارد.
     if (next !== CREATE_VALUE) setCreated('');
     if (!controlled) setInner(next);

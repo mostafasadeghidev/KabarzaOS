@@ -2,6 +2,26 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.31.0] - 2026-12-20
+
+Migration 0091.
+
+### Added
+- **Official invoices:** "Invoice" on a project can now issue a real, numbered invoice modelled on German invoicing rules (§14 UStG). When issuing you choose the total project price or a list of the work done (with or without a price per item), tick the project expenses to include, pick the document language (German, English or Persian) and see a preview first. Expenses already on an earlier invoice start unticked, and the remaining amount is suggested.
+- **Issued invoices are locked:** each one keeps its own copy of the company, client and line data and gets a consecutive number per year (for example `RE-2026-0001`). It cannot be edited or deleted, only cancelled with a separate cancellation invoice that has its own number. Issuing stops with a clear message when a mandatory item is missing.
+- **Tax settings in company details:** VAT rate, whether prices include VAT, VAT ID and number prefix, next to the existing tax number and bank details. Small business (§19), reverse charge and "no VAT for another reason" are supported; reverse charge needs both VAT IDs.
+- Clients can see the invoices of their own projects but cannot issue them; members see none. The live project statement stays available below the invoices.
+- Not included: structured e-invoices (ZUGFeRD / XRechnung).
+
+### Changed
+- **Collapsible payments in reports:** on the member and client report pages, each project's payments (and expenses) open and close on their own.
+- **"My team" tasks filter lists every current member,** not only people with a task assigned directly. Picking a person also shows the tasks they have through their role.
+- Printed pages no longer include the mobile navigation bar.
+
+### Fixed
+- **Filters can be cleared again:** a chosen person or role in the "My team" task filter could not be removed.
+- **Message badge clears right away:** opening a conversation now removes its unread badge without a page refresh.
+
 ## [3.30.0] - 2026-12-19
 
 ### Changed

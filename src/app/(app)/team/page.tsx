@@ -33,7 +33,7 @@ type Params = {
  * نسخهٔ قبلی (`view_office_report` و `view_team_*`). عملیاتی، نه مالی.
  *
  * ⚠️ تب در **آدرس** است (`?tab=`)، نه state: کارت‌های داشبورد و پروفایلِ عضو
- * مستقیم به یک تب پیوند می‌دهند («تسک باز» → `?tab=tasks&tassignee=u:7`)، و
+ * مستقیم به یک تب پیوند می‌دهند («تسک باز» → `?tab=tasks&tassignee=m:7`)، و
  * با state صفحه همیشه روی «اعضا» باز می‌شد. هر تب فقط دادهٔ خودش را می‌خواند.
  */
 export default async function TeamPage({ searchParams }: { searchParams: Promise<Params> }) {

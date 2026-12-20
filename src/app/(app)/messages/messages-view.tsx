@@ -1,6 +1,8 @@
 'use client';
 
-import { useActionState, useEffect, useMemo, useState } from 'react';
+import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useLiveEvents } from '@/components/live';
 import { useFormStatus } from 'react-dom';
 import { BellOff, ChevronDown, Hash, Inbox, Megaphone, MessagesSquare, Plus, ShieldQuestion, Users } from 'lucide-react';
 import { composeAction, contactManagementAction, peerMessageAction, type MessageState } from './_form/actions';
@@ -245,6 +247,28 @@ export function MessagesView({
   const tz = useTimeZone();
   const { show } = useToast();
   const [openId, setOpenId] = useState<number | null>(initialThreadId);
+  /*
+   * فهرستِ گفتگوها زنده (۳.۳۱.۰). ⚠️ `inbox` از سرور می‌آید و فقط با بارگذاریِ صفحه تازه می‌شد: گفتگو باز و
+   * خوانده شده بود ولی بجش تا رفرش می‌ماند، و پیامِ تازه هم در فهرست دیده نمی‌شد. با هر خبر (خوانده شدن،
+   * پیامِ تازه) دوباره خوانده می‌شود؛ خبرهای پشتِ هم یکی می‌شوند و تبِ پنهان تا برگشتنِ کاربر صبر می‌کند.
+   */
+  const router = useRouter();
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const stale = useRef(false);
+  const refreshInbox = useCallback(() => {
+    clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      if (document.hidden) { stale.current = true; return; }
+      stale.current = false;
+      router.refresh();
+    }, 250);
+  }, [router]);
+  useLiveEvents((kind) => { if (kind !== 'ready') refreshInbox(); });
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden && stale.current) refreshInbox(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearTimeout(refreshTimer.current); document.removeEventListener('visibilitychange', onVisible); };
+  }, [refreshInbox]);
   const [composeOpen, setComposeOpen] = useState(false);
   const [channelOpen, setChannelOpen] = useState(false);
   const [composeState, composeFormAction] = useActionState<MessageState, FormData>(composeAction, {});
@@ -303,9 +327,10 @@ export function MessagesView({
   const unreadTotal = inbox.reduce((sum, row) => sum + (row.muted ? 0 : row.unread), 0);
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => inbox.filter((row) =>
-    (box === 'all' || (box === 'peer' ? row.peer === true : row.unread > 0 && !row.muted))
+    // گفتگوی باز در زبانهٔ «خوانده‌نشده» می‌ماند، وگرنه با خوانده شدنش همان لحظه از زیرِ دست می‌رفت.
+    (box === 'all' || (box === 'peer' ? row.peer === true : (row.unread > 0 && !row.muted) || row.id === openId))
     && (!needle || row.label.toLowerCase().includes(needle) || row.lastBody.toLowerCase().includes(needle)),
-  ), [inbox, box, needle]);
+  ), [inbox, box, needle, openId]);
   /*
    * سه بخش: کانال‌های تیم، گروه‌های پروژه، گفتگوها. بخشِ خالی کشیده نمی‌شود، و
    * اگر کاربر هیچ گروهی ندارد صندوق همان فهرستِ قبلی است — بی‌سرتیتر.
@@ -469,6 +494,7 @@ export function MessagesView({
               viewerId={viewerId}
               poll={poll}
               onClose={() => setOpenId(null)}
+              onRead={refreshInbox}
             />
           )}
         </section>

@@ -539,6 +539,21 @@
     border: 0;
     background: transparent;
   }
+  /* ردیفِ ریزِ بازشونده (`data-detail`، گزارشِ عضو): بسته جا نمی‌گیرد؛ باز، ادامهٔ همان کارتِ بالاست. */
+  table[data-stack] > tbody > tr[data-detail]:has(> td[colspan]) { margin: 0; gap: 0; }
+  table[data-stack] > tbody > tr[data-detail][data-open]:has(> td[colspan]) {
+    margin-bottom: 0.5rem;
+    padding: 0 0.75rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-top: 0;
+    border-radius: 0 0 0.75rem 0.75rem;
+    background: var(--color-card);
+  }
+  table[data-stack] > tbody > tr[data-open]:not([data-detail]) {
+    margin-bottom: 0;
+    border-bottom: 0;
+    border-radius: 0.75rem 0.75rem 0 0;
+  }
   table[data-stack] > tbody > tr > td {
     display: flex;
     align-items: center;

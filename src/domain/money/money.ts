@@ -20,7 +20,7 @@ export interface Currency {
  * ⚠️ رقم‌های اضافه **گرد** می‌شوند (half-up)، نه بریده — هم‌رفتار با نسخهٔ قبلی.
  * بریدن یعنی ۹۹.۹۹۹ می‌شود ۹۹.۹۹ و در جمعِ پول انحراف می‌سازد.
  */
-function toUnits(value: Money, decimals: number): bigint {
+export function toUnits(value: Money, decimals: number): bigint {
   const negative = value.trim().startsWith('-');
   const clean = value.trim().replace(/^[+-]/, '');
   const [intPart = '0', fracRaw = ''] = clean.split('.');
@@ -32,7 +32,7 @@ function toUnits(value: Money, decimals: number): bigint {
   return negative ? -units : units;
 }
 
-function fromUnits(units: bigint, decimals: number): Money {
+export function fromUnits(units: bigint, decimals: number): Money {
   const negative = units < 0n;
   const abs = (negative ? -units : units).toString().padStart(decimals + 1, '0');
   const intPart = abs.slice(0, abs.length - decimals) || '0';

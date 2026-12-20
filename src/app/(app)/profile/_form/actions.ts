@@ -20,6 +20,7 @@ export interface ProfileState {
 
 function message(error: unknown): string {
   if (error instanceof ForbiddenError) {
+    if (error.required === 'company.vat_rate') return 'درصدِ مالیات را درست بنویسید.';
     return error.required === 'company.owner_only'
       ? 'مشخصاتِ شرکت را فقط مدیرِ کل تغییر می‌دهد.'
       : 'دسترسی ندارید.';
@@ -99,6 +100,11 @@ export async function saveCompanyAction(_prev: ProfileState, formData: FormData)
       website: read('website'),
       bank: read('bank'),
       invoiceFooter: read('invoiceFooter'),
+      invoicing: {
+        vatId: read('vatId'), vatMode: read('vatMode'), vatRate: read('vatRate'), vatNote: read('vatNote'),
+        pricesIncludeVat: read('pricesIncludeVat') === '1',
+        invoicePrefix: read('invoicePrefix'), invoiceStart: read('invoiceStart'), invoiceDueDays: read('invoiceDueDays'),
+      },
     });
   } catch (error) {
     return { error: message(error) };

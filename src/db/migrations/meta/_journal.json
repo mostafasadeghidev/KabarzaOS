@@ -638,6 +638,13 @@
       "when": 1789698000061,
       "tag": "0090_telegram_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1789698000062,
+      "tag": "0091_official_invoices",
+      "breakpoints": true
     }
   ]
 }

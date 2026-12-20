@@ -21,7 +21,7 @@ import { canManageSection } from '@/domain/access/permissions';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SettingsView } from './settings-view';
 import { primeTranslations, t } from '@/i18n/server';
-import { getCompany } from '@/server/people/profile-service';
+import { getCompany, INVOICING_DEFAULTS } from '@/server/people/profile-service';
 import { assignOptions, listLibrary } from '@/server/onboarding/service';
 import { getBackupView } from '@/server/backup/service';
 import { PageHeader, PageShell } from '@/components/page-shell';
@@ -78,7 +78,7 @@ export default async function SettingsPage({
       reportConfig: actor.roles.includes('owner') ? reportConfig : { ...reportConfig, webhook: '' },
       company: company ?? {
         name: '', address: '', taxId: '', email: '',
-        phone: '', website: '', bank: '', invoiceFooter: '', logoFileId: null,
+        phone: '', website: '', bank: '', invoiceFooter: '', logoFileId: null, ...INVOICING_DEFAULTS,
       },
       isOwner: actor.roles.includes('owner'),
       health: schedulerHealth(tick, new Date()),

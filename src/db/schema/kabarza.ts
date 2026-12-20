@@ -1,10 +1,11 @@
-import { index, integer, text, date, pgTable, jsonb, check, uniqueIndex } from 'drizzle-orm/pg-core';
+import { index, integer, text, date, pgTable, jsonb, check, uniqueIndex, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { pk, fk, money, ts, stamps } from './_shared';
 import { currencies } from './base';
 import { users } from './access';
 import { ledger } from './finance';
 import { projects } from './projects';
+import type { InvoiceDoc } from '../../domain/finance/official-invoice';
 
 /**
  * گروه ۶ — جدول‌های Kabarza OS.
@@ -37,8 +38,24 @@ export const invoices = pgTable('invoices', {
   matchedLedgerId: fk('matched_ledger_id').references(() => ledger.id),
   sourceFile: text('source_file'),
   sourceHash: text('source_hash'),
+  /**
+   * فاکتورِ رسمیِ صادرشده (۳.۳۱.۰) — شمارهٔ پیاپی در هر سال و **عکسِ کاملِ سند**.
+   * ⚠️ سند فقط از روی همین عکس نشان داده می‌شود، نه از دادهٔ زندهٔ پروژه: فاکتورِ
+   * صادرشده نباید با عوض شدنِ قیمت یا نشانی تغییر کند.
+   */
+  seqYear: integer('seq_year'),
+  seq: integer('seq'),
+  snapshot: jsonb('snapshot').$type<InvoiceDoc>(),
+  /** سندِ ابطال (Stornorechnung) به فاکتورِ باطل‌شده اشاره می‌کند. */
+  cancelsId: fk('cancels_id').references((): AnyPgColumn => invoices.id),
+  cancelledAt: ts('cancelled_at'),
+  createdBy: fk('created_by').references(() => users.id, { onDelete: 'set null' }),
   ...stamps,
 }, (t) => [
+  uniqueIndex('invoices_seq_ux').on(t.seqYear, t.seq).where(sql`${t.seq} is not null`),
+  uniqueIndex('invoices_out_number_ux').on(t.number).where(sql`${t.direction} = 'outgoing'`),
+  uniqueIndex('invoices_cancels_ux').on(t.cancelsId).where(sql`${t.cancelsId} is not null`),
+  index('invoices_project_ix').on(t.projectId),
   check('invoices_direction_ck', sql`${t.direction} in ('incoming','outgoing')`),
   check('invoices_status_ck', sql`${t.status} in ('draft','confirmed')`),
   index('invoices_matched_ix').on(t.matchedLedgerId),

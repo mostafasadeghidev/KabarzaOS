@@ -36,7 +36,7 @@ export function MobileBottomNav({ items, unread }: { items: NavItem[]; unread: n
     <nav
       data-bottom-nav
       aria-label={t('منوی اصلی')}
-      className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-2xl border bg-popover/95 p-1.5 shadow-lg backdrop-blur md:hidden"
+      className="fixed inset-x-3 bottom-3 z-40 grid grid-cols-5 rounded-2xl border bg-popover/95 p-1.5 shadow-lg backdrop-blur md:hidden print:hidden"
       style={{ paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))' }}
     >
       {picked.slice(0, 4).map((item) => {

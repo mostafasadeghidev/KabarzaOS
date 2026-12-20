@@ -41,17 +41,18 @@ export function paginate<T>(items: readonly T[], page: number, perPage: number) 
  * پذیرفته می‌شود تا لینک‌های ذخیره‌شده نشکنند: عددِ خالی (= `u:`) و `0`
  * (= «بدونِ مسئول»).
  *
+ * ۳.۳۱.۰ — `u:` حالا همان `m:` است. پیش از این «فقط آنچه مستقیم به نامش است» بود و یک نفر از فهرست و از
+ * صفحهٔ خودش دو نتیجهٔ متفاوت می‌داد؛ تسکِ نقشی از فیلترِ فهرست می‌افتاد.
+ *
  * ⚠️ مقدارِ نامعتبر `null` است یعنی «بی‌فیلتر» — نه «هیچ تسکی»؛ لینکِ خراب
  * نباید برد را خالی نشان دهد و کاربر را به اشتباه بیندازد.
  */
 export type AssigneeFilter =
   | { kind: 'none' }
-  | { kind: 'user'; id: number }
   | { kind: 'role'; id: number }
   /**
    * «کارهای این عضو» (`m:`) — دریل‌داونِ پروفایل: هر تسکی که او می‌بیند و باید
-   * انجام دهد، از جمله تسکِ نقشیِ ادعانشده (`open_for_user_in_projects`)؛ نه
-   * فقط آنچه مستقیم به نامش است (`u:`).
+   * انجام دهد، از جمله تسکِ نقشیِ ادعانشده (`open_for_user_in_projects`).
    */
   | { kind: 'member'; id: number };
 
@@ -64,15 +65,14 @@ export function parseAssignee(raw: string | null | undefined): AssigneeFilter | 
   const id = Number(match[2]);
   if (!Number.isInteger(id) || id <= 0) return null;
   if (match[1] === 'r') return { kind: 'role', id };
-  if (match[1] === 'm') return { kind: 'member', id };
-  return { kind: 'user', id };
+  return { kind: 'member', id };
 }
 
 /** شکلِ آدرسیِ فیلتر — برعکسِ `parseAssignee`. */
 export function assigneeParam(filter: AssigneeFilter | null): string {
   if (!filter) return '';
   if (filter.kind === 'none') return '0';
-  const prefix = { user: 'u', role: 'r', member: 'm' }[filter.kind];
+  const prefix = { role: 'r', member: 'm' }[filter.kind];
   return `${prefix}:${filter.id}`;
 }
 
