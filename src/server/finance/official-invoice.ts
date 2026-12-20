@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { auditLog, company, currencies, invoices, projectClients, projects, users } from '@/db/schema';
 import { canManageSection, canViewSection, type Actor } from '@/domain/access/permissions';
@@ -15,8 +15,10 @@ import { getSystemConfig } from '@/server/settings/system-service';
 /**
  * فاکتورِ رسمی (۳.۳۱.۰) — صدور، فهرست، دیدن و ابطال.
  *
- * ⚠️ فاکتورِ صادرشده نه ویرایش می‌شود نه حذف؛ فقط باطل می‌شود و ابطال هم سندی با
- * شمارهٔ خودش است. شماره داخلِ همان تراکنشی گرفته می‌شود که سند را ثبت می‌کند، پس
+ * ⚠️ فاکتورِ **فرستاده‌شده** نه ویرایش می‌شود نه حذف؛ فقط باطل می‌شود و ابطال هم سندی با
+ * شمارهٔ خودش است. فاکتوری که هنوز فرستاده نشده (۳.۳۲.۰) از کارفرما پنهان است و اگر
+ * آخرین شماره باشد پاک می‌شود و شماره‌اش آزاد؛ وگرنه فقط باطل می‌شود تا جای خالی نماند.
+ * شماره داخلِ همان تراکنشی گرفته می‌شود که سند را ثبت می‌کند، پس
  * شکستِ ذخیره شماره را نمی‌سوزاند و بینِ شماره‌ها جای خالی نمی‌ماند.
  */
 
@@ -44,11 +46,12 @@ export function canIssueInvoice(actor: Actor): boolean {
 }
 
 /** دیدن: هر کس صورت‌حسابِ پروژه را می‌بیند — بخشِ مالی، مدیرِ پروژه‌ها، یا کارفرمای همین پروژه. */
-async function assertCanRead(actor: Actor, projectId: number) {
-  if (canViewSection(actor, 'finance') || canManageSection(actor, 'projects')) return;
+async function assertCanRead(actor: Actor, projectId: number): Promise<{ staff: boolean }> {
+  if (canViewSection(actor, 'finance') || canManageSection(actor, 'projects')) return { staff: true };
   const [row] = await db.select({ id: projectClients.id }).from(projectClients)
     .where(and(eq(projectClients.projectId, projectId), eq(projectClients.userId, actor.id)));
   if (!row) throw new ForbiddenError('finance.view');
+  return { staff: false };
 }
 
 async function companyRow() {
@@ -76,24 +79,29 @@ export interface IssuedInvoice {
   currency: { code: string; decimals: number };
   kind: 'invoice' | 'storno';
   cancelled: boolean;
+  /** به مشتری فرستاده شده. کارفرما فقط همین‌ها را می‌گیرد. */
+  sent: boolean;
   /** شمارهٔ سندِ مقابل: فاکتورِ باطل‌شده یا سندِ ابطالش. */
   relatedNumber: string | null;
 }
 
 export async function listInvoices(actor: Actor, projectId: number): Promise<IssuedInvoice[]> {
   await projectFor(actor, projectId);
-  await assertCanRead(actor, projectId);
+  const { staff } = await assertCanRead(actor, projectId);
   const rows = await db.select({
     id: invoices.id, number: invoices.number, issuedOn: invoices.issueDate, dueOn: invoices.dueDate,
-    gross: invoices.amountGross, cancelsId: invoices.cancelsId, cancelledAt: invoices.cancelledAt,
+    gross: invoices.amountGross, cancelsId: invoices.cancelsId, cancelledAt: invoices.cancelledAt, sentAt: invoices.sentAt,
     // ⚠️ فقط ارز از عکسِ سند — خودِ عکس لوگو را هم دارد و سنگین است.
     currency: sql<{ code: string; decimals: number }>`${invoices.snapshot}->'currency'`,
   }).from(invoices)
-    .where(and(eq(invoices.projectId, projectId), eq(invoices.direction, 'outgoing'), isNotNull(invoices.seq)))
+    .where(and(
+      eq(invoices.projectId, projectId), eq(invoices.direction, 'outgoing'), isNotNull(invoices.seq),
+      staff ? undefined : isNotNull(invoices.sentAt),
+    ))
     .orderBy(desc(invoices.id));
   return rows.map((r) => ({
     id: r.id, number: r.number ?? '', issuedOn: r.issuedOn ?? '', dueOn: r.dueOn, gross: r.gross,
-    currency: r.currency, kind: r.cancelsId ? 'storno' : 'invoice', cancelled: r.cancelledAt !== null,
+    currency: r.currency, kind: r.cancelsId ? 'storno' : 'invoice', cancelled: r.cancelledAt !== null, sent: r.sentAt !== null,
     relatedNumber: (r.cancelsId
       ? rows.find((x) => x.id === r.cancelsId)
       : rows.find((x) => x.cancelsId === r.id))?.number ?? null,
@@ -102,12 +110,27 @@ export async function listInvoices(actor: Actor, projectId: number): Promise<Iss
 
 export async function getIssuedInvoice(actor: Actor, projectId: number, invoiceId: number) {
   await projectFor(actor, projectId);
-  await assertCanRead(actor, projectId);
-  const [row] = await db.select({ snapshot: invoices.snapshot, cancelledAt: invoices.cancelledAt, cancelsId: invoices.cancelsId })
+  const { staff } = await assertCanRead(actor, projectId);
+  const [row] = await db.select({
+    snapshot: invoices.snapshot, cancelledAt: invoices.cancelledAt, cancelsId: invoices.cancelsId,
+    sentAt: invoices.sentAt, seqYear: invoices.seqYear, seq: invoices.seq,
+  })
     .from(invoices)
     .where(and(eq(invoices.id, invoiceId), eq(invoices.projectId, projectId), eq(invoices.direction, 'outgoing')));
-  if (!row?.snapshot) return null;
-  return { doc: row.snapshot, cancelled: row.cancelledAt !== null, isStorno: row.cancelsId !== null };
+  if (!row?.snapshot || (!staff && !row.sentAt)) return null;
+  const pending = !row.sentAt && !row.cancelledAt && !row.cancelsId;
+  return {
+    doc: row.snapshot, cancelled: row.cancelledAt !== null, isStorno: row.cancelsId !== null,
+    sent: row.sentAt !== null, deletable: pending && await isLastNumber(db, row.seqYear, row.seq),
+  };
+}
+
+/** آخرین شمارهٔ داده‌شده است؟ فقط حذفِ همان جای خالی نمی‌گذارد. */
+async function isLastNumber(conn: Pick<typeof db, 'select'>, year: number | null, seq: number | null): Promise<boolean> {
+  if (year === null || seq === null) return false;
+  const [later] = await conn.select({ id: invoices.id }).from(invoices)
+    .where(or(gt(invoices.seqYear, year), and(eq(invoices.seqYear, year), gt(invoices.seq, seq)))).limit(1);
+  return !later;
 }
 
 /** دادهٔ فرمِ صدور: مشخصاتِ شرکت، پیش‌فرض‌های مالیات و آخرین نشانیِ همین مشتری. */
@@ -164,8 +187,12 @@ export async function invoiceFormData(actor: Actor, projectId: number) {
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-async function takeNumber(tx: Tx, today: string, prefix: string, start: number) {
+async function lockNumbers(tx: Tx) {
   await tx.execute(sql`select pg_advisory_xact_lock(${NUMBER_LOCK})`);
+}
+
+async function takeNumber(tx: Tx, today: string, prefix: string, start: number) {
+  await lockNumbers(tx);
   const year = Number(today.slice(0, 4));
   const [agg] = await tx.select({
     max: sql<number | null>`max(${invoices.seq}) filter (where ${invoices.seqYear} = ${year})`.mapWith((v) => (v === null ? null : Number(v))),
@@ -176,11 +203,11 @@ async function takeNumber(tx: Tx, today: string, prefix: string, start: number) 
 }
 
 async function insertDoc(tx: Tx, actor: Actor, projectId: number, currencyId: number | null, doc: InvoiceDoc,
-  num: { year: number; seq: number }, cancelsId: number | null): Promise<number> {
+  num: { year: number; seq: number }, cancelsId: number | null, sentAt: Date | null = null): Promise<number> {
   const [row] = await tx.insert(invoices).values({
     direction: 'outgoing', number: doc.number, issueDate: doc.issuedOn, dueDate: doc.dueOn, currencyId,
     amountNet: doc.totals.net, amountVat: doc.totals.vat, amountGross: doc.totals.gross,
-    projectId, status: 'confirmed', seqYear: num.year, seq: num.seq, snapshot: doc, cancelsId, createdBy: actor.id,
+    projectId, status: 'confirmed', seqYear: num.year, seq: num.seq, snapshot: doc, cancelsId, sentAt, createdBy: actor.id,
   }).returning({ id: invoices.id });
   await tx.insert(auditLog).values({
     actorType: 'user', actorId: actor.id, action: cancelsId ? 'invoice.cancel' : 'invoice.issue',
@@ -220,6 +247,47 @@ export async function cancelInvoice(actor: Actor, projectId: number, invoiceId: 
     if (target.cancelledAt) throw new InvoiceError(['این فاکتور پیش‌تر باطل شده است.']);
     await tx.update(invoices).set({ cancelledAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
     const doc = buildStorno(target.snapshot, { number: num.number, issuedOn: today });
-    return insertDoc(tx, actor, projectId, target.currencyId, doc, num, invoiceId);
+    // فاکتوری که کارفرما هیچ‌وقت ندیده، سندِ ابطالش را هم نمی‌بیند.
+    return insertDoc(tx, actor, projectId, target.currencyId, doc, num, invoiceId, target.sentAt ? new Date() : null);
+  });
+}
+
+/** ⚠️ زیرِ همان قفلِ شماره‌گذاری — حذف، ابطال و «فرستاده شد» ِ هم‌زمان نباید از کنارِ هم رد شوند. */
+async function pendingInvoice(tx: Tx, projectId: number, invoiceId: number) {
+  await lockNumbers(tx);
+  const [target] = await tx.select().from(invoices)
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.projectId, projectId), eq(invoices.direction, 'outgoing')));
+  if (!target?.snapshot || target.cancelsId) throw new InvoiceError(['فاکتور پیدا نشد.']);
+  if (target.cancelledAt) throw new InvoiceError(['این فاکتور پیش‌تر باطل شده است.']);
+  if (target.sentAt) throw new InvoiceError(['این فاکتور پیش‌تر به مشتری فرستاده شده است.']);
+  return target;
+}
+
+export async function markInvoiceSent(actor: Actor, projectId: number, invoiceId: number): Promise<void> {
+  if (!canIssueInvoice(actor)) throw new ForbiddenError('finance.manage');
+  await projectFor(actor, projectId);
+  await db.transaction(async (tx) => {
+    const target = await pendingInvoice(tx, projectId, invoiceId);
+    await tx.update(invoices).set({ sentAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+    await tx.insert(auditLog).values({
+      actorType: 'user', actorId: actor.id, action: 'invoice.sent', objectType: 'project', objectId: projectId,
+      before: null, after: { number: target.number, amount: target.amountGross },
+    });
+  });
+}
+
+export async function deleteInvoice(actor: Actor, projectId: number, invoiceId: number): Promise<void> {
+  if (!canIssueInvoice(actor)) throw new ForbiddenError('finance.manage');
+  await projectFor(actor, projectId);
+  await db.transaction(async (tx) => {
+    const target = await pendingInvoice(tx, projectId, invoiceId);
+    if (!await isLastNumber(tx, target.seqYear, target.seq)) {
+      throw new InvoiceError(['بعد از این فاکتور شمارهٔ دیگری صادر شده است؛ به‌جای حذف، باطلش کنید.']);
+    }
+    await tx.delete(invoices).where(eq(invoices.id, invoiceId));
+    await tx.insert(auditLog).values({
+      actorType: 'user', actorId: actor.id, action: 'invoice.delete', objectType: 'project', objectId: projectId,
+      before: { number: target.number, amount: target.amountGross }, after: null,
+    });
   });
 }

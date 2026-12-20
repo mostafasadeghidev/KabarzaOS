@@ -2,6 +2,19 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.32.0] - 2026-12-20
+
+Migration 0092.
+
+### Added
+- **"Sent to customer" state for official invoices:** a newly issued invoice is now "Not sent" until you mark it. Until then the client sees it neither in the list nor by direct link, and it can be deleted if it was a mistake. The deleted number goes to the next invoice. Once marked as sent, the client sees it and it can only be cancelled. The app does not send the email itself.
+- If a later number has already been issued, an unsent invoice can only be cancelled, so the numbering has no gaps. The client does not see that cancellation either.
+- Sending and deleting are recorded in the activity log with number and amount.
+
+### Changed
+- **Cancelled invoices are folded away:** cancelled invoices and their cancellation documents are in a collapsed section below the list.
+- Invoices issued before this version count as sent, because clients could already see them.
+
 ## [3.31.0] - 2026-12-20
 
 Migration 0091.
