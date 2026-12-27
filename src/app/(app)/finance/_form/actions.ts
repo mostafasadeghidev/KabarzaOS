@@ -86,6 +86,7 @@ async function explain(error: unknown, fallback: string): Promise<string> {
   if (error instanceof TransferValidationError) {
     if (error.code === 'same_account') return 'مبدأ و مقصدِ انتقال نمی‌تواند یکی باشد.';
     if (error.code === 'amount') return 'مبلغِ انتقال معتبر نیست.';
+    if (error.code === 'fee') return 'هزینهٔ انتقال باید درصدی از ۰ تا کمتر از ۱۰۰ باشد.';
     return 'حساب‌های انتقال معتبر نیستند.';
   }
   if (error instanceof LedgerNotFoundError) return 'ردیف یا حساب پیدا نشد.';
@@ -304,6 +305,7 @@ export async function transferAction(
   const toAccountId = Number(formData.get('toAccountId'));
   const fromAmount = String(formData.get('fromAmount') ?? '');
   const toAmount = String(formData.get('toAmount') ?? '');
+  const feePct = String(formData.get('feePct') ?? '');
   const entryDate = String(formData.get('entryDate') ?? '');
   const description = String(formData.get('description') ?? '');
 
@@ -326,7 +328,7 @@ export async function transferAction(
 
   try {
     const actor = await requireActor();
-    await transfer(actor, { fromAccountId, toAccountId, fromAmount, toAmount, entryDate, description, receiptIds });
+    await transfer(actor, { fromAccountId, toAccountId, fromAmount, toAmount, feePct, entryDate, description, receiptIds });
   } catch (error) {
     await removeFiles(receiptIds).catch(() => {});
     return { error: await explain(error, 'انتقال ثبت نشد.') };

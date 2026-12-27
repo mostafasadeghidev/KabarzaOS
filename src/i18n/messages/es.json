@@ -3482,7 +3482,6 @@
   "مبلغِ خروج در ارزِ حسابِ مبدأ و مبلغِ واقعیِ ورود در ارزِ حسابِ مقصد ثبت می‌شود؛ تفاوتشان (کارمزد/مالیات/نرخ) خودبه‌خود لحاظ می‌شود.": "El importe de salida se registra en la moneda de la cuenta de origen y el importe real de entrada en la moneda de la cuenta de destino; su diferencia (comisión/impuestos/tipo) se tiene en cuenta automáticamente.",
   "مبلغِ خروج و مبلغِ واقعیِ ورود را وارد کنید.": "Introduzca el importe de salida y el importe real de entrada.",
   "مبلغِ خروجی": "Importe de salida",
-  "مبلغِ خروجی و مبلغِ واقعاً رسیده جدا وارد می‌شوند تا کارمزد طبیعی ثبت شود.": "El importe de salida y el realmente recibido se introducen por separado para registrar la comisión de forma natural.",
   "مبلغ در ارزِ خودِ حساب ثبت می‌شود. اگر «واریز» + پروژه باشد، پرداختِ کارفرما؛ اگر «برداشت» + دریافت‌کنندهٔ عضو + پروژه باشد، پرداخت به آن عضو ثبت و در داشبورد او دیده می‌شود.": "El importe se registra en la moneda de la propia cuenta. Si es un «ingreso» + proyecto, es un pago del cliente; si es un «retiro» + destinatario miembro + proyecto, se registra como un pago a ese miembro y aparece en su panel.",
   "مبلغ در ارزِ دلخواه وارد می‌شود؛ معادلِ حساب و یورو خودکار محاسبه می‌شوند.": "El importe se introduce en cualquier moneda; los equivalentes de la cuenta y del euro se calculan automáticamente.",
   "مبلغ درخواست": "Importe de la solicitud",
@@ -3533,7 +3532,6 @@
   "مجموع (یورو)": "Total (EUR)",
   "مجموع برداشت": "Total de retiros",
   "مجموعِ خروجی": "Total de salidas",
-  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا)، نرمال‌شده به یورو.": "Total de salidas reales (retiros del libro, sin transferencias internas ni pagos a miembros), normalizado a EUR.",
   "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی)، نرمال‌شده به یورو.": "Total de salidas reales (retiros del libro mayor, excluyendo transferencias internas), normalizado a EUR.",
   "مجموع در این بازه": "Total en este período",
   "مجموع درآمد": "Ingresos totales",
@@ -6323,7 +6321,6 @@
   "دکمهٔ «انتقال»": "Botón «Transferencia»",
   "روی «انتقال» بزنید تا فرمِ انتقال باز شود.": "Pulsa «Transferencia» para abrir el formulario de transferencia.",
   "از کجا به کجا": "De dónde a dónde",
-  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» آن است که از حسابِ اول رفت و «مبلغِ رسیده» آن که واقعاً رسید؛ فرقشان کارمزد حساب می‌شود.": "Elige «Desde la cuenta» y «A la cuenta». «Importe de salida» es lo que salió de la primera cuenta e «Importe recibido» lo que llegó de verdad; la diferencia se cuenta como comisión.",
   "رسیدِ انتقال": "Recibo de la transferencia",
   "یک تصویر یا PDF پیوست کنید؛ روی هر دو طرفِ انتقال می‌نشیند.": "Adjunta una imagen o un PDF; se asocia a ambos lados de la transferencia.",
   "با «ثبتِ انتقال» دو ردیف (برداشت و واریز) با هم ثبت می‌شوند. «انصراف» فرم را بی‌ذخیره می‌بندد.": "Con «Registrar transferencia» se registran dos filas (retiro e ingreso) a la vez. «Cancelar» cierra el formulario sin guardar.",
@@ -7687,5 +7684,13 @@
   "این فاکتور پیش‌تر به مشتری فرستاده شده است.": "Esta factura ya se envió al cliente.",
   "بعد از این فاکتور شمارهٔ دیگری صادر شده است؛ به‌جای حذف، باطلش کنید.": "Después de esta factura se emitió otro número; anúlala en lugar de eliminarla.",
   "فرستادنِ فاکتور به مشتری": "Factura enviada al cliente",
-  "حذفِ فاکتورِ فرستاده‌نشده": "Factura no enviada eliminada"
+  "حذفِ فاکتورِ فرستاده‌نشده": "Factura no enviada eliminada",
+  "پولی که از حساب رفت، درصدی که در راه کم شد، و عددی که به مقصد نشست.": "El dinero que salió de la cuenta, el porcentaje descontado por el camino y el importe que llegó.",
+  "هزینه: {fee} · پس از کسرِ هزینه: {net}": "Comisión: {fee} · Tras la comisión: {net}",
+  "پس از کسرِ هزینه": "Tras la comisión",
+  "یکی را بنویسید، دیگری حساب می‌شود. همان «مبلغِ رسیده» به حساب می‌نشیند.": "Escriba uno y el otro se calcula. En la cuenta se registra «Importe recibido».",
+  "هزینهٔ انتقال باید درصدی از ۰ تا کمتر از ۱۰۰ باشد.": "La comisión de transferencia debe ser un porcentaje de 0 a menos de 100.",
+  "هزینهٔ انتقال (درصد)": "Comisión de transferencia (porcentaje)",
+  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا) و هزینهٔ انتقالی که به عهدهٔ اعضا نبوده، نرمال‌شده به یورو.": "Total de salidas reales (retiros del libro, sin transferencias internas ni pagos a miembros) más las comisiones de transferencia no asumidas por los miembros, normalizado a euros.",
+  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» کلِ پولی است که از حسابِ اول رفت و «هزینهٔ انتقال» درصدی است که در راه کم شد. «مبلغِ رسیده» همان عددی است که به حسابِ دوم نشست، به ارزِ خودش؛ می‌توانید نرخ را بنویسید تا حساب شود.": "Elija «Desde la cuenta» y «A la cuenta». «Importe de salida» es todo el dinero que salió de la primera cuenta y «Comisión de transferencia» es el porcentaje descontado por el camino. «Importe recibido» es lo que llegó a la segunda cuenta, en su propia moneda; también puede escribir el tipo de cambio para que se calcule."
 }

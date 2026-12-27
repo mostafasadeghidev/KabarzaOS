@@ -1,3 +1,4 @@
+import { companyFeeShares, TRANSFER_FEE_LABEL, TRANSFER_FEE_VENDOR } from '@/domain/ledger/transfer-fee';
 import { systemToday, todayFor } from '@/server/time/today';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, or, SQL } from 'drizzle-orm';
 import { convert, decimalString } from '@/domain/currency/rates';
@@ -465,7 +466,18 @@ export async function getExpensesReport(
     .orderBy(ledger.entryDate);
 
   // پورتِ `expenses_summary`: هزینهٔ واقعی = برداشتِ غیرِانتقال (پرداختِ عضو بالا حذف شد).
-  const expenseRows = rows.filter((r) => isReportableExpense(r));
+  // به‌علاوهٔ سهمِ شرکت از هزینهٔ انتقال‌ها (۳.۳۳.۰) — خودِ انتقال هزینه نیست، کارمزدش هست.
+  const fees = await companyTransferFees();
+  const feeRows = rows.flatMap((r) => {
+    const fee = fees.get(r.id) ?? 0;
+    return fee > 0 ? [{
+      ...r, transferGroup: null, amountEur: fee.toFixed(2),
+      vendorId: TRANSFER_FEE_VENDOR, vendorName: TRANSFER_FEE_LABEL,
+    }] : [];
+  });
+  const reportRows = [...rows.filter((r) => !r.transferGroup), ...feeRows]
+    .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.id - b.id);
+  const expenseRows = reportRows.filter((r) => isReportableExpense(r));
   const total = expenseRows.reduce((sum, r) => sum + Number(r.amountEur), 0);
 
   const monthMap = new Map<string, number>();
@@ -493,13 +505,34 @@ export async function getExpensesReport(
     byVendor: byVendor.map((v) => ({ ...v, amount: v.amount.toFixed(2) })),
     byMonth: byMonth.map((m) => ({ ym: m.ym, amount: m.amount.toFixed(2), pct: m.pct })),
     totalIn: sumReportable(rows, 'in'),
-    totalOut: sumReportable(rows, 'out'),
+    totalOut: sumReportable(reportRows, 'out'),
     // فقط ردیف‌های گزارش‌پذیر به UI می‌روند تا جدول با جمع نخواند.
-    rows: rows.filter((r) => !r.transferGroup).map((r) => ({
+    rows: reportRows.map((r) => ({
       id: r.id, entryDate: r.entryDate, description: r.description, direction: r.direction,
       amountEur: r.amountEur, accountName: r.accountName, vendorId: r.vendorId ?? 0,
     })),
   };
+}
+
+/**
+ * سهمِ شرکت از هزینهٔ هر انتقال، به یورو (کلیدش لِگِ خروجی است).
+ * ⚠️ بی‌بازه و بی‌دامنه خوانده می‌شود: کسرِ عضو می‌تواند در ماهِ بعد باشد، و صفِ
+ * `companyFeeShares` فقط با همهٔ ردیف‌ها درست درمی‌آید. فراخوان خودش فیلتر می‌کند.
+ */
+async function companyTransferFees(): Promise<Map<number, number>> {
+  const rows = await db.execute(sql`
+    select l.id, l.entry_date::text as date, l.transfer_group is not null as is_transfer,
+      (l.amount_eur * l.transfer_fee_pct / 100)::text as fee,
+      coalesce((select i.account_id from ledger i
+        where i.transfer_group = l.transfer_group and i.direction = 'in' limit 1), l.account_id) as account_id
+    from ledger l
+    where l.direction = 'out' and l.transfer_fee_pct > 0
+  `) as unknown as Array<{ id: number | string; date: string; is_transfer: boolean; fee: string; account_id: number | string }>;
+  const of = (r: (typeof rows)[number]) => ({ id: Number(r.id), date: r.date, feeEur: Number(r.fee) });
+  return companyFeeShares(
+    rows.filter((r) => r.is_transfer).map((r) => ({ ...of(r), toAccountId: Number(r.account_id) })),
+    rows.filter((r) => !r.is_transfer).map((r) => ({ ...of(r), accountId: Number(r.account_id) })),
+  );
 }
 
 /** نقدینگی — ماندهٔ هر حساب. */

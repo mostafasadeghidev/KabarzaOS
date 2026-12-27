@@ -12,6 +12,7 @@ import {
   deleteEntryAction, saveEntryAction, transferAction, type FinanceState,
 } from './_form/actions';
 import { EntryForm } from './entry-form';
+import { TransferForm } from './transfer-form';
 import { LedgerDetail, ReceiptThumb } from './ledger-detail';
 import { Lightbox } from '@/components/lightbox';
 import type { LedgerEvent } from '@/domain/ledger/timeline';
@@ -405,6 +406,9 @@ export function LedgerView({
                 <TableCell>
                   <span className="flex flex-wrap gap-1">
                     {e.isTransfer && <Badge variant="secondary">{t("انتقال")}</Badge>}
+                    {e.isTransfer && Number(e.transferFeePct ?? 0) > 0 && (
+                      <Badge variant="outline">{t('هزینهٔ انتقال')} <span className="num">{Number(e.transferFeePct)}%</span></Badge>
+                    )}
                     {/* یک واریز برای چند پروژه (۲.۲۷.۰) — جایگاه در گروه و مبلغِ کلِ واریز. */}
                     {(e.splitCount ?? 0) > 1 && (
                       <Hint label={t('بخشی از یک واریزِ {total} برای {n} پروژه', { total: formatIn(e.splitTotal ?? '0', currencyCode), n: e.splitCount ?? 0 })}>
@@ -554,76 +558,20 @@ export function LedgerView({
           <DialogHeader>
             <DialogTitle>{t("انتقال بینِ حساب‌ها")}</DialogTitle>
             <DialogDescription>
-              {tr("مبلغِ خروجی و مبلغِ واقعاً رسیده جدا وارد می‌شوند تا کارمزد طبیعی ثبت شود.")}
+              {tr("پولی که از حساب رفت، درصدی که در راه کم شد، و عددی که به مقصد نشست.")}
             </DialogDescription>
           </DialogHeader>
 
-          <form action={transferFormAction} className="grid gap-3">
-            <div data-tour="finance-transfer-fields" className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="t-from">{t("از حساب")}</FieldLabel>
-                <SearchableSelect id="t-from" name="fromAccountId" containerClassName="w-full" defaultValue={accountId}>
-                  {accounts.map((a) => (
-                    <NativeSelectOption key={a.id} value={a.id}>{accountLabel(a)}</NativeSelectOption>
-                  ))}
-                </SearchableSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="t-to">{t("به حساب")}</FieldLabel>
-                <SearchableSelect id="t-to" name="toAccountId" containerClassName="w-full" defaultValue={String(accounts.find((a) => a.id !== accountId)?.id ?? '')}>
-                  <NativeSelectOption value="">{t("— انتخاب —")}</NativeSelectOption>
-                  {accounts.map((a) => (
-                    <NativeSelectOption key={a.id} value={a.id}>{accountLabel(a)}</NativeSelectOption>
-                  ))}
-                </SearchableSelect>
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="t-famount">{t("مبلغِ خروجی")}</FieldLabel>
-                <Input id="t-famount" name="fromAmount" inputMode="decimal" className="num" required />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="t-tamount">{t("مبلغِ رسیده")}</FieldLabel>
-                <Input id="t-tamount" name="toAmount" inputMode="decimal" className="num" required />
-              </Field>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="t-date">{t("تاریخ")}</FieldLabel>
-                <DatePicker id="t-date" name="entryDate" defaultValue={today} required />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="t-desc">{t("توضیحات")}</FieldLabel>
-                <Input id="t-desc" name="description" placeholder={tr("مثلاً: شارژِ حسابِ دلاری")} />
-              </Field>
-            </div>
-
-            {/* رسیدِ انتقال (یک فایل) — روی هر دو لِگ می‌نشیند (پورتِ فیلدِ رسیدِ فرمِ انتقال). */}
-            <Field data-tour="finance-transfer-receipt">
-              <FieldLabel htmlFor="t-receipt" className="flex items-center gap-1.5">
-                <Paperclip className="size-3.5" />
-                {t("رسید")}
-              </FieldLabel>
-              <FileInput id="t-receipt" name="receipt" accept="image/*,application/pdf" />
-              <FieldDescription>
-                {tr('روی هر دو لِگِ انتقال می‌نشیند — تصویر یا PDF تا {size}.', { size: humanSize(MAX_SIZE.receipt, tr) })}
-              </FieldDescription>
-            </Field>
-
-            {transferState.error && (
-              <Alert variant="destructive">
-                <CircleAlert />
-                <AlertDescription>
-                  {tr(transferState.error)}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            <DialogFooter data-tour="finance-transfer-submit">
-              <Button type="button" variant="outline" onClick={() => setTransferOpen(false)}>{t("انصراف")}</Button>
-              <SubmitButton label={t("ثبتِ انتقال")} />
-            </DialogFooter>
-          </form>
+          <TransferForm
+            accounts={accounts}
+            accountLabel={accountLabel}
+            fromAccountId={accountId}
+            rates={options.rates ?? []}
+            today={today}
+            action={transferFormAction}
+            error={transferState.error}
+            onCancel={() => setTransferOpen(false)}
+          />
         </DialogContent>
       </Dialog>
     </div>

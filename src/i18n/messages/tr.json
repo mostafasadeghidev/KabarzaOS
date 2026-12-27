@@ -3290,7 +3290,6 @@
   "مبلغِ خروج در ارزِ حسابِ مبدأ و مبلغِ واقعیِ ورود در ارزِ حسابِ مقصد ثبت می‌شود؛ تفاوتشان (کارمزد/مالیات/نرخ) خودبه‌خود لحاظ می‌شود.": "Çıkış tutarı kaynak hesabın para biriminde, gerçek giriş tutarı hedef hesabın para biriminde kaydedilir; aralarındaki fark (komisyon/vergi/kur) otomatik olarak hesaba katılır.",
   "مبلغِ خروج و مبلغِ واقعیِ ورود را وارد کنید.": "Çıkış tutarını ve gerçek giriş tutarını girin.",
   "مبلغِ خروجی": "Çıkan tutar",
-  "مبلغِ خروجی و مبلغِ واقعاً رسیده جدا وارد می‌شوند تا کارمزد طبیعی ثبت شود.": "Çıkan tutar ile gerçekte alınan tutar ayrı girilir, böylece ücret doğal olarak kaydedilir.",
   "مبلغ در ارزِ خودِ حساب ثبت می‌شود. اگر «واریز» + پروژه باشد، پرداختِ کارفرما؛ اگر «برداشت» + دریافت‌کنندهٔ عضو + پروژه باشد، پرداخت به آن عضو ثبت و در داشبورد او دیده می‌شود.": "Tutar, hesabın kendi para biriminde kaydedilir. “Yatırma” + proje ise müşteri ödemesidir; “Çekim” + alıcı üye + proje ise o üyeye ödeme olarak kaydedilir ve onun panelinde görünür.",
   "مبلغ در ارزِ دلخواه وارد می‌شود؛ معادلِ حساب و یورو خودکار محاسبه می‌شوند.": "Tutar istenen para biriminde girilir; hesap ve euro karşılıkları otomatik hesaplanır.",
   "مبلغ درخواست": "Talep tutarı",
@@ -3341,7 +3340,6 @@
   "مجموع (یورو)": "Toplam (EUR)",
   "مجموع برداشت": "Toplam çekim",
   "مجموعِ خروجی": "Toplam çıkış",
-  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا)، نرمال‌شده به یورو.": "Gerçek çıkışların toplamı (defterdeki çekimler; iç transferler ve üye ödemeleri hariç), EUR cinsinden.",
   "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی)، نرمال‌شده به یورو.": "Gerçek çıkışların toplamı (defter çekimleri, iç transferler hariç), EUR'ya normalize edilmiş.",
   "مجموع در این بازه": "Bu dönemde toplam",
   "مجموع درآمد": "Toplam gelir",
@@ -6010,7 +6008,6 @@
   "دکمهٔ «انتقال»": "“Transfer” düğmesi",
   "روی «انتقال» بزنید تا فرمِ انتقال باز شود.": "Transfer formunu açmak için “Transfer”e tıklayın.",
   "از کجا به کجا": "Nereden nereye",
-  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» آن است که از حسابِ اول رفت و «مبلغِ رسیده» آن که واقعاً رسید؛ فرقشان کارمزد حساب می‌شود.": "“Hesaptan” ve “Hesaba”yı seçin. “Çıkan tutar” ilk hesaptan çıkan, “Gelen tutar” gerçekten ulaşan tutardır; aradaki fark ücret olarak hesaplanır.",
   "رسیدِ انتقال": "Transfer makbuzu",
   "یک تصویر یا PDF پیوست کنید؛ روی هر دو طرفِ انتقال می‌نشیند.": "Bir görsel ya da PDF ekleyin; transferin her iki tarafına da eklenir.",
   "با «ثبتِ انتقال» دو ردیف (برداشت و واریز) با هم ثبت می‌شوند. «انصراف» فرم را بی‌ذخیره می‌بندد.": "“Transferi kaydet” ile iki kayıt (çekim ve yatırma) birlikte kaydedilir. “İptal” formu kaydetmeden kapatır.",
@@ -7374,5 +7371,13 @@
   "این فاکتور پیش‌تر به مشتری فرستاده شده است.": "Bu fatura müşteriye zaten gönderilmiş.",
   "بعد از این فاکتور شمارهٔ دیگری صادر شده است؛ به‌جای حذف، باطلش کنید.": "Bu faturadan sonra başka numara verilmiş; silmek yerine iptal edin.",
   "فرستادنِ فاکتور به مشتری": "Fatura müşteriye gönderildi",
-  "حذفِ فاکتورِ فرستاده‌نشده": "Gönderilmemiş fatura silindi"
+  "حذفِ فاکتورِ فرستاده‌نشده": "Gönderilmemiş fatura silindi",
+  "پولی که از حساب رفت، درصدی که در راه کم شد، و عددی که به مقصد نشست.": "Hesaptan çıkan para, yolda kesilen yüzde ve ulaşan tutar.",
+  "هزینه: {fee} · پس از کسرِ هزینه: {net}": "Ücret: {fee} · Ücret düşüldükten sonra: {net}",
+  "پس از کسرِ هزینه": "Ücret düşüldükten sonra",
+  "یکی را بنویسید، دیگری حساب می‌شود. همان «مبلغِ رسیده» به حساب می‌نشیند.": "Birini yazın, diğeri hesaplanır. Hesaba “Gelen tutar” kaydedilir.",
+  "هزینهٔ انتقال باید درصدی از ۰ تا کمتر از ۱۰۰ باشد.": "Transfer ücreti 0 ile 100'den küçük bir yüzde olmalıdır.",
+  "هزینهٔ انتقال (درصد)": "Transfer ücreti (yüzde)",
+  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا) و هزینهٔ انتقالی که به عهدهٔ اعضا نبوده، نرمال‌شده به یورو.": "Gerçek çıkışların toplamı (defter çekimleri; iç transferler ve üye ödemeleri hariç) ile üyelerin üstlenmediği transfer ücretleri, euroya çevrilmiş.",
+  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» کلِ پولی است که از حسابِ اول رفت و «هزینهٔ انتقال» درصدی است که در راه کم شد. «مبلغِ رسیده» همان عددی است که به حسابِ دوم نشست، به ارزِ خودش؛ می‌توانید نرخ را بنویسید تا حساب شود.": "“Hesaptan” ve “Hesaba” seçin. “Çıkan tutar” ilk hesaptan çıkan paranın tamamı, “Transfer ücreti” yolda kesilen yüzdedir. “Gelen tutar” ikinci hesaba kendi para biriminde ulaşan tutardır; hesaplanması için kuru da yazabilirsiniz."
 }

@@ -3470,7 +3470,6 @@
   "مبلغِ خروج در ارزِ حسابِ مبدأ و مبلغِ واقعیِ ورود در ارزِ حسابِ مقصد ثبت می‌شود؛ تفاوتشان (کارمزد/مالیات/نرخ) خودبه‌خود لحاظ می‌شود.": "The amount sent is recorded in the source account's currency and the actual amount received in the destination account's currency; the difference (fees/tax/rate) is captured automatically.",
   "مبلغِ خروج و مبلغِ واقعیِ ورود را وارد کنید.": "Enter the amount sent and the actual amount received.",
   "مبلغِ خروجی": "Outgoing amount",
-  "مبلغِ خروجی و مبلغِ واقعاً رسیده جدا وارد می‌شوند تا کارمزد طبیعی ثبت شود.": "The outgoing amount and the amount actually received are entered separately so the fee is recorded naturally.",
   "مبلغ در ارزِ خودِ حساب ثبت می‌شود. اگر «واریز» + پروژه باشد، پرداختِ کارفرما؛ اگر «برداشت» + دریافت‌کنندهٔ عضو + پروژه باشد، پرداخت به آن عضو ثبت و در داشبورد او دیده می‌شود.": "The amount is recorded in the account's own currency. “Deposit” + a project records a client payment; “Withdrawal” + a member receiver + a project records a payment to that member, shown on their dashboard.",
   "مبلغ در ارزِ دلخواه وارد می‌شود؛ معادلِ حساب و یورو خودکار محاسبه می‌شوند.": "The amount is entered in any currency; the account and base-currency equivalents are computed automatically.",
   "مبلغ درخواست": "Requested amount",
@@ -3521,7 +3520,6 @@
   "مجموع (یورو)": "Total (EUR)",
   "مجموع برداشت": "Total withdrawals",
   "مجموعِ خروجی": "Total out",
-  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا)، نرمال‌شده به یورو.": "Total real outflows (ledger withdrawals, excluding internal transfers and member payouts), normalised to EUR.",
   "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی)، نرمال‌شده به یورو.": "Total real outflows (ledger withdrawals, excluding internal transfers), normalised to EUR.",
   "مجموع در این بازه": "Total in this range",
   "مجموع درآمد": "Total income",
@@ -6311,7 +6309,6 @@
   "دکمهٔ «انتقال»": "The “Transfer” button",
   "روی «انتقال» بزنید تا فرمِ انتقال باز شود.": "Click “Transfer” to open the transfer form.",
   "از کجا به کجا": "From where to where",
-  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» آن است که از حسابِ اول رفت و «مبلغِ رسیده» آن که واقعاً رسید؛ فرقشان کارمزد حساب می‌شود.": "Choose “From account” and “To account”. “Outgoing amount” is what left the first account and “Amount received” is what actually arrived; the difference is counted as the fee.",
   "رسیدِ انتقال": "Transfer receipt",
   "یک تصویر یا PDF پیوست کنید؛ روی هر دو طرفِ انتقال می‌نشیند.": "Attach an image or PDF; it’s added to both sides of the transfer.",
   "با «ثبتِ انتقال» دو ردیف (برداشت و واریز) با هم ثبت می‌شوند. «انصراف» فرم را بی‌ذخیره می‌بندد.": "“Record transfer” records two entries (a withdrawal and a deposit) together. “Cancel” closes the form without saving.",
@@ -7675,5 +7672,13 @@
   "این فاکتور پیش‌تر به مشتری فرستاده شده است.": "This invoice has already been sent to the customer.",
   "بعد از این فاکتور شمارهٔ دیگری صادر شده است؛ به‌جای حذف، باطلش کنید.": "Another number was issued after this invoice; cancel it instead of deleting it.",
   "فرستادنِ فاکتور به مشتری": "Invoice sent to customer",
-  "حذفِ فاکتورِ فرستاده‌نشده": "Unsent invoice deleted"
+  "حذفِ فاکتورِ فرستاده‌نشده": "Unsent invoice deleted",
+  "پولی که از حساب رفت، درصدی که در راه کم شد، و عددی که به مقصد نشست.": "The money that left the account, the percentage lost on the way, and the amount that arrived.",
+  "هزینه: {fee} · پس از کسرِ هزینه: {net}": "Fee: {fee} · After the fee: {net}",
+  "پس از کسرِ هزینه": "After the fee",
+  "یکی را بنویسید، دیگری حساب می‌شود. همان «مبلغِ رسیده» به حساب می‌نشیند.": "Enter one and the other is calculated. “Amount received” is what gets booked to the account.",
+  "هزینهٔ انتقال باید درصدی از ۰ تا کمتر از ۱۰۰ باشد.": "The transfer fee must be a percentage from 0 to less than 100.",
+  "هزینهٔ انتقال (درصد)": "Transfer fee (percent)",
+  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا) و هزینهٔ انتقالی که به عهدهٔ اعضا نبوده، نرمال‌شده به یورو.": "Total real outflows (ledger withdrawals, excluding internal transfers and member payouts) plus transfer fees not borne by members, normalised to euro.",
+  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» کلِ پولی است که از حسابِ اول رفت و «هزینهٔ انتقال» درصدی است که در راه کم شد. «مبلغِ رسیده» همان عددی است که به حسابِ دوم نشست، به ارزِ خودش؛ می‌توانید نرخ را بنویسید تا حساب شود.": "Choose “From account” and “To account”. “Outgoing amount” is the full amount that left the first account and “Transfer fee” is the percentage lost on the way. “Amount received” is what reached the second account, in its own currency; you can enter the rate instead to have it calculated."
 }

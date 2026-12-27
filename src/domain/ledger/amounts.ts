@@ -124,6 +124,8 @@ export interface TransferInput {
   fromAmount: string;
   /** مبلغی که واقعاً به مقصد رسید، در ارزِ حسابِ مقصد. */
   toAmount: string;
+  /** هزینهٔ انتقال، درصد از مبلغِ خروجی (۳.۳۳.۰) — ۰ تا زیرِ ۱۰۰؛ خالی = بی‌هزینه. */
+  feePct?: string | null;
   entryDate: string;
   /** شرحِ آزاد — روی هر دو لِگ می‌نشیند (پورتِ فیلدِ توضیحِ فرمِ انتقال). */
   description?: string;
@@ -132,7 +134,7 @@ export interface TransferInput {
 }
 
 export class TransferValidationError extends Error {
-  constructor(readonly code: 'accounts' | 'same_account' | 'amount') {
+  constructor(readonly code: 'accounts' | 'same_account' | 'amount' | 'fee') {
     super(`transfer invalid: ${code}`);
     this.name = 'TransferValidationError';
   }
@@ -155,6 +157,16 @@ export function validateTransfer(input: TransferInput): void {
   if (!(from > 0) || !(to > 0)) {
     throw new TransferValidationError('amount');
   }
+  transferFeePct(input.feePct);
+}
+
+/** درصدِ هزینهٔ انتقال با دو رقمِ اعشار؛ خالی یا صفر = null، بیرونِ بازه = خطا. */
+export function transferFeePct(raw: string | null | undefined): string | null {
+  const text = (raw ?? '').trim();
+  if (text === '') return null;
+  const pct = Math.round(Number(text) * 100) / 100;
+  if (!Number.isFinite(pct) || pct < 0 || pct >= 100) throw new TransferValidationError('fee');
+  return pct === 0 ? null : String(pct);
 }
 
 /** یک لِگِ انتقال — دو تا از این‌ها یک انتقال می‌سازند. */
@@ -164,6 +176,8 @@ export interface TransferLeg {
   amount: string;
   transferGroup: string;
   counterpartAccountId: number;
+  /** هزینهٔ انتقال فقط روی لِگِ خروجی می‌نشیند — همان‌جا کم شده. */
+  feePct: string | null;
 }
 
 /**
@@ -179,6 +193,7 @@ export function buildTransferLegs(input: TransferInput, transferGroup: string): 
       amount: input.fromAmount,
       transferGroup,
       counterpartAccountId: input.toAccountId,
+      feePct: transferFeePct(input.feePct),
     },
     {
       accountId: input.toAccountId,
@@ -186,6 +201,7 @@ export function buildTransferLegs(input: TransferInput, transferGroup: string): 
       amount: input.toAmount,
       transferGroup,
       counterpartAccountId: input.fromAccountId,
+      feePct: null,
     },
   ];
 }
