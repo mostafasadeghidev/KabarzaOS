@@ -215,6 +215,35 @@ describe('R-LEDGER-04 — انتقالِ داخلی', () => {
     expect(Number(inn.amountAccount)).toBe(110);
   });
 
+  it('هزینهٔ انتقال فقط روی لِگِ خروجی است و ویرایشِ شرح پاکش نمی‌کند', async () => {
+    const [outId, inId] = await service.transfer(manager(), {
+      fromAccountId: eurAccount, toAccountId: usdAccount,
+      fromAmount: '1000', toAmount: '990', feePct: '10', entryDate: '2026-07-10',
+    });
+    const read = async (id: number) => (await db.select().from(ledger).where(eq(ledger.id, id)))[0]!;
+    expect(Number((await read(outId)).transferFeePct)).toBe(10);
+    expect(Number((await read(outId)).amountAccount)).toBe(1000);
+    expect((await read(inId)).transferFeePct).toBeNull();
+    expect(Number((await read(inId)).amountAccount)).toBe(990);
+
+    await service.updateEntry(manager(), outId, {
+      accountId: eurAccount, entryDate: '2026-07-10', direction: 'out', amount: '1000', currencyId: eur,
+      amountAccountOverride: null, description: 'شرحِ تازه', projectId: null, tagIds: [], officeId: null,
+      payerUserId: null, payerLabel: '', receiverUserId: null, receiverLabel: '',
+    });
+    expect((await read(outId)).description).toContain('شرحِ تازه');
+    expect(Number((await read(outId)).transferFeePct)).toBe(10);
+  });
+
+  it('درصدِ نامعتبرِ هزینهٔ انتقال رد می‌شود', async () => {
+    for (const feePct of ['100', '-1', 'x']) {
+      await expect(service.transfer(manager(), {
+        fromAccountId: eurAccount, toAccountId: usdAccount,
+        fromAmount: '10', toAmount: '9', feePct, entryDate: '2026-07-10',
+      })).rejects.toThrow(TransferValidationError);
+    }
+  });
+
   it('انتقال به خودِ حساب رد می‌شود', async () => {
     await expect(service.transfer(manager(), {
       fromAccountId: eurAccount, toAccountId: eurAccount,

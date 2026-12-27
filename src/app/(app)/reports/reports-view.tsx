@@ -1,5 +1,6 @@
 'use client';
 
+import { TRANSFER_FEE_LABEL, TRANSFER_FEE_VENDOR } from '@/domain/ledger/transfer-fee';
 import { UserName } from '@/components/user-avatar';
 import { useMemo, useState, useTransition } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -154,6 +155,7 @@ export function ReportsView({
    * فیلترِ زندهٔ طرف‌حساب (پورتِ `kteam-expven-filter`): انتخابِ چند طرف‌حساب،
    * کارت‌ها و جدول‌های تبِ هزینه‌ها همان‌جا دوباره جمع می‌شوند؛ null = همه.
    */
+  const vendorLabel = (v: { id: number; label: string }) => (v.id === TRANSFER_FEE_VENDOR ? tr(TRANSFER_FEE_LABEL) : v.label);
   const [vendorSel, setVendorSel] = useState<number[] | null>(null);
   const expenseStats = useMemo(() => {
     if (vendorSel === null) return data.expenses;
@@ -527,7 +529,7 @@ export function ReportsView({
           </div>
 
           <p className="text-xs text-muted-foreground">
-            {tr("مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا)، نرمال‌شده به یورو.")}
+            {tr("مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا) و هزینهٔ انتقالی که به عهدهٔ اعضا نبوده، نرمال‌شده به یورو.")}
           </p>
 
           <Section title={tr("به تفکیک طرف‌حساب")}>
@@ -544,7 +546,7 @@ export function ReportsView({
                       onPressedChange={() => toggleVendor(v.id)}
                       className="h-7 rounded-full px-3 text-xs font-normal data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-foreground"
                     >
-                      {v.label || tr('بدون طرف‌حساب')}
+                      {vendorLabel(v) || tr('بدون طرف‌حساب')}
                     </Toggle>
                   );
                 })}
@@ -567,7 +569,7 @@ export function ReportsView({
                 <TableBody>
                   {expenseStats.byVendor.map((v) => (
                     <TableRow key={v.id}>
-                      <TableCell>{v.label || <span className="text-muted-foreground">{tr('بدون طرف‌حساب')}</span>}</TableCell>
+                      <TableCell>{vendorLabel(v) || <span className="text-muted-foreground">{tr('بدون طرف‌حساب')}</span>}</TableCell>
                       <TableNumericCell>{v.count}</TableNumericCell>
                       <TableNumericCell>{format(v.amount)}</TableNumericCell>
                     </TableRow>
@@ -619,7 +621,10 @@ export function ReportsView({
                   {expensesView.rows.map((r) => (
                     <TableRow key={r.id}>
                       <TableDateCell>{r.entryDate}</TableDateCell>
-                      <TableCell>{localizeProjectTag(r.description, tr) || '—'}</TableCell>
+                      <TableCell>
+                        {r.vendorId === TRANSFER_FEE_VENDOR && `${tr(TRANSFER_FEE_LABEL)}: `}
+                        {localizeProjectTag(r.description, tr) || '—'}
+                      </TableCell>
                       <TableCell>{r.accountName ?? '—'}</TableCell>
                       <TableCell>{tr(r.direction === 'in' ? 'درآمد' : 'هزینه')}</TableCell>
                       <TableNumericCell>{format(r.amountEur)}</TableNumericCell>

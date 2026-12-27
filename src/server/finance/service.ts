@@ -940,7 +940,8 @@ async function updateEntryTx(actor: Actor, entryId: number, rawInput: EntryInput
     amountOffice: amounts.amountOffice,
     amountEur: amounts.amountEur,
     exchangeRate: amounts.exchangeRate,
-    transferFeePct: input.transferFeePct ?? null,
+    // ⚠️ فرمِ ویرایش هزینهٔ انتقالِ بینِ حساب‌ها را نمی‌فرستد؛ ویرایشِ شرح نباید پاکش کند.
+    transferFeePct: before.transferGroup ? before.transferFeePct : input.transferFeePct ?? null,
     payerUserId: input.payerUserId,
     payerLabel: input.payerLabel,
     receiverUserId: input.receiverUserId,
@@ -1125,6 +1126,7 @@ export async function transfer(actor: Actor, input: TransferInput): Promise<[num
         receiverLabel: leg.direction === 'out' ? counterpart : '',
         payerLabel: leg.direction === 'in' ? counterpart : '',
         transferGroup: leg.transferGroup,
+        transferFeePct: leg.feePct,
         // رسیدِ انتقال روی هر دو لِگ می‌نشیند (پورتِ `receipt_attachment_id`).
         receiptIds: input.receiptIds && input.receiptIds.length > 0 ? input.receiptIds : null,
         createdBy: actor.id,

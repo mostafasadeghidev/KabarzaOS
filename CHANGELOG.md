@@ -2,6 +2,19 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.33.0] - 2026-12-27
+
+No migration.
+
+### Added
+- **Transfer fee between accounts:** the transfer form now takes the fee as a percentage of the amount that left the account and shows what remains after it. For example 1,000 EUR with a 10% fee leaves 900 EUR. You then enter the amount that arrived in the destination currency, or the exchange rate, and the other one is calculated. The arrived amount is what gets booked. This works for any pair of currencies.
+- The fee is shown on the outgoing row, in its details and in the activity log. Editing the description of a transfer keeps the fee.
+- The AI tool for transfers accepts a fee percentage as well.
+
+### Changed
+- **Expense report includes transfer fees:** the transfer itself is still not an expense, but its fee is, under "Transfer fee". A fee that was passed on to a member when paying from the destination account is not counted a second time. Because of that, a later member payment can lower the fee shown for an earlier month.
+- Changing one of the accounts in the transfer form clears the arrived amount and the rate.
+
 ## [3.32.0] - 2026-12-20
 
 Migration 0092.

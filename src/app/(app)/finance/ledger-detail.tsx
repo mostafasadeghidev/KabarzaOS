@@ -4,6 +4,7 @@ import { UserName } from '@/components/user-avatar';
 import { useState } from 'react';
 import { FileText, Paperclip } from 'lucide-react';
 import type { EntryRow, ReceiptView } from './ledger-view';
+import { netAfterFee } from '@/domain/ledger/transfer-fee';
 import { format, formatIn } from '@/domain/money/money';
 import { humanSize } from '@/domain/files/upload';
 import { Badge } from '@/components/ui/badge';
@@ -104,6 +105,15 @@ export function LedgerDetail({
         const feeAmount = (Number(entry.amountSettled) * pct / 100).toFixed(2);
         rows.push([t('هزینهٔ انتقال (به عهدهٔ عضو)'), <>{pct}% · <Amount>{`${formatIn(feeAmount, code)} ${code}`.trim()}</Amount></>]);
       }
+    }
+    // هزینهٔ انتقالِ بینِ حساب‌ها (۳.۳۳.۰): سهمِ هزینه و آنچه راهیِ مقصد شد، به ارزِ مبدأ.
+    const transferPct = entry.isTransfer ? Number(entry.transferFeePct ?? 0) : 0;
+    if (transferPct > 0) {
+      const amount = Number(entry.amountAccount);
+      const net = netAfterFee(amount, transferPct) ?? 0;
+      const money = (n: number) => <Amount>{`${formatIn(n.toFixed(2), currencyCode)} ${currencyCode ?? ''}`.trim()}</Amount>;
+      rows.push([t('هزینهٔ انتقال'), <>{transferPct}% · {money(amount - net)}</>]);
+      rows.push([t('پس از کسرِ هزینه'), money(net)]);
     }
     // عضوِ سامانه با آواتار؛ طرف‌حسابِ بیرونی (برچسبِ آزاد) فقط نام.
     rows.push([t('پرداخت‌کننده'), entry.payerName

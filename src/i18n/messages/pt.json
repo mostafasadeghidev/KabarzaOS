@@ -3465,7 +3465,6 @@
   "مبلغِ خروج در ارزِ حسابِ مبدأ و مبلغِ واقعیِ ورود در ارزِ حسابِ مقصد ثبت می‌شود؛ تفاوتشان (کارمزد/مالیات/نرخ) خودبه‌خود لحاظ می‌شود.": "O valor de saída é registado na moeda da conta de origem e o valor real de entrada na moeda da conta de destino; a sua diferença (comissão/imposto/taxa) é considerada automaticamente.",
   "مبلغِ خروج و مبلغِ واقعیِ ورود را وارد کنید.": "Introduza o valor de saída e o valor real de entrada.",
   "مبلغِ خروجی": "Valor de saída",
-  "مبلغِ خروجی و مبلغِ واقعاً رسیده جدا وارد می‌شوند تا کارمزد طبیعی ثبت شود.": "O valor de saída e o valor realmente recebido são introduzidos separadamente para registar a taxa naturalmente.",
   "مبلغ در ارزِ خودِ حساب ثبت می‌شود. اگر «واریز» + پروژه باشد، پرداختِ کارفرما؛ اگر «برداشت» + دریافت‌کنندهٔ عضو + پروژه باشد، پرداخت به آن عضو ثبت و در داشبورد او دیده می‌شود.": "O valor é registado na moeda da própria conta. Se for um «depósito» + projeto, é um pagamento do cliente; se for um «levantamento» + destinatário membro + projeto, é registado como um pagamento a esse membro e aparece no painel dele.",
   "مبلغ در ارزِ دلخواه وارد می‌شود؛ معادلِ حساب و یورو خودکار محاسبه می‌شوند.": "O valor é introduzido em qualquer moeda; os equivalentes da conta e do euro são calculados automaticamente.",
   "مبلغ درخواست": "Valor do pedido",
@@ -3516,7 +3515,6 @@
   "مجموع (یورو)": "Total (EUR)",
   "مجموع برداشت": "Total de levantamentos",
   "مجموعِ خروجی": "Total de saídas",
-  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا)، نرمال‌شده به یورو.": "Total de saídas reais (saques do razão, sem transferências internas nem pagamentos a membros), normalizado em EUR.",
   "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی)، نرمال‌شده به یورو.": "Total de saídas reais (levantamentos do livro-razão, excluindo transferências internas), normalizado em EUR.",
   "مجموع در این بازه": "Total neste período",
   "مجموع درآمد": "Receita total",
@@ -6306,7 +6304,6 @@
   "دکمهٔ «انتقال»": "Botão «Transferência»",
   "روی «انتقال» بزنید تا فرمِ انتقال باز شود.": "Clique em «Transferência» para abrir o formulário de transferência.",
   "از کجا به کجا": "De onde para onde",
-  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» آن است که از حسابِ اول رفت و «مبلغِ رسیده» آن که واقعاً رسید؛ فرقشان کارمزد حساب می‌شود.": "Escolha «Da conta» e «Para a conta». O «Valor de saída» é o que saiu da primeira conta e o «Valor recebido» o que realmente chegou; a diferença é contabilizada como comissão.",
   "رسیدِ انتقال": "Recibo da transferência",
   "یک تصویر یا PDF پیوست کنید؛ روی هر دو طرفِ انتقال می‌نشیند.": "Anexe uma imagem ou PDF; fica associado aos dois lados da transferência.",
   "با «ثبتِ انتقال» دو ردیف (برداشت و واریز) با هم ثبت می‌شوند. «انصراف» فرم را بی‌ذخیره می‌بندد.": "Com «Registar transferência» são registados dois lançamentos (levantamento e depósito) em conjunto. «Cancelar» fecha o formulário sem guardar.",
@@ -7670,5 +7667,13 @@
   "این فاکتور پیش‌تر به مشتری فرستاده شده است.": "Esta fatura já foi enviada ao cliente.",
   "بعد از این فاکتور شمارهٔ دیگری صادر شده است؛ به‌جای حذف، باطلش کنید.": "Foi emitido outro número depois desta fatura; anule-a em vez de a eliminar.",
   "فرستادنِ فاکتور به مشتری": "Fatura enviada ao cliente",
-  "حذفِ فاکتورِ فرستاده‌نشده": "Fatura não enviada eliminada"
+  "حذفِ فاکتورِ فرستاده‌نشده": "Fatura não enviada eliminada",
+  "پولی که از حساب رفت، درصدی که در راه کم شد، و عددی که به مقصد نشست.": "O dinheiro que saiu da conta, a percentagem descontada pelo caminho e o valor que chegou.",
+  "هزینه: {fee} · پس از کسرِ هزینه: {net}": "Taxa: {fee} · Após a taxa: {net}",
+  "پس از کسرِ هزینه": "Após a taxa",
+  "یکی را بنویسید، دیگری حساب می‌شود. همان «مبلغِ رسیده» به حساب می‌نشیند.": "Escreva um e o outro é calculado. Na conta fica registado «Valor recebido».",
+  "هزینهٔ انتقال باید درصدی از ۰ تا کمتر از ۱۰۰ باشد.": "A taxa de transferência deve ser uma percentagem de 0 a menos de 100.",
+  "هزینهٔ انتقال (درصد)": "Taxa de transferência (percentagem)",
+  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا) و هزینهٔ انتقالی که به عهدهٔ اعضا نبوده، نرمال‌شده به یورو.": "Total das saídas reais (levantamentos do livro, sem transferências internas nem pagamentos a membros) mais as taxas de transferência não suportadas pelos membros, normalizado em euros.",
+  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» کلِ پولی است که از حسابِ اول رفت و «هزینهٔ انتقال» درصدی است که در راه کم شد. «مبلغِ رسیده» همان عددی است که به حسابِ دوم نشست، به ارزِ خودش؛ می‌توانید نرخ را بنویسید تا حساب شود.": "Escolha «Da conta» e «Para a conta». «Valor de saída» é todo o dinheiro que saiu da primeira conta e «Taxa de transferência» é a percentagem descontada pelo caminho. «Valor recebido» é o que chegou à segunda conta, na sua própria moeda; também pode escrever a taxa de câmbio para ser calculado."
 }

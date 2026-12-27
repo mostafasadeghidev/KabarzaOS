@@ -1,3 +1,4 @@
+import { TRANSFER_FEE_LABEL, TRANSFER_FEE_VENDOR } from '@/domain/ledger/transfer-fee';
 import { csvDocument } from '@/domain/access/office-scope';
 import { createTranslator, type Translator } from '@/i18n/translate';
 import { hoursLabel } from '@/domain/reports/summary';
@@ -50,7 +51,7 @@ export interface ReportExportData {
     /** پورتِ CSV ِ افزونه: به تفکیکِ طرف‌حساب + سطرِ جمع، در بازهٔ انتخابی. */
     total: string;
     count: number;
-    byVendor: Array<{ label: string; count: number; amount: string }>;
+    byVendor: Array<{ id?: number; label: string; count: number; amount: string }>;
     totalIn: string;
     totalOut: string;
     rows: Array<{
@@ -103,7 +104,7 @@ export function buildReportCsv(tab: ExportableTab, data: ReportExportData, t: Tr
       return csvDocument(
         [t('طرف‌حساب'), t('تعداد'), t('مبلغ (یورو)')],
         [
-          ...data.expenses.byVendor.map((v) => [v.label || t('بدون طرف‌حساب'), v.count, v.amount]),
+          ...data.expenses.byVendor.map((v) => [v.id === TRANSFER_FEE_VENDOR ? t(TRANSFER_FEE_LABEL) : v.label || t('بدون طرف‌حساب'), v.count, v.amount]),
           // ⚠️ سطرِ جمع مثلِ نسخهٔ قبلی ته فایل می‌آید، نه در سربرگ.
           [t('مجموع'), data.expenses.count, data.expenses.total],
         ],

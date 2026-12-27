@@ -333,12 +333,12 @@ export function registerSensitive(kit: Kit) {
 
   server.registerTool('transfer_money', {
     title: 'Transfer between accounts',
-    description: 'Move money between two accounts (amounts as plain numbers; differ when currencies differ).',
-    inputSchema: { from_account_id: ID, to_account_id: ID, from_amount: MONEY, to_amount: MONEY, date: DATE, description: z.string().max(1000).default('') },
+    description: 'Move money between two accounts (amounts as plain numbers; differ when currencies differ). fee_percent is the transfer fee as a percentage of from_amount; to_amount is what actually arrived, in the destination currency.',
+    inputSchema: { from_account_id: ID, to_account_id: ID, from_amount: MONEY, to_amount: MONEY, fee_percent: z.number().min(0).lt(100).optional(), date: DATE, description: z.string().max(1000).default('') },
     annotations: DANGER,
   }, async (a) => sensitive('transfer_money', a, async () => ({
     transferred: true,
-    entries: await transfer(actor, { fromAccountId: a.from_account_id, toAccountId: a.to_account_id, fromAmount: a.from_amount, toAmount: a.to_amount, entryDate: a.date, description: a.description }),
+    entries: await transfer(actor, { fromAccountId: a.from_account_id, toAccountId: a.to_account_id, fromAmount: a.from_amount, toAmount: a.to_amount, feePct: a.fee_percent === undefined ? null : String(a.fee_percent), entryDate: a.date, description: a.description }),
   })));
 
   server.registerTool('decide_payment_request', {

@@ -3464,7 +3464,6 @@
   "مبلغِ خروج در ارزِ حسابِ مبدأ و مبلغِ واقعیِ ورود در ارزِ حسابِ مقصد ثبت می‌شود؛ تفاوتشان (کارمزد/مالیات/نرخ) خودبه‌خود لحاظ می‌شود.": "Der gesendete Betrag wird in der Währung des Quellkontos und der tatsächlich erhaltene Betrag in der Währung des Zielkontos erfasst; die Differenz (Gebühren/Steuern/Kurs) wird automatisch berücksichtigt.",
   "مبلغِ خروج و مبلغِ واقعیِ ورود را وارد کنید.": "Geben Sie den gesendeten und den tatsächlich erhaltenen Betrag ein.",
   "مبلغِ خروجی": "Ausgehender Betrag",
-  "مبلغِ خروجی و مبلغِ واقعاً رسیده جدا وارد می‌شوند تا کارمزد طبیعی ثبت شود.": "Ausgehender und tatsächlich eingegangener Betrag werden getrennt erfasst, damit die Gebühr natürlich abgebildet wird.",
   "مبلغ در ارزِ خودِ حساب ثبت می‌شود. اگر «واریز» + پروژه باشد، پرداختِ کارفرما؛ اگر «برداشت» + دریافت‌کنندهٔ عضو + پروژه باشد، پرداخت به آن عضو ثبت و در داشبورد او دیده می‌شود.": "Der Betrag wird in der Kontowährung erfasst. „Einzahlung“ + Projekt erfasst eine Kundenzahlung; „Auszahlung“ + Mitglied als Empfänger + Projekt erfasst eine Zahlung an dieses Mitglied, die in dessen Dashboard erscheint.",
   "مبلغ در ارزِ دلخواه وارد می‌شود؛ معادلِ حساب و یورو خودکار محاسبه می‌شوند.": "Der Betrag wird in beliebiger Währung eingegeben; Konto- und Basiswährungsbeträge werden automatisch berechnet.",
   "مبلغ درخواست": "Angeforderter Betrag",
@@ -3515,7 +3514,6 @@
   "مجموع (یورو)": "Summe (EUR)",
   "مجموع برداشت": "Summe Auszahlungen",
   "مجموعِ خروجی": "Summe Ausgang",
-  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا)، نرمال‌شده به یورو.": "Summe der tatsächlichen Abflüsse (Abhebungen im Hauptbuch, ohne interne Umbuchungen und Auszahlungen an Mitglieder), in EUR normiert.",
   "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی)، نرمال‌شده به یورو.": "Summe der echten Abflüsse (Hauptbuch-Abhebungen, ohne interne Transfers), in EUR normalisiert.",
   "مجموع در این بازه": "Summe in diesem Zeitraum",
   "مجموع درآمد": "Gesamteinnahmen",
@@ -6284,7 +6282,6 @@
   "دکمهٔ «انتقال»": "Schaltfläche „Überweisung“",
   "روی «انتقال» بزنید تا فرمِ انتقال باز شود.": "Klicken Sie auf „Überweisung“, um das Überweisungsformular zu öffnen.",
   "از کجا به کجا": "Von wo nach wo",
-  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» آن است که از حسابِ اول رفت و «مبلغِ رسیده» آن که واقعاً رسید؛ فرقشان کارمزد حساب می‌شود.": "Wählen Sie „Von Konto“ und „Auf Konto“. „Ausgehender Betrag“ ist, was das erste Konto verlassen hat, „Eingegangener Betrag“, was tatsächlich angekommen ist; die Differenz wird als Gebühr erfasst.",
   "رسیدِ انتقال": "Überweisungsbeleg",
   "یک تصویر یا PDF پیوست کنید؛ روی هر دو طرفِ انتقال می‌نشیند.": "Hängen Sie ein Bild oder PDF an; es wird beiden Seiten der Überweisung zugeordnet.",
   "با «ثبتِ انتقال» دو ردیف (برداشت و واریز) با هم ثبت می‌شوند. «انصراف» فرم را بی‌ذخیره می‌بندد.": "Mit „Überweisung erfassen“ werden zwei Einträge (Auszahlung und Einzahlung) zusammen erfasst. „Abbrechen“ schließt das Formular ohne Speichern.",
@@ -7648,5 +7645,13 @@
   "این فاکتور پیش‌تر به مشتری فرستاده شده است.": "Diese Rechnung wurde bereits an den Kunden gesendet.",
   "بعد از این فاکتور شمارهٔ دیگری صادر شده است؛ به‌جای حذف، باطلش کنید.": "Nach dieser Rechnung wurde eine weitere Nummer vergeben; bitte stornieren statt löschen.",
   "فرستادنِ فاکتور به مشتری": "Rechnung an Kunden gesendet",
-  "حذفِ فاکتورِ فرستاده‌نشده": "Nicht gesendete Rechnung gelöscht"
+  "حذفِ فاکتورِ فرستاده‌نشده": "Nicht gesendete Rechnung gelöscht",
+  "پولی که از حساب رفت، درصدی که در راه کم شد، و عددی که به مقصد نشست.": "Das Geld, das vom Konto abging, der Prozentsatz, der unterwegs abgezogen wurde, und der angekommene Betrag.",
+  "هزینه: {fee} · پس از کسرِ هزینه: {net}": "Gebühr: {fee} · Nach Abzug der Gebühr: {net}",
+  "پس از کسرِ هزینه": "Nach Abzug der Gebühr",
+  "یکی را بنویسید، دیگری حساب می‌شود. همان «مبلغِ رسیده» به حساب می‌نشیند.": "Geben Sie eines ein, das andere wird berechnet. Gebucht wird „Eingegangener Betrag“.",
+  "هزینهٔ انتقال باید درصدی از ۰ تا کمتر از ۱۰۰ باشد.": "Die Überweisungsgebühr muss ein Prozentsatz von 0 bis unter 100 sein.",
+  "هزینهٔ انتقال (درصد)": "Überweisungsgebühr (Prozent)",
+  "مجموعِ خروجی‌های واقعی (برداشت‌های دفترکل، بدونِ انتقال‌های داخلی و پرداخت به اعضا) و هزینهٔ انتقالی که به عهدهٔ اعضا نبوده، نرمال‌شده به یورو.": "Summe der tatsächlichen Ausgaben (Abbuchungen im Hauptbuch, ohne interne Überweisungen und Zahlungen an Mitglieder) plus Überweisungsgebühren, die nicht von Mitgliedern getragen wurden, in Euro umgerechnet.",
+  "«از حساب» و «به حساب» را انتخاب کنید. «مبلغِ خروجی» کلِ پولی است که از حسابِ اول رفت و «هزینهٔ انتقال» درصدی است که در راه کم شد. «مبلغِ رسیده» همان عددی است که به حسابِ دوم نشست، به ارزِ خودش؛ می‌توانید نرخ را بنویسید تا حساب شود.": "Wählen Sie „Von Konto“ und „Auf Konto“. „Ausgehender Betrag“ ist der volle Betrag, der vom ersten Konto abging, „Überweisungsgebühr“ der Prozentsatz, der unterwegs abgezogen wurde. „Eingegangener Betrag“ ist, was auf dem zweiten Konto in dessen Währung ankam; Sie können auch den Kurs eingeben, dann wird es berechnet."
 }

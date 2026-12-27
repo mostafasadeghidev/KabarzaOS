@@ -86,6 +86,7 @@ export const FIELD_LABELS: Record<string, string> = {
   amountSettled: 'مبلغِ تسویه',
   amountAccountOverride: 'مبلغ به ارزِ حساب',
   settledCurrencyId: 'ارزِ تسویه',
+  feePct: 'هزینهٔ انتقال (درصد)',
   billable: 'قابلِ صورت‌حساب',
   categoryTagId: 'دسته',
   computed: 'محاسبه‌شده',

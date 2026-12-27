@@ -151,3 +151,34 @@ describe('ریزه‌کاری‌های افزونه', () => {
     expect(await reportClosingDates(reportsOnly())).toEqual([]);
   });
 });
+
+describe('هزینهٔ انتقالِ بینِ حساب‌ها در گزارش (۳.۳۳.۰)', () => {
+  it('خودِ انتقال شمرده نمی‌شود؛ هزینه‌اش منهای آنچه عضو به عهده گرفت شمرده می‌شود', async () => {
+    const [cur] = await db.select({ id: currencies.id }).from(currencies);
+    const [from, to] = await db.insert(accounts).values([
+      { name: 'مبدأ', currencyId: cur!.id, openingBalance: '0' },
+      { name: 'مقصد', currencyId: cur!.id, openingBalance: '0' },
+    ]).returning({ id: accounts.id });
+    const row = (over: Partial<typeof ledger.$inferInsert> & { amountEur: string; entryDate: string }) => ({
+      accountId: from!.id, createdBy: 1, direction: 'out' as const, currencyId: cur!.id,
+      amount: over.amountEur, amountAccount: over.amountEur, description: 'انتقال', ...over,
+    });
+    await db.insert(ledger).values([
+      row({ amountEur: '1000', entryDate: '2025-03-10', transferGroup: 'tr-x', transferFeePct: '10' }),
+      row({ amountEur: '900', entryDate: '2025-03-10', transferGroup: 'tr-x', direction: 'in', accountId: to!.id }),
+    ]);
+    const range = { from: '2025-03-01', to: '2025-03-31' };
+    const before = await getExpensesReport(owner(), range);
+    expect([Number(before.total), before.count, Number(before.totalOut), Number(before.totalIn)]).toEqual([100, 1, 100, 0]);
+    expect(before.byVendor[0]!.id).toBe(-1);
+
+    // ماهِ بعد عضو ۲۰۰ یوروی ناخالص با ۱۰٪ می‌گیرد: ۲۰ یورو از همان هزینه مالِ اوست.
+    const [paid] = await db.insert(ledger).values(
+      row({ amountEur: '200', entryDate: '2025-04-05', accountId: to!.id, transferFeePct: '10' }),
+    ).returning({ id: ledger.id });
+    const after = await getExpensesReport(owner(), range);
+    expect(Number(after.total)).toBe(80);
+    expect(after.rows.map((r) => Number(r.amountEur))).toEqual([80]);
+    expect(paid!.id).toBeGreaterThan(0);
+  });
+});
