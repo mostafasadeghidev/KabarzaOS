@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysBetween, deductionFromRate, grossFromNet, rateOnDate, splitByDeduction, type DatedRate } from '../form-rules';
+import { daysBetween, deductionFromRate, grossFromNet, memberDeduction, rateOnDate, splitByDeduction, type DatedRate } from '../form-rules';
 
 const EUR = 1, IRR = 2, USD = 3;
 
@@ -48,6 +48,20 @@ describe('grossFromNet — هزینهٔ انتقالِ به عهدهٔ عضو', 
     expect(grossFromNet(98.4, 0)).toBe(98.4);
     expect(grossFromNet(98.4, 100)).toBe(98.4);
     expect(grossFromNet(0, 18)).toBeNull();
+  });
+});
+
+describe('memberDeduction — مبلغِ حساب ← کسر از طلب و رسیده', () => {
+  it('ارزِ یکسان: ۳۰۰ یورو حواله با ۱۰٪ ← ۳۰۰ از طلب، ۲۷۰ رسیده', () => {
+    expect(memberDeduction(300, { differs: false, rate: null, feePct: 10 })).toEqual({ net: 270, deduction: 300 });
+  });
+  it('ارزِ متفاوت: تومانِ رسیده (۲۷۰ یورو) با ۱۰٪ ← همان ۳۰۰ از طلب', () => {
+    expect(memberDeduction(27_000_000, { differs: true, rate: 100_000, feePct: 10 })).toEqual({ net: 270, deduction: 300 });
+  });
+  it('بی‌هزینه، بی‌نرخ یا بی‌مبلغ', () => {
+    expect(memberDeduction(300, { differs: false, rate: null, feePct: 0 })).toEqual({ net: 300, deduction: 300 });
+    expect(memberDeduction(300, { differs: true, rate: null, feePct: 10 })).toEqual({ net: null, deduction: null });
+    expect(memberDeduction(0, { differs: false, rate: null, feePct: 10 })).toEqual({ net: null, deduction: null });
   });
 });
 

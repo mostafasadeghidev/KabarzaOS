@@ -4,8 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { FormOptions } from './ledger-view';
 import {
-  deductionFromRate, grossFromNet, rateOnDate, settledCurrencyId, splitByDeduction, type Direction,
+  memberDeduction, rateOnDate, settledCurrencyId, splitByDeduction, type Direction,
 } from '@/domain/ledger/form-rules';
+import { netAfterFee } from '@/domain/ledger/transfer-fee';
 import { groupDigits } from '@/lib/number-input';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
@@ -88,18 +89,21 @@ export function SplitRows({
   const effectiveMode = mixed ? 'account' : mode;
   const contractCode = codeOf(base.find((b) => b.contract)?.contract ?? null);
 
-  const byDeduction = splitByDeduction(total, base.map((b) => ({ deduction: Number(b.row.deduction) || 0, feePct: b.pct })), typedRate);
+  // ارزِ یکسان: سهم از حساب خودِ عددِ کسر است و هزینه فقط از «رسیده» کم می‌شود (۳.۳۳.۱).
+  const byDeduction = splitByDeduction(
+    total, base.map((b) => ({ deduction: Number(b.row.deduction) || 0, feePct: b.differs ? b.pct : 0 })), typedRate,
+  );
 
   const computed = base.map((b, i) => {
     if (effectiveMode === 'contract') {
       const deduction = Number(b.row.deduction) > 0 ? Number(b.row.deduction) : null;
-      return { ...b, share: byDeduction.shares[i] ?? 0, net: byDeduction.nets[i] ?? 0, deduction, rate: byDeduction.rate };
+      const net = b.differs ? byDeduction.nets[i] : netAfterFee(deduction ?? 0, b.pct);
+      return { ...b, share: byDeduction.shares[i] ?? 0, net: net ?? 0, deduction, rate: byDeduction.rate };
     }
     const share = Number(b.row.share) || 0;
     const suggested = b.differs ? rateOnDate(options.rates ?? [], b.contract, Number(currencyId) || null, entryDate) : null;
     const rate = b.differs ? (typedRate ?? suggested?.rate ?? null) : null;
-    const net = b.differs ? deductionFromRate(share, rate ?? 0) : (share > 0 ? share : null);
-    const deduction = net === null ? null : b.pct > 0 ? grossFromNet(net, b.pct) : net;
+    const { net, deduction } = memberDeduction(share, { differs: b.differs, rate, feePct: b.pct });
     return { ...b, share, net: net ?? 0, deduction, rate };
   });
 
@@ -255,7 +259,7 @@ export function SplitRows({
         )}
       </div>
 
-      {effectiveMode === 'contract' && byDeduction.rate !== null && totalNet > 0 && (
+      {effectiveMode === 'contract' && byDeduction.rate !== null && (anyDiffers || byDeduction.rate !== 1) && totalNet > 0 && (
         <FieldDescription>
           {t('از طلب کم می‌شود {gross} · به دستش رسید {net} · نرخِ این واریز: {rate}', {
             gross: `${money(totalDeduction)} ${contractCode}`,

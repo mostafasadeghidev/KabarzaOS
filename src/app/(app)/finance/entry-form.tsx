@@ -12,7 +12,7 @@ import {
   rateFromAmounts, relocateParty,
   selectableTags, settledCurrencyId, showsBillable, showsRecurring, showsSettled,
   showsUnitPicker, visibleParty, type Direction, type PartyState,
-  billableFromTags, effectiveRateOf, rateOnDate, daysBetween, deductionFromRate, grossFromNet,
+  billableFromTags, effectiveRateOf, rateOnDate, daysBetween, memberDeduction,
 } from '@/domain/ledger/form-rules';
 import { humanSize, MAX_SIZE } from '@/domain/files/upload';
 import { groupDigits, ungroupDigits } from '@/lib/number-input';
@@ -278,20 +278,20 @@ export function EntryForm({
    * هزینهٔ انتقالِ به عهدهٔ عضو (۲.۲۸.۰) — درصد **از عددِ کسرشده** است، همان منطقِ
    * جدول‌های قدیمیِ پرداخت: ۱۲۰ یورو طلب − ۱۸٪ = ۹۸٫۴ یورو که به دستش رسید. پس:
    * · عددِ کسر را خودت نوشتی (۱۲۰) ← رسیده = ۱۲۰ × (۱ − ۱۸٪) و نرخ = مبلغ ÷ رسیده
-   * · ننوشتی ← رسیده = مبلغ ÷ نرخِ روز و عددِ کسر = رسیده ÷ (۱ − ۱۸٪)
+   * · ننوشتی، ارزِ متفاوت ← رسیده = مبلغ ÷ نرخِ روز و عددِ کسر = رسیده ÷ (۱ − ۱۸٪)
+   * · ننوشتی، ارزِ یکسان ← کسر = خودِ مبلغ و رسیده = مبلغ × (۱ − ۱۸٪) (۳.۳۳.۱)
    * نرخی که ذخیره می‌شود نرخِ بازار است (۴۰٬۶۵۰)، نه نرخِ آلوده به کارمزد (۳۳٬۳۳۳).
    */
   const feeVisible = settledVisible && receiverIsMember;
   const feeNum = feeVisible && Number(fee) > 0 && Number(fee) < 100 ? Number(fee) : 0;
   const keepRatio = 1 - feeNum / 100;
   const typedRate = deductMode === 'rate' ? (Number(rate) > 0 ? Number(rate) : null) : null;
+  const auto = memberDeduction(Number(amount), { differs, rate: typedRate ?? suggested?.rate ?? null, feePct: feeNum });
   const net = deductMode === 'settled'
     ? (Number(settled) > 0 ? Math.round(Number(settled) * keepRatio * 100) / 100 : null)
-    : differs ? deductionFromRate(Number(amount), typedRate ?? suggested?.rate ?? 0)
-    : (Number(amount) > 0 ? Number(amount) : null);
+    : auto.net;
   const deduction = deductMode === 'settled' ? settled
-    : feeNum > 0 ? String(grossFromNet(net ?? 0, feeNum) ?? '')
-    : differs ? String(net ?? '')
+    : differs ? String(auto.deduction ?? '')
     : amount;
   /** نرخِ بازار: «مبلغ ÷ آنچه رسید» وقتی عدد دستی است؛ وگرنه نرخِ نوشته‌شده یا نرخِ روز. */
   const usedRate = deductMode === 'settled'
