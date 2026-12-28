@@ -8,6 +8,8 @@
  * به همین دلیل به‌جای پراکنده‌شدن در JSX، اینجا خالص و آزموده‌شده‌اند.
  */
 
+import { netAfterFee } from './transfer-fee';
+
 export type Direction = 'in' | 'out';
 
 /* ------------------------------------------------------------------ *
@@ -315,6 +317,26 @@ export function grossFromNet(net: number, feePct: number): number | null {
   if (!Number.isFinite(net) || net <= 0) return null;
   const pct = Number.isFinite(feePct) && feePct > 0 && feePct < 100 ? feePct : 0;
   return Math.round((net / (1 - pct / 100)) * 100) / 100;
+}
+
+/**
+ * پرداخت به عضو با هزینهٔ انتقالِ به عهدهٔ خودش: از مبلغِ حساب ← عددِ کسر و رسیده.
+ *
+ * · ارزِ یکسان (۳۰۰ یورو از حسابِ یورویی، قراردادِ یورویی): مبلغ همان است که حواله
+ *   شد، پس همان از طلب کم می‌شود و هزینه از **رسیده** کم می‌شود — ۱۰٪ ← ۲۷۰ (۳.۳۳.۱).
+ * · ارزِ متفاوت (تومان از Blue، قراردادِ یورویی): تومان همان است که به دستش رسید؛
+ *   هزینه پیش از آن خرج شده، پس کسر = رسیده ÷ (۱ − درصد).
+ */
+export function memberDeduction(
+  amount: number,
+  { differs, rate, feePct }: { differs: boolean; rate: number | null; feePct: number },
+): { net: number | null; deduction: number | null } {
+  if (!differs) {
+    const net = netAfterFee(amount, feePct);
+    return { net, deduction: net === null ? null : amount };
+  }
+  const net = deductionFromRate(amount, rate ?? 0);
+  return { net, deduction: net === null ? null : grossFromNet(net, feePct) };
 }
 
 /**

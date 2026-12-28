@@ -2,6 +2,14 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.33.1] - 2026-12-28
+
+No migration.
+
+### Fixed
+- **Member payment with a transfer fee in the same currency:** when the account and the member's contract share a currency, the amount you enter is now what gets deducted from what the member is owed, and the fee only lowers what they received. For example, 300 EUR sent from a EUR account with a 10% fee deducts 300 EUR and shows 270 EUR received. Before, it deducted 333.33 EUR. The same applies when one payment is split across several projects.
+- Payments in another currency are unchanged: the entered amount is still what the member received. Entries already saved are not changed.
+
 ## [3.33.0] - 2026-12-27
 
 No migration.
