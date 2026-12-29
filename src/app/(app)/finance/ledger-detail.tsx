@@ -4,7 +4,8 @@ import { UserName } from '@/components/user-avatar';
 import { useState } from 'react';
 import { FileText, Paperclip } from 'lucide-react';
 import type { EntryRow, ReceiptView } from './ledger-view';
-import { netAfterFee } from '@/domain/ledger/transfer-fee';
+import { grossFromNet } from '@/domain/ledger/form-rules';
+import { feeBearer, netAfterFee } from '@/domain/ledger/transfer-fee';
 import { format, formatIn } from '@/domain/money/money';
 import { humanSize } from '@/domain/files/upload';
 import { Badge } from '@/components/ui/badge';
@@ -102,8 +103,10 @@ export function LedgerDetail({
       // هزینهٔ انتقالِ به عهدهٔ عضو (۲.۲۵.۰): درصد و سهمش از همان عددِ کسرشده.
       const pct = Number(entry.transferFeePct ?? 0);
       if (pct > 0) {
-        const feeAmount = (Number(entry.amountSettled) * pct / 100).toFixed(2);
-        rows.push([t('هزینهٔ انتقال (به عهدهٔ عضو)'), <>{pct}% · <Amount>{`${formatIn(feeAmount, code)} ${code}`.trim()}</Amount></>]);
+        const byCompany = feeBearer(entry.transferFeeBy) === 'company';
+        const gross = byCompany ? grossFromNet(Number(entry.amountSettled), pct) ?? 0 : Number(entry.amountSettled);
+        const feeAmount = (gross * pct / 100).toFixed(2);
+        rows.push([byCompany ? t('هزینهٔ انتقال (به عهدهٔ شرکت)') : t('هزینهٔ انتقال (به عهدهٔ عضو)'), <>{pct}% · <Amount>{`${formatIn(feeAmount, code)} ${code}`.trim()}</Amount></>]);
       }
     }
     // هزینهٔ انتقالِ بینِ حساب‌ها (۳.۳۳.۰): سهمِ هزینه و آنچه راهیِ مقصد شد، به ارزِ مبدأ.

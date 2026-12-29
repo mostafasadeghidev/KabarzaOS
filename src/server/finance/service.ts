@@ -27,6 +27,7 @@ import { AccountError, assertAccountDeletable, canSeeAccount, visibleAccountIds 
 import { userIdsWithCaps } from '@/server/people/tag-caps';
 import { FINANCE_SCOPED_CAP, MANAGE_FINANCE_CAP } from '@/domain/access/project-scope';
 import { relocateParty } from '@/domain/ledger/form-rules';
+import type { FeeBearer } from '@/domain/ledger/transfer-fee';
 import { eurCell } from '@/domain/ledger/eur-cell';
 import { rateSource } from './rates';
 import {
@@ -238,6 +239,7 @@ export async function getLedger(actor: Actor, input: LedgerFilter) {
       amountEur: ledger.amountEur,
       /** هزینهٔ انتقالِ به عهدهٔ عضو، درصد (۲.۲۵.۰). */
       transferFeePct: ledger.transferFeePct,
+      transferFeeBy: ledger.transferFeeBy,
       payerLabel: ledger.payerLabel,
       payerName: payer.name,
       receiverLabel: ledger.receiverLabel,
@@ -453,6 +455,8 @@ export interface EntryInput {
   fxRate?: string | null;
   /** هزینهٔ انتقالِ به عهدهٔ عضو، درصد (۲.۲۵.۰) — فقط نگه‌داری و نمایش. */
   transferFeePct?: string | null;
+  /** آن هزینه به عهدهٔ کیست (۳.۳۴.۰)؛ خالی = عضو. */
+  transferFeeBy?: FeeBearer | null;
   /** گروهِ «یک واریز برای چند پروژه» (۲.۲۷.۰) — فقط هنگامِ ساخت، از `createSplitEntries`. */
   splitGroup?: string | null;
   /**
@@ -743,6 +747,7 @@ async function createEntryTx(actor: Actor, rawInput: EntryInput): Promise<number
     amountEur: amounts.amountEur,
     exchangeRate: amounts.exchangeRate,
     transferFeePct: input.transferFeePct ?? null,
+    transferFeeBy: feeByOf(input),
     payerUserId: input.payerUserId,
     payerLabel: input.payerLabel,
     receiverUserId: input.receiverUserId,
@@ -759,6 +764,11 @@ async function createEntryTx(actor: Actor, rawInput: EntryInput): Promise<number
   await mirrorPayment(id, input, amounts);
   await audit(actor, 'ledger.create', id, null, { ...input, computed: amounts });
   return id;
+}
+
+/** فقط «به عهدهٔ شرکت» و فقط کنارِ یک درصد نوشته می‌شود؛ خالی = عضو. */
+function feeByOf(input: Pick<EntryInput, 'transferFeePct' | 'transferFeeBy'>): FeeBearer | null {
+  return Number(input.transferFeePct ?? 0) > 0 && input.transferFeeBy === 'company' ? 'company' : null;
 }
 
 export class SplitError extends Error {
@@ -778,6 +788,7 @@ export interface SplitPart {
   fxRate?: string | null;
   /** هزینهٔ انتقالِ همین پروژه (۲.۲۸.۰) — هر سهم درصدِ خودش را دارد. */
   transferFeePct?: string | null;
+  transferFeeBy?: FeeBearer | null;
 }
 
 /**
@@ -821,6 +832,7 @@ export async function createSplitEntries(actor: Actor, base: EntryInput, parts: 
         settledCurrencyId: p.settledCurrencyId ?? null,
         fxRate: p.fxRate ?? null,
         transferFeePct: p.transferFeePct ?? base.transferFeePct ?? null,
+        transferFeeBy: p.transferFeeBy ?? base.transferFeeBy ?? null,
         splitGroup: group,
       }));
     }
@@ -942,6 +954,7 @@ async function updateEntryTx(actor: Actor, entryId: number, rawInput: EntryInput
     exchangeRate: amounts.exchangeRate,
     // ⚠️ فرمِ ویرایش هزینهٔ انتقالِ بینِ حساب‌ها را نمی‌فرستد؛ ویرایشِ شرح نباید پاکش کند.
     transferFeePct: before.transferGroup ? before.transferFeePct : input.transferFeePct ?? null,
+    transferFeeBy: before.transferGroup ? before.transferFeeBy : feeByOf(input),
     payerUserId: input.payerUserId,
     payerLabel: input.payerLabel,
     receiverUserId: input.receiverUserId,

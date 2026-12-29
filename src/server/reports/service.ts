@@ -1,4 +1,4 @@
-import { companyFeeShares, TRANSFER_FEE_LABEL, TRANSFER_FEE_VENDOR } from '@/domain/ledger/transfer-fee';
+import { companyFeeShares, feeBearer, isLandedAmount, TRANSFER_FEE_LABEL, TRANSFER_FEE_VENDOR } from '@/domain/ledger/transfer-fee';
 import { systemToday, todayFor } from '@/server/time/today';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql, or, SQL } from 'drizzle-orm';
 import { convert, decimalString } from '@/domain/currency/rates';
@@ -433,8 +433,12 @@ export async function getExpensesReport(
 ) {
   assertCanView(actor, 'reports');
 
+  const base: SQL[] = [inArray(accounts.scope, visibleScopes(actor))];
+  // پورتِ افزونه: بازه روی تاریخِ سند؛ هر سر می‌تواند باز باشد.
+  if (range.from) base.push(gte(ledger.entryDate, range.from));
+  if (range.to) base.push(lte(ledger.entryDate, range.to));
   const conds: SQL[] = [
-    inArray(accounts.scope, visibleScopes(actor)),
+    ...base,
     /**
      * ⚠️ پرداخت به عضو هزینهٔ عملیاتی نیست — جای آن تبِ «بدهی به اعضا» است.
      * ردیفِ دفترِ پرداخت در `project_payments` آینه دارد؛ همان‌جا شناخته
@@ -443,11 +447,8 @@ export async function getExpensesReport(
     sql`not exists (select 1 from project_payments pp
       where pp.ledger_id = ${ledger.id} and pp.direction = 'member_payout')`,
   ];
-  // پورتِ افزونه: بازه روی تاریخِ سند؛ هر سر می‌تواند باز باشد.
-  if (range.from) conds.push(gte(ledger.entryDate, range.from));
-  if (range.to) conds.push(lte(ledger.entryDate, range.to));
 
-  const rows = await db
+  const read = (where: SQL[]) => db
     .select({
       id: ledger.id,
       direction: ledger.direction,
@@ -462,14 +463,19 @@ export async function getExpensesReport(
     .from(ledger)
     .leftJoin(accounts, eq(accounts.id, ledger.accountId))
     .leftJoin(vendors, eq(vendors.id, ledger.vendorId))
-    .where(and(...conds))
+    .where(and(...where))
     .orderBy(ledger.entryDate);
 
   // پورتِ `expenses_summary`: هزینهٔ واقعی = برداشتِ غیرِانتقال (پرداختِ عضو بالا حذف شد).
   // به‌علاوهٔ سهمِ شرکت از هزینهٔ انتقال‌ها (۳.۳۳.۰) — خودِ انتقال هزینه نیست، کارمزدش هست.
   const fees = await companyTransferFees();
-  const feeRows = rows.flatMap((r) => {
-    const fee = fees.get(r.id) ?? 0;
+  const [rows, feePayouts] = await Promise.all([
+    read(conds),
+    fees.payouts.size > 0 ? read([...base, inArray(ledger.id, [...fees.payouts.keys()])]) : [],
+  ]);
+  // پرداخت به عضو خودش هزینه نیست، ولی کارمزدی که شرکت برایش داده هست.
+  const feeRows = [...rows, ...feePayouts].flatMap((r) => {
+    const fee = fees.transfers.get(r.id) ?? fees.payouts.get(r.id) ?? 0;
     return fee > 0 ? [{
       ...r, transferGroup: null, amountEur: fee.toFixed(2),
       vendorId: TRANSFER_FEE_VENDOR, vendorName: TRANSFER_FEE_LABEL,
@@ -515,24 +521,47 @@ export async function getExpensesReport(
 }
 
 /**
- * سهمِ شرکت از هزینهٔ هر انتقال، به یورو (کلیدش لِگِ خروجی است).
+ * هزینهٔ انتقالی که شرکت داده، به یورو، با شناسهٔ ردیفِ دفتر.
+ * · `transfers`: سهمِ شرکت از هزینهٔ انتقالِ بینِ حساب‌ها (کلید = لِگِ خروجی)
+ * · `payouts`: هزینهٔ حواله‌های مستقیم به عضو که شرکت به عهده گرفته (۳.۳۴.۰)
  * ⚠️ بی‌بازه و بی‌دامنه خوانده می‌شود: کسرِ عضو می‌تواند در ماهِ بعد باشد، و صفِ
  * `companyFeeShares` فقط با همهٔ ردیف‌ها درست درمی‌آید. فراخوان خودش فیلتر می‌کند.
  */
-async function companyTransferFees(): Promise<Map<number, number>> {
+async function companyTransferFees(): Promise<{ transfers: Map<number, number>; payouts: Map<number, number> }> {
   const rows = await db.execute(sql`
     select l.id, l.entry_date::text as date, l.transfer_group is not null as is_transfer,
-      (l.amount_eur * l.transfer_fee_pct / 100)::text as fee,
+      l.amount_eur::text as eur, l.transfer_fee_pct::text as pct, l.transfer_fee_by as fee_by, c.code,
+      coalesce((select pp.settled_currency_id from project_payments pp where pp.ledger_id = l.id limit 1), l.currency_id)
+        <> l.currency_id as differs,
       coalesce((select i.account_id from ledger i
         where i.transfer_group = l.transfer_group and i.direction = 'in' limit 1), l.account_id) as account_id
-    from ledger l
+    from ledger l left join currencies c on c.id = l.currency_id
     where l.direction = 'out' and l.transfer_fee_pct > 0
-  `) as unknown as Array<{ id: number | string; date: string; is_transfer: boolean; fee: string; account_id: number | string }>;
-  const of = (r: (typeof rows)[number]) => ({ id: Number(r.id), date: r.date, feeEur: Number(r.fee) });
-  return companyFeeShares(
-    rows.filter((r) => r.is_transfer).map((r) => ({ ...of(r), toAccountId: Number(r.account_id) })),
-    rows.filter((r) => !r.is_transfer).map((r) => ({ ...of(r), accountId: Number(r.account_id) })),
-  );
+  `) as unknown as Array<{
+    id: number | string; date: string; is_transfer: boolean; eur: string; pct: string; fee_by: string | null;
+    code: string | null; differs: boolean; account_id: number | string;
+  }>;
+  const of = (r: (typeof rows)[number]) => ({
+    id: Number(r.id), date: r.date, feeEur: Number(r.eur) * Number(r.pct) / 100,
+  });
+  const paid = rows.filter((r) => !r.is_transfer);
+  return {
+    transfers: companyFeeShares(
+      rows.filter((r) => r.is_transfer).map((r) => ({ ...of(r), toAccountId: Number(r.account_id) })),
+      // ⚠️ فقط پولی که با کسرِ هزینه به حساب رسیده بود هزینهٔ همان انتقال را پس می‌دهد؛
+      // کارمزدِ حوالهٔ مستقیمِ یورویی هزینهٔ دیگری است و خودِ عضو داده.
+      paid.filter((r) => feeBearer(r.fee_by) === 'member' && isLandedAmount(r.code, r.differs))
+        .map((r) => ({ ...of(r), accountId: Number(r.account_id) })),
+    ),
+    // یوروی ردیف همان کسرِ طلب (رسیده) است، پس هزینه = رسیده ÷ (۱ − درصد) − رسیده.
+    // پرداختِ تومانی اینجا نیست: هزینه‌اش در انتقال به همان حساب شمرده شده.
+    payouts: new Map(paid
+      .filter((r) => feeBearer(r.fee_by) === 'company' && !isLandedAmount(r.code, r.differs))
+      .map((r) => {
+        const net = Number(r.eur);
+        return [Number(r.id), Math.round((net / (1 - Number(r.pct) / 100) - net) * 100) / 100] as const;
+      })),
+  };
 }
 
 /** نقدینگی — ماندهٔ هر حساب. */

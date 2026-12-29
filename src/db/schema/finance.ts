@@ -82,6 +82,8 @@ export const ledger = pgTable('ledger', {
    * ۹۸٫۴ به دستش رسید. فقط برای نمایش و ویرایش؛ عددِ کسرشده خودش در آینهٔ پرداخت است.
    */
   transferFeePct: numeric('transfer_fee_pct', { precision: 5, scale: 2, mode: 'string' }),
+  /** هزینهٔ بالا به عهدهٔ کیست (۳.۳۴.۰): 'company' یا خالی = عضو. */
+  transferFeeBy: text('transfer_fee_by'),
 
   payerUserId: fk('payer_user_id').references(() => users.id),
   payerLabel: text('payer_label').notNull().default(''),

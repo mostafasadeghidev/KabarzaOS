@@ -8,6 +8,7 @@ import {
   type SplitPart,
 } from '@/server/finance/service';
 import { ForbiddenError } from '@/domain/access/guard';
+import { feeBearer } from '@/domain/ledger/transfer-fee';
 import { FiscalPeriodLockedError } from '@/domain/ledger/fiscal';
 import { LedgerValidationError, TransferValidationError } from '@/domain/ledger/amounts';
 import { FileRejected, rejectMessage } from '@/domain/files/upload';
@@ -125,6 +126,7 @@ function parseSplits(raw: FormDataEntryValue | null): SplitPart[] | null {
       settledCurrencyId: Number(p.settledCurrencyId) > 0 ? Number(p.settledCurrencyId) : null,
       fxRate: money(p.fxRate),
       transferFeePct: feePct(String(p.transferFeePct ?? '')),
+      transferFeeBy: feeBearer(p.transferFeeBy),
     }));
   } catch {
     return null;
@@ -244,6 +246,7 @@ export async function saveEntryAction(
     fxRate: data.fxRate || null,
     // هزینهٔ انتقالِ به عهدهٔ عضو (۲.۲۵.۰) — درصد، ۰ تا زیرِ ۱۰۰؛ نامعتبر = هیچ.
     transferFeePct: feePct(formData.get('transferFeePct')),
+    transferFeeBy: feeBearer(formData.get('transferFeeBy')),
   };
 
   // پورتِ `from_unit`: کارکردِ انتخاب‌شده در فرم — فقط برای ردیفِ تازه.

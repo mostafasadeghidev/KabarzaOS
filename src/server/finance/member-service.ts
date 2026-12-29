@@ -22,6 +22,7 @@ import {
   availableToRequest, canCancelRequest, canDeleteUnit, isValidQuantity,
   OPEN_STATUSES, parseManualAmount, unitAmount, validateRequest, type RequestRejection,
 } from '@/domain/finance/member-money';
+import { memberSeenFee } from '@/domain/ledger/transfer-fee';
 import { contractBalance, paidDisplay, paymentStatus, sumIn } from '@/domain/team-money/payments';
 import { myPayoutsOn, statusTags } from '@/server/projects/repository';
 import { canManageProject } from '@/server/projects/authority';
@@ -511,6 +512,7 @@ export async function myRequests(actor: Actor, projectId: number) {
     payouts: payouts.map((p) => ({
       id: p.id, note: p.note, receiptIds: p.receiptIds, paidAt: p.paidAt ?? null,
       ...paidDisplay(p),
+      feePct: memberSeenFee(p),
     })),
     available: availableToRequest(remaining, outstanding),
     outstanding,

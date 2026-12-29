@@ -8,7 +8,7 @@
  * به همین دلیل به‌جای پراکنده‌شدن در JSX، اینجا خالص و آزموده‌شده‌اند.
  */
 
-import { netAfterFee } from './transfer-fee';
+import { netAfterFee, type FeeBearer } from './transfer-fee';
 
 export type Direction = 'in' | 'out';
 
@@ -320,23 +320,43 @@ export function grossFromNet(net: number, feePct: number): number | null {
 }
 
 /**
- * پرداخت به عضو با هزینهٔ انتقالِ به عهدهٔ خودش: از مبلغِ حساب ← عددِ کسر و رسیده.
+ * پرداخت به عضو با هزینهٔ انتقال: از مبلغِ حساب ← عددِ کسر از طلب و رسیده (۳.۳۴.۰).
  *
- * · ارزِ یکسان (۳۰۰ یورو از حسابِ یورویی، قراردادِ یورویی): مبلغ همان است که حواله
- *   شد، پس همان از طلب کم می‌شود و هزینه از **رسیده** کم می‌شود — ۱۰٪ ← ۲۷۰ (۳.۳۳.۱).
- * · ارزِ متفاوت (تومان از Blue، قراردادِ یورویی): تومان همان است که به دستش رسید؛
- *   هزینه پیش از آن خرج شده، پس کسر = رسیده ÷ (۱ − درصد).
+ * مبلغ همیشه همان است که از حساب رفت. هزینه فقط طلب را عوض می‌کند:
+ * · به عهدهٔ **عضو**: کسر = رسیده + هزینه
+ * · به عهدهٔ **شرکت**: کسر = رسیده (هزینه از طلبش کم نمی‌شود)
+ *
+ * `landed`: مبلغ همان است که به دستش رسید، چون هزینه پیش‌تر در راهِ رسیدن به این
+ * حساب کم شده (تومان از Blue — `isLandedAmount`). وگرنه مبلغِ حواله است و هزینه
+ * در راهِ عضو از آن کم می‌شود: ۱۰۰ یورو با ۱۰٪ ← ۹۰ رسیده.
  */
 export function memberDeduction(
   amount: number,
-  { differs, rate, feePct }: { differs: boolean; rate: number | null; feePct: number },
+  { differs, landed, rate, feePct, by }: {
+    differs: boolean; landed: boolean; rate: number | null; feePct: number; by: FeeBearer;
+  },
 ): { net: number | null; deduction: number | null } {
-  if (!differs) {
-    const net = netAfterFee(amount, feePct);
-    return { net, deduction: net === null ? null : amount };
-  }
-  const net = deductionFromRate(amount, rate ?? 0);
-  return { net, deduction: net === null ? null : grossFromNet(net, feePct) };
+  const value = differs ? deductionFromRate(amount, rate ?? 0) : (Number.isFinite(amount) && amount > 0 ? amount : null);
+  if (value === null) return { net: null, deduction: null };
+  const net = landed ? value : netAfterFee(value, feePct);
+  if (net === null || by === 'company') return { net, deduction: net };
+  return { net, deduction: landed ? grossFromNet(net, feePct) : value };
+}
+
+/** رسیده از روی عددِ کسرشده: کسرِ عضو هزینه را در خود دارد، کسرِ شرکت نه. */
+export function netFromDeduction(deduction: number, feePct: number, by: FeeBearer): number | null {
+  if (by === 'member') return netAfterFee(deduction, feePct);
+  return Number.isFinite(deduction) && deduction > 0 ? deduction : null;
+}
+
+/** ارزشِ خودِ مبلغِ حساب به ارزِ قرارداد، از روی کسر — پایهٔ نرخ و سهمِ پروژه‌ها. */
+export function sentFromDeduction(
+  deduction: number,
+  { landed, feePct, by }: { landed: boolean; feePct: number; by: FeeBearer },
+): number | null {
+  const net = netFromDeduction(deduction, feePct, by);
+  if (net === null || landed) return net;
+  return by === 'member' ? deduction : grossFromNet(net, feePct);
 }
 
 /**

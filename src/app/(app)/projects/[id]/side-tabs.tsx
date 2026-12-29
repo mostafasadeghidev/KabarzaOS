@@ -61,6 +61,7 @@ export interface PaymentRow {
   currencyCode?: string | null;
   accountName?: string | null;
   transferFeePct?: string | null;
+  transferFeeBy?: string | null;
 }
 
 /** بخشِ «تیم» ِ تبِ مالی (۲.۳۰.۰) — فقط برای مدیرِ سراسریِ پروژه‌ها یا مالی. */
@@ -272,7 +273,10 @@ export function FinanceTab({
                     {/* پورتِ ستونِ «معادل (محاسبه)»: ارزشِ ردیف در ارزِ پروژه، نه مبلغِ خام. */}
                     <StackedAmountCell
                       value={p.countedValue ? money(p.countedValue) : '—'}
-                      sub={fee > 0 ? t('کارمزدِ انتقال {pct}٪', { pct: format(String(fee)) }) : null}
+                      sub={fee > 0 ? t(
+                        p.transferFeeBy === 'company' ? 'کارمزدِ انتقال {pct}٪ (به عهدهٔ شرکت)' : 'کارمزدِ انتقال {pct}٪',
+                        { pct: fee },
+                      ) : null}
                     />
                     <TableCell>
                       {(p.receiptIds?.length ?? 0) > 0 ? (

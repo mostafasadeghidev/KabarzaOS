@@ -9,6 +9,31 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const validPct = (pct: number) => (Number.isFinite(pct) && pct > 0 && pct < 100 ? pct : 0);
 
+/** هزینهٔ انتقالِ پرداخت به عضو به عهدهٔ کیست (۳.۳۴.۰)؛ خالی = عضو، مثلِ همهٔ ردیف‌های قبلی. */
+export type FeeBearer = 'member' | 'company';
+export const feeBearer = (raw: unknown): FeeBearer => (raw === 'company' ? 'company' : 'member');
+
+/**
+ * درصدی که **خودِ عضو** می‌بیند: فقط هزینه‌ای که از طلبش کم شده، تا بداند چرا
+ * کمتر به دستش رسیده. هزینهٔ به عهدهٔ شرکت به او ربطی ندارد.
+ */
+export function memberSeenFee(row: { transferFeePct?: string | null; transferFeeBy?: string | null }): number | null {
+  const pct = Number(row.transferFeePct ?? 0);
+  return pct > 0 && feeBearer(row.transferFeeBy) === 'member' ? pct : null;
+}
+
+/** ارزهایی که با حواله نمی‌روند: پول پیش‌تر با کسرِ هزینه به حساب رسیده است. */
+const LANDED_CODES = new Set(['IRT', 'IRR']);
+
+/**
+ * مبلغِ این پرداخت همان «رسیده» است؟ — تومان از Blue برای قراردادِ ارزی: هزینه در
+ * انتقالِ آلمان ← Blue کم شده و از Blue تا عضو چیزی کم نمی‌شود. هر ارزِ دیگر
+ * (یورو، دلار، …) مبلغِ حواله است.
+ */
+export function isLandedAmount(currencyCode: string | null | undefined, differs: boolean): boolean {
+  return differs && LANDED_CODES.has((currencyCode ?? '').toUpperCase());
+}
+
 /** آنچه پس از کسرِ هزینه می‌ماند، به ارزِ مبدأ. مبلغِ نامعتبر = null. */
 export function netAfterFee(amount: number, feePct: number): number | null {
   if (!Number.isFinite(amount) || amount <= 0) return null;

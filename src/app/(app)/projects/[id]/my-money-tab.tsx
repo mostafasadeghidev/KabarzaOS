@@ -69,6 +69,8 @@ export interface PayoutRow {
   original: { amount: string; currencyCode: string | null } | null;
   note: string;
   receiptIds: number[] | null;
+  /** کارمزدِ انتقالی که از طلبِ خودش کم شده، درصد (۳.۳۴.۰). */
+  feePct: number | null;
 }
 
 export interface MyMoneyData {
@@ -235,6 +237,9 @@ export function MyMoneyTab({ data }: { data: MyMoneyData }) {
                   <li key={p.id} className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
                     <span className="num text-xs text-muted-foreground">{p.paidAt ?? '—'}</span>
                     <b className="num"><PaidAmount amount={p.amount} currencyCode={p.currencyCode} original={p.original} /></b>
+                    {p.feePct !== null && (
+                      <span className="text-xs text-muted-foreground">{t('کارمزدِ انتقال {pct}٪', { pct: p.feePct })}</span>
+                    )}
                     {p.note && <span className="text-xs text-muted-foreground">{localizeProjectTag(p.note, t)}</span>}
                     {(p.receiptIds?.length ?? 0) > 0 && (
                       <a href={`/api/files/${p.receiptIds![0]}`} target="_blank" rel="noopener" className="text-xs text-primary hover:underline">

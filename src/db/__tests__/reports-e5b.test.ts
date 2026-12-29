@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { db, sql } from '../client';
 import {
   currencies, users, userRoles, userOffices, offices, projects, projectMembers, projectClients,
-  accounts, ledger, vendors, timelogs, unitEntries,
+  accounts, ledger, vendors, timelogs, unitEntries, projectPayments,
 } from '../schema';
 import {
   getAccountsReport, getClientsReport, getExpensesReport, getHoursReport, getMembersReport,
@@ -172,13 +172,31 @@ describe('هزینهٔ انتقالِ بینِ حساب‌ها در گزارش (
     expect([Number(before.total), before.count, Number(before.totalOut), Number(before.totalIn)]).toEqual([100, 1, 100, 0]);
     expect(before.byVendor[0]!.id).toBe(-1);
 
-    // ماهِ بعد عضو ۲۰۰ یوروی ناخالص با ۱۰٪ می‌گیرد: ۲۰ یورو از همان هزینه مالِ اوست.
-    const [paid] = await db.insert(ledger).values(
-      row({ amountEur: '200', entryDate: '2025-04-05', accountId: to!.id, transferFeePct: '10' }),
-    ).returning({ id: ledger.id });
+    /** پرداخت به عضو از حسابِ مقصد؛ ارزِ قرارداد `cur` است. */
+    const [irt] = await db.insert(currencies).values({ code: 'IRT', name: 'تومان', symbol: 'T' }).returning({ id: currencies.id });
+    const payout = async (over: Parameters<typeof row>[0]) => {
+      const [l] = await db.insert(ledger).values(row({ accountId: to!.id, ...over })).returning({ id: ledger.id });
+      await db.insert(projectPayments).values({
+        ledgerId: l!.id, userId: M1, direction: 'member_payout', type: 'payment', amount: over.amountEur,
+        currencyId: over.currencyId ?? cur!.id, amountSettled: over.amountEur, settledCurrencyId: cur!.id, paidAt: over.entryDate,
+      });
+    };
+    // ماهِ بعد عضو ۲۰۰ یوروی ناخالص را تومانی با ۱۰٪ می‌گیرد: ۲۰ یورو از همان هزینه مالِ اوست.
+    await payout({ amountEur: '200', entryDate: '2025-04-05', currencyId: irt!.id, transferFeePct: '10' });
     const after = await getExpensesReport(owner(), range);
     expect(Number(after.total)).toBe(80);
     expect(after.rows.map((r) => Number(r.amountEur))).toEqual([80]);
-    expect(paid!.id).toBeGreaterThan(0);
+
+    // حوالهٔ یورویی با کارمزدِ خودِ عضو، و پرداختِ تومانی با کارمزدِ شرکت: هیچ‌کدام چیزی عوض نمی‌کند (۳.۳۴.۰).
+    await payout({ amountEur: '200', entryDate: '2025-04-06', transferFeePct: '10' });
+    await payout({ amountEur: '90', entryDate: '2025-04-07', currencyId: irt!.id, transferFeePct: '10', transferFeeBy: 'company' });
+    expect(Number((await getExpensesReport(owner(), range)).total)).toBe(80);
+    const april = { from: '2025-04-01', to: '2025-04-30' };
+    expect(Number((await getExpensesReport(owner(), april)).total)).toBe(0);
+
+    // ۱۰۰ یورو حواله با ۱۰٪ به عهدهٔ شرکت: ۹۰ از طلب، و ۱۰ یورو هزینهٔ شرکت در ماهِ خودش.
+    await payout({ amountEur: '90', amount: '100', entryDate: '2025-04-08', transferFeePct: '10', transferFeeBy: 'company' });
+    const direct = await getExpensesReport(owner(), april);
+    expect([Number(direct.total), direct.count, direct.byVendor[0]!.id]).toEqual([10, 1, -1]);
   });
 });

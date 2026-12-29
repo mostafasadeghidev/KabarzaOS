@@ -9,6 +9,7 @@ import { unitPaidOf, unitRemaining } from '@/domain/team-money/unit-installments
 import {
   contractBalance, hasMoneyActivity, paidDisplay, paymentStatus, rowValueIn, summarizeProject, type PaymentStatus,
 } from '@/domain/team-money/payments';
+import { memberSeenFee } from '@/domain/ledger/transfer-fee';
 import type { Actor } from '@/domain/access/permissions';
 import { isUnitMember } from '@/domain/projects/pay-type';
 
@@ -37,6 +38,8 @@ export interface MyPaymentLine {
   counted: string | null;
   note: string;
   receiptId: number | null;
+  /** کارمزدِ انتقالی که از طلبِ خودِ عضو کم شده، درصد (۳.۳۴.۰). */
+  feePct: number | null;
 }
 
 export interface MyMemberProject {
@@ -79,6 +82,7 @@ function lineOf(
     id: number; paidAt: string; amount: string; amountSettled: string | null;
     currencyId: number; settledCurrencyId: number | null; note: string;
     currencyCode: string | null; receiptIds: number[] | null;
+    direction: string; transferFeePct: string | null; transferFeeBy: string | null;
   },
   source: Parameters<typeof rowValueIn>[0],
   projectCurrencyId: number | null,
@@ -95,6 +99,8 @@ function lineOf(
     counted: projectCurrencyId ? rowValueIn(source, row, projectCurrencyId) : null,
     note: row.note,
     receiptId: row.receiptIds?.[0] ?? null,
+    // ⚠️ همین شکل برای کارفرما هم ساخته می‌شود؛ کارمزدِ عضو به او نشان داده نمی‌شود.
+    feePct: row.direction === 'member_payout' ? memberSeenFee(row) : null,
   };
 }
 
@@ -148,6 +154,8 @@ export async function getMyMoney(actor: Actor) {
     note: projectPayments.note,
     currencyCode: currencies.code,
     receiptIds: ledger.receiptIds,
+    transferFeePct: ledger.transferFeePct,
+    transferFeeBy: ledger.transferFeeBy,
   };
 
   const [

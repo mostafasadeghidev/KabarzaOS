@@ -1028,6 +1028,7 @@ export async function listPayments(projectId: number) {
       settledCurrencyCode: settledCurrency.code,
       accountName: accounts.name,
       transferFeePct: ledger.transferFeePct,
+      transferFeeBy: ledger.transferFeeBy,
     })
     .from(projectPayments)
     .leftJoin(users, eq(users.id, projectPayments.userId))
@@ -1892,6 +1893,8 @@ export async function myPayoutsOn(userId: number, projectId: number) {
       settledCurrencyCode: settledCurrency.code,
       note: projectPayments.note,
       receiptIds: ledger.receiptIds,
+      transferFeePct: ledger.transferFeePct,
+      transferFeeBy: ledger.transferFeeBy,
     })
     .from(projectPayments)
     .leftJoin(currencies, eq(currencies.id, projectPayments.currencyId))
