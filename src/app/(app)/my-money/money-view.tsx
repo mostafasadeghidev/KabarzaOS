@@ -76,7 +76,12 @@ function PaymentLines({
         {lines.map((l) => (
           <TableRow key={l.id}>
             <TableDateCell>{l.paidAt}</TableDateCell>
-            <TableNumericCell><PaidAmount amount={l.amount} currencyCode={l.currencyCode} original={l.original} /></TableNumericCell>
+            <TableNumericCell>
+              <PaidAmount amount={l.amount} currencyCode={l.currencyCode} original={l.original} />
+              {l.feePct !== null && (
+                <div dir="auto" className="text-xs text-muted-foreground">{t('کارمزدِ انتقال {pct}٪', { pct: l.feePct })}</div>
+              )}
+            </TableNumericCell>
             {showCounted && (
               <TableNumericCell className="text-muted-foreground">
                 {l.counted ? money(l.counted, currencyCode) : '—'}

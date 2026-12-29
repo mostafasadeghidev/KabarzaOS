@@ -2,6 +2,22 @@
 
 Versioning follows [SemVer](https://semver.org/).
 
+## [3.34.0] - 2026-12-29
+
+One migration (0093): adds a nullable column to the ledger.
+
+### Added
+- **Who bears the transfer fee:** when you pay a member and note a transfer fee, you can choose the member or the company. The account always loses the amount you entered; the choice only changes what the member is still owed. For 100 EUR sent with a 10% fee, 90 EUR arrives: if the member bears the fee, 100 EUR is deducted; if the company bears it, 90 EUR is deducted and 10 EUR stays owed. It also works when one payment is split across projects.
+- Members now see the transfer fee percentage next to a payment when the fee was deducted from what they are owed.
+- A fee the company bears on a direct payment to a member is counted in the expenses report.
+
+### Changed
+- **Payments in a foreign currency such as USD follow the same rule as EUR:** the entered amount is what was sent, and the fee lowers what arrived. Payments in toman are unchanged: the entered amount is what the member received, because the fee was already taken when the money reached that account.
+- Entries already saved are not changed; a fee without a choice counts as borne by the member.
+
+### Fixed
+- In the expenses report, a fee a member bore on a direct payment no longer reduces the fee of an earlier transfer into the same account.
+
 ## [3.33.1] - 2026-12-28
 
 No migration.

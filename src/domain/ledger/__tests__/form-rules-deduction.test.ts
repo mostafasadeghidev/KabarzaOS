@@ -1,5 +1,6 @@
+import { isLandedAmount, memberSeenFee } from '../transfer-fee';
 import { describe, it, expect } from 'vitest';
-import { daysBetween, deductionFromRate, grossFromNet, memberDeduction, rateOnDate, splitByDeduction, type DatedRate } from '../form-rules';
+import { daysBetween, deductionFromRate, grossFromNet, memberDeduction, sentFromDeduction, rateOnDate, splitByDeduction, type DatedRate } from '../form-rules';
 
 const EUR = 1, IRR = 2, USD = 3;
 
@@ -52,16 +53,42 @@ describe('grossFromNet — هزینهٔ انتقالِ به عهدهٔ عضو', 
 });
 
 describe('memberDeduction — مبلغِ حساب ← کسر از طلب و رسیده', () => {
-  it('ارزِ یکسان: ۳۰۰ یورو حواله با ۱۰٪ ← ۳۰۰ از طلب، ۲۷۰ رسیده', () => {
-    expect(memberDeduction(300, { differs: false, rate: null, feePct: 10 })).toEqual({ net: 270, deduction: 300 });
+  const same = { differs: false, landed: false, rate: null, feePct: 10 } as const;
+  const usd = { differs: true, landed: false, rate: 1.25, feePct: 10 } as const;
+  const toman = { differs: true, landed: true, rate: 300_000, feePct: 10 } as const;
+
+  it('۱۰۰ یورو از آلمان با ۱۰٪: ۹۰ رسیده؛ عضو ۱۰۰ و شرکت ۹۰ از طلب', () => {
+    expect(memberDeduction(100, { ...same, by: 'member' })).toEqual({ net: 90, deduction: 100 });
+    expect(memberDeduction(100, { ...same, by: 'company' })).toEqual({ net: 90, deduction: 90 });
   });
-  it('ارزِ متفاوت: تومانِ رسیده (۲۷۰ یورو) با ۱۰٪ ← همان ۳۰۰ از طلب', () => {
-    expect(memberDeduction(27_000_000, { differs: true, rate: 100_000, feePct: 10 })).toEqual({ net: 270, deduction: 300 });
+  it('دلار همان قاعدهٔ یورو: ۱۲۵ دلار = ۱۰۰ یورو', () => {
+    expect(memberDeduction(125, { ...usd, by: 'member' })).toEqual({ net: 90, deduction: 100 });
+    expect(memberDeduction(125, { ...usd, by: 'company' })).toEqual({ net: 90, deduction: 90 });
+  });
+  it('۲۷ میلیون تومان از Blue با نرخِ ۳۰۰ هزار: همان ۱۰۰ و ۹۰', () => {
+    expect(memberDeduction(27_000_000, { ...toman, by: 'member' })).toEqual({ net: 90, deduction: 100 });
+    expect(memberDeduction(27_000_000, { ...toman, by: 'company' })).toEqual({ net: 90, deduction: 90 });
   });
   it('بی‌هزینه، بی‌نرخ یا بی‌مبلغ', () => {
-    expect(memberDeduction(300, { differs: false, rate: null, feePct: 0 })).toEqual({ net: 300, deduction: 300 });
-    expect(memberDeduction(300, { differs: true, rate: null, feePct: 10 })).toEqual({ net: null, deduction: null });
-    expect(memberDeduction(0, { differs: false, rate: null, feePct: 10 })).toEqual({ net: null, deduction: null });
+    expect(memberDeduction(300, { ...same, feePct: 0, by: 'company' })).toEqual({ net: 300, deduction: 300 });
+    expect(memberDeduction(300, { ...usd, rate: null, by: 'member' })).toEqual({ net: null, deduction: null });
+    expect(memberDeduction(0, { ...same, by: 'member' })).toEqual({ net: null, deduction: null });
+  });
+  it('برعکسش: از عددِ کسر به ارزشِ پولی که رفت', () => {
+    expect(sentFromDeduction(100, { landed: false, feePct: 10, by: 'member' })).toBe(100);
+    expect(sentFromDeduction(90, { landed: false, feePct: 10, by: 'company' })).toBe(100);
+    expect(sentFromDeduction(100, { landed: true, feePct: 10, by: 'member' })).toBe(90);
+    expect(sentFromDeduction(90, { landed: true, feePct: 10, by: 'company' })).toBe(90);
+  });
+  it('«رسیده» فقط برای تومان/ریال با قراردادِ ارزی', () => {
+    expect(isLandedAmount('IRT', true)).toBe(true);
+    expect(isLandedAmount('IRT', false)).toBe(false);
+    expect(isLandedAmount('USD', true)).toBe(false);
+  });
+  it('عضو فقط کارمزدی را می‌بیند که از طلبش کم شده', () => {
+    expect(memberSeenFee({ transferFeePct: '10.00', transferFeeBy: null })).toBe(10);
+    expect(memberSeenFee({ transferFeePct: '10.00', transferFeeBy: 'company' })).toBeNull();
+    expect(memberSeenFee({ transferFeePct: null })).toBeNull();
   });
 });
 

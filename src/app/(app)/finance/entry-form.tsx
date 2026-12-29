@@ -1,5 +1,7 @@
 'use client';
 
+import { feeBearer, isLandedAmount, type FeeBearer } from '@/domain/ledger/transfer-fee';
+import { FeeBearerToggle } from './_form/fee-bearer';
 import { UserAvatar } from '@/components/user-avatar';
 import { useMemo, useState } from 'react';
 import { useFormStatus } from 'react-dom';
@@ -12,7 +14,7 @@ import {
   rateFromAmounts, relocateParty,
   selectableTags, settledCurrencyId, showsBillable, showsRecurring, showsSettled,
   showsUnitPicker, visibleParty, type Direction, type PartyState,
-  billableFromTags, effectiveRateOf, rateOnDate, daysBetween, memberDeduction,
+  billableFromTags, effectiveRateOf, rateOnDate, daysBetween, memberDeduction, netFromDeduction, sentFromDeduction, grossFromNet,
 } from '@/domain/ledger/form-rules';
 import { humanSize, MAX_SIZE } from '@/domain/files/upload';
 import { groupDigits, ungroupDigits } from '@/lib/number-input';
@@ -49,6 +51,18 @@ function SubmitButton({ label, blocked = false }: { label: string; blocked?: boo
   const { pending } = useFormStatus();
   const tr = useT();
   return <Button type="submit" disabled={pending || blocked}>{pending ? <><Spinner />{tr('در حالِ ثبت…')}</> : label}</Button>;
+}
+
+/**
+ * کسرِ ذخیره‌شده همان است که قاعده برای ارزِ یکسان می‌سازد؟ آن‌وقت در ویرایش «دستی»
+ * نیست و با عوض‌شدنِ مبلغ، درصد یا «به عهدهٔ» دوباره حساب می‌شود (۳.۳۴.۰).
+ */
+function savedAsAuto(e: Pick<EntryRow, 'amount' | 'currencyId' | 'amountSettled' | 'settledCurrencyId' | 'transferFeePct' | 'transferFeeBy'>): boolean {
+  if (e.settledCurrencyId !== e.currencyId) return false;
+  const { deduction } = memberDeduction(Number(e.amount), {
+    differs: false, landed: false, rate: null, feePct: Number(e.transferFeePct ?? 0), by: feeBearer(e.transferFeeBy),
+  });
+  return deduction === Number(e.amountSettled);
 }
 
 /**
@@ -105,9 +119,10 @@ export function EntryForm({
   const [settled, setSettled] = useState(editing?.amountSettled ?? '');
   const [rate, setRate] = useState('');
   const [deductMode, setDeductMode] = useState<'auto' | 'rate' | 'settled'>(
-    editing?.amountSettled ? 'settled' : 'auto',
+    () => (editing?.amountSettled && !savedAsAuto(editing) ? 'settled' : 'auto'),
   );
-  /** هزینهٔ انتقالِ به عهدهٔ عضو، درصد (۲.۲۵.۰). */
+  /** هزینهٔ انتقال، درصد (۲.۲۵.۰)، و اینکه به عهدهٔ کیست (۳.۳۴.۰). */
+  const [feeBy, setFeeBy] = useState<FeeBearer>(feeBearer(editing?.transferFeeBy));
   const [fee, setFee] = useState(editing?.transferFeePct ? String(Number(editing.transferFeePct)) : '');
   const [showFee, setShowFee] = useState(false);
   /** «یک واریز برای چند پروژه» (۲.۲۷.۰) — حالت و درستیِ جمعِ سهم‌ها. */
@@ -275,27 +290,27 @@ export function EntryForm({
     : null;
   const receiverIsMember = direction === 'out' && Boolean(receiverUserId) && membersHere.has(receiverUserId!);
   /**
-   * هزینهٔ انتقالِ به عهدهٔ عضو (۲.۲۸.۰) — درصد **از عددِ کسرشده** است، همان منطقِ
-   * جدول‌های قدیمیِ پرداخت: ۱۲۰ یورو طلب − ۱۸٪ = ۹۸٫۴ یورو که به دستش رسید. پس:
-   * · عددِ کسر را خودت نوشتی (۱۲۰) ← رسیده = ۱۲۰ × (۱ − ۱۸٪) و نرخ = مبلغ ÷ رسیده
-   * · ننوشتی، ارزِ متفاوت ← رسیده = مبلغ ÷ نرخِ روز و عددِ کسر = رسیده ÷ (۱ − ۱۸٪)
-   * · ننوشتی، ارزِ یکسان ← کسر = خودِ مبلغ و رسیده = مبلغ × (۱ − ۱۸٪) (۳.۳۳.۱)
+   * هزینهٔ انتقال (۳.۳۴.۰) — مبلغِ حساب را عوض نمی‌کند، فقط طلب را: به عهدهٔ عضو
+   * کسر = رسیده + هزینه، به عهدهٔ شرکت کسر = رسیده (`memberDeduction`).
    * نرخی که ذخیره می‌شود نرخِ بازار است (۴۰٬۶۵۰)، نه نرخِ آلوده به کارمزد (۳۳٬۳۳۳).
    */
   const feeVisible = settledVisible && receiverIsMember;
   const feeNum = feeVisible && Number(fee) > 0 && Number(fee) < 100 ? Number(fee) : 0;
-  const keepRatio = 1 - feeNum / 100;
+  const landed = isLandedAmount(entryCode, differs);
   const typedRate = deductMode === 'rate' ? (Number(rate) > 0 ? Number(rate) : null) : null;
-  const auto = memberDeduction(Number(amount), { differs, rate: typedRate ?? suggested?.rate ?? null, feePct: feeNum });
+  const auto = memberDeduction(Number(amount), {
+    differs, landed, rate: typedRate ?? suggested?.rate ?? null, feePct: feeNum, by: feeBy,
+  });
   const net = deductMode === 'settled'
-    ? (Number(settled) > 0 ? Math.round(Number(settled) * keepRatio * 100) / 100 : null)
+    ? netFromDeduction(Number(settled), feeNum, feeBy)
     : auto.net;
   const deduction = deductMode === 'settled' ? settled
-    : differs ? String(auto.deduction ?? '')
-    : amount;
-  /** نرخِ بازار: «مبلغ ÷ آنچه رسید» وقتی عدد دستی است؛ وگرنه نرخِ نوشته‌شده یا نرخِ روز. */
+    : String(auto.deduction ?? '');
+  /** ارزشِ خودِ مبلغ به ارزِ قرارداد وقتی عددِ کسر دستی است — پایهٔ نرخ. */
+  const settledValue = sentFromDeduction(Number(settled), { landed, feePct: feeNum, by: feeBy });
+  /** نرخِ بازار: «مبلغ ÷ ارزشش» وقتی عدد دستی است؛ وگرنه نرخِ نوشته‌شده یا نرخِ روز. */
   const usedRate = deductMode === 'settled'
-    ? (differs && net !== null ? rateFromAmounts(Number(amount), net) : null)
+    ? (differs && settledValue !== null ? rateFromAmounts(Number(amount), settledValue) : null)
     : typedRate ?? suggested?.rate ?? null;
   const deductWho = (shown === 'payer' ? party.payer.label : party.receiver.label) || projectLabel;
   const deductLabel = receiverIsMember
@@ -307,6 +322,13 @@ export function EntryForm({
   const feeOpen = feeVisible && (showFee || Number(fee) > 0);
 
   const onSettledChange = (value: string) => { setSettled(value); setDeductMode('settled'); };
+  /** عوض‌شدنِ «به عهدهٔ»: رسیده همان می‌ماند، پس عددِ دستیِ کسر هم با آن جابه‌جا می‌شود. */
+  const onFeeByChange = (next: FeeBearer) => {
+    if (deductMode === 'settled' && net !== null) {
+      setSettled(String((next === 'member' ? grossFromNet(net, feeNum) : net) ?? settled));
+    }
+    setFeeBy(next);
+  };
   const onRateChange = (value: string) => { setRate(value); setDeductMode('rate'); };
   const onAmountChange = (value: string) => setAmount(value);
 
@@ -531,6 +553,7 @@ export function EntryForm({
       />
       {/* در حالتِ چندپروژه‌ای درصد را `SplitRows` می‌فرستد — دو ورودیِ هم‌نام نباید باشد. */}
       {!splitOn && <input type="hidden" name="transferFeePct" value={feeNum > 0 ? String(feeNum) : ''} />}
+      {!splitOn && <input type="hidden" name="transferFeeBy" value={feeNum > 0 ? feeBy : ''} />}
 
       {/* ارزِ یکسان: یک خطِ روشن؛ «عددِ دیگر» فقط برای حالتِ نادری که کسر با مبلغ فرق دارد. */}
       {settledVisible && !differs && deductMode !== 'settled' && !feeOpen && Number(amount) > 0 && (
@@ -585,7 +608,7 @@ export function EntryForm({
               </InputGroup>
             )}
 
-            {/* هزینهٔ انتقالِ به عهدهٔ عضو (۲.۲۵.۰) — فقط پرداخت به عضوِ پروژه. */}
+            {/* هزینهٔ انتقال (۲.۲۵.۰) — فقط پرداخت به عضوِ پروژه. */}
             {feeVisible && !feeOpen && (
               <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setShowFee(true)}>
                 {tr('هزینهٔ انتقال دارد')}
@@ -605,14 +628,17 @@ export function EntryForm({
                 </InputGroupAddon>
               </InputGroup>
             )}
+            {feeOpen && <FeeBearerToggle value={feeBy} onChange={onFeeByChange} />}
           </div>
 
           {feeNum > 0 && net !== null && (
             <FieldDescription>
-              {tr('به دستِ «{who}» رسید: {net} · هزینهٔ انتقال (به عهدهٔ خودش): {fee} · از طلبش کم می‌شود: {gross}', {
+              {tr(feeBy === 'company'
+                ? 'به دستِ «{who}» رسید: {net} · هزینهٔ انتقال (به عهدهٔ شرکت): {fee} · از طلبش کم می‌شود: {gross}'
+                : 'به دستِ «{who}» رسید: {net} · هزینهٔ انتقال (به عهدهٔ خودش): {fee} · از طلبش کم می‌شود: {gross}', {
                 who: deductWho,
                 net: `${groupDigits(String(net))} ${settledCode}`,
-                fee: `${groupDigits((Number(deduction) - net).toFixed(2))} ${settledCode}`,
+                fee: `${groupDigits(((grossFromNet(net, feeNum) ?? net) - net).toFixed(2))} ${settledCode}`,
                 gross: `${groupDigits(deduction)} ${settledCode}`,
               })}
             </FieldDescription>

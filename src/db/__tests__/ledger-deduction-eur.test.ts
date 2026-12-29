@@ -5,6 +5,7 @@ import {
   accounts, currencies, exchangeRates, ledger, projectMembers, projectPayments, projects, userRoles, users,
 } from '../schema';
 import * as service from '@/server/finance/service';
+import { getMyMoney } from '@/server/finance/my-money';
 import type { Actor } from '@/domain/access/permissions';
 
 /**
@@ -76,6 +77,28 @@ describe('یوروی ردیف = عددی که از طلبِ عضو کم شد', (
     expect(Number(pay!.settled)).toBe(120);
     const rates = await db.select({ rate: exchangeRates.rate, date: exchangeRates.effectiveDate }).from(exchangeRates);
     expect(Number(rates.find((r) => r.date === '2021-09-24')!.rate)).toBe(40650);
+  });
+
+  it('آلمان: ۱۰۰ یورو با ۱۰٪ به عهدهٔ شرکت ← ۱۰۰ از بانک، ۹۰ از طلب؛ ویرایش به «عضو» ← ۱۰۰ (۳.۳۴.۰)', async () => {
+    const [de] = await db.insert(accounts).values({ name: 'Germany', type: 'business', currencyId: eur, openingBalance: '0' })
+      .returning({ id: accounts.id });
+    const input = {
+      accountId: de!.id, entryDate: '2026-10-09', direction: 'out' as const, amount: '100', currencyId: eur,
+      amountSettled: '90', settledCurrencyId: eur, transferFeePct: '10', transferFeeBy: 'company' as 'company' | 'member',
+      description: 'حواله', projectId: P, tagIds: [], officeId: null,
+      payerUserId: null, payerLabel: '', receiverUserId: M1, receiverLabel: 'علی',
+    };
+    const fid = await service.createEntry(owner(), input);
+    const read = async () => {
+      const [l] = await db.select({ bank: ledger.amountAccount, by: ledger.transferFeeBy }).from(ledger).where(eq(ledger.id, fid));
+      const [p] = await db.select({ settled: projectPayments.amountSettled }).from(projectPayments).where(eq(projectPayments.ledgerId, fid));
+      const member: Actor = { id: M1, roles: ['member'], permissions: [], privateAccess: false };
+      const line = (await getMyMoney(member)).memberProjects[0]!.payouts.find((x) => Number(x.amount) === Number(p!.settled) && x.paidAt === '2026-10-09');
+      return [Number(l!.bank), l!.by, Number(p!.settled), line!.feePct];
+    };
+    expect(await read()).toEqual([100, 'company', 90, null]);
+    await service.updateEntry(owner(), fid, { ...input, amountSettled: '100', transferFeeBy: 'member' });
+    expect(await read()).toEqual([100, null, 100, 10]);
   });
 
   it('بازمحاسبه با نرخِ تازه‌تر یوروی ردیف را از طلبِ عضو جدا نمی‌کند', async () => {

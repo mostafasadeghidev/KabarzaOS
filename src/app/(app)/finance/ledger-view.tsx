@@ -83,6 +83,8 @@ export interface EntryRow {
   amountEur: string;
   /** هزینهٔ انتقالِ به عهدهٔ عضو، درصد (۲.۲۵.۰). */
   transferFeePct?: string | null;
+  /** به عهدهٔ شرکت؟ (۳.۳۴.۰) — خالی = عضو. */
+  transferFeeBy?: string | null;
   payerLabel: string;
   payerName: string | null;
   receiverLabel: string;

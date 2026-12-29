@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { FormOptions } from './ledger-view';
 import {
-  memberDeduction, rateOnDate, settledCurrencyId, splitByDeduction, type Direction,
+  memberDeduction, netFromDeduction, rateOnDate, sentFromDeduction, settledCurrencyId, splitByDeduction, type Direction,
 } from '@/domain/ledger/form-rules';
-import { netAfterFee } from '@/domain/ledger/transfer-fee';
+import { isLandedAmount, type FeeBearer } from '@/domain/ledger/transfer-fee';
+import { FeeBearerToggle } from './_form/fee-bearer';
 import { groupDigits } from '@/lib/number-input';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
@@ -65,6 +66,8 @@ export function SplitRows({
   const [rows, setRows] = useState<Row[]>([emptyRow(1), emptyRow(2)]);
   const [sharedRate, setSharedRate] = useState('');
   const [fee, setFee] = useState('');
+  /** هزینهٔ انتقالِ همهٔ پروژه‌ها به عهدهٔ کیست (۳.۳۴.۰). */
+  const [feeBy, setFeeBy] = useState<FeeBearer>('member');
   const codeOf = (id: number | null) => options.currencies.find((c) => c.id === id)?.code ?? '';
 
   const memberCurrency = useMemo(() => new Map(Object.entries(options.memberCurrency)), [options.memberCurrency]);
@@ -80,7 +83,8 @@ export function SplitRows({
     const member = r.projectId ? receiverIsMemberOf(r.projectId) : false;
     const raw = r.fee.trim() !== '' ? Number(r.fee) : Number(fee);
     const pct = member && raw > 0 && raw < 100 ? raw : 0;
-    return { row: r, contract, member, pct, differs: Boolean(contract) && String(contract) !== String(currencyId) };
+    const differs = Boolean(contract) && String(contract) !== String(currencyId);
+    return { row: r, contract, member, pct, differs, landed: isLandedAmount(entryCode, differs) };
   });
 
   // حالتِ «به ارزِ قرارداد» فقط وقتی همهٔ پروژه‌ها یک ارزِ قرارداد دارند — وگرنه «یوروی کل» معنا ندارد.
@@ -89,21 +93,24 @@ export function SplitRows({
   const effectiveMode = mixed ? 'account' : mode;
   const contractCode = codeOf(base.find((b) => b.contract)?.contract ?? null);
 
-  // ارزِ یکسان: سهم از حساب خودِ عددِ کسر است و هزینه فقط از «رسیده» کم می‌شود (۳.۳۳.۱).
-  const byDeduction = splitByDeduction(
-    total, base.map((b) => ({ deduction: Number(b.row.deduction) || 0, feePct: b.differs ? b.pct : 0 })), typedRate,
-  );
+  // سهمِ هر پروژه از حساب به نسبتِ ارزشِ خودِ پولی است که رفت، نه عددِ کسر (۳.۳۴.۰).
+  const byDeduction = splitByDeduction(total, base.map((b) => ({
+    deduction: sentFromDeduction(Number(b.row.deduction) || 0, { landed: b.landed, feePct: b.pct, by: feeBy }) ?? 0,
+    feePct: 0,
+  })), typedRate);
 
   const computed = base.map((b, i) => {
     if (effectiveMode === 'contract') {
       const deduction = Number(b.row.deduction) > 0 ? Number(b.row.deduction) : null;
-      const net = b.differs ? byDeduction.nets[i] : netAfterFee(deduction ?? 0, b.pct);
+      const net = netFromDeduction(deduction ?? 0, b.pct, feeBy);
       return { ...b, share: byDeduction.shares[i] ?? 0, net: net ?? 0, deduction, rate: byDeduction.rate };
     }
     const share = Number(b.row.share) || 0;
     const suggested = b.differs ? rateOnDate(options.rates ?? [], b.contract, Number(currencyId) || null, entryDate) : null;
     const rate = b.differs ? (typedRate ?? suggested?.rate ?? null) : null;
-    const { net, deduction } = memberDeduction(share, { differs: b.differs, rate, feePct: b.pct });
+    const { net, deduction } = memberDeduction(share, {
+      differs: b.differs, landed: b.landed, rate, feePct: b.pct, by: feeBy,
+    });
     return { ...b, share, net: net ?? 0, deduction, rate };
   });
 
@@ -126,6 +133,7 @@ export function SplitRows({
     // نرخِ بازار برای جدولِ نرخ‌ها — بی‌کارمزد (یوروی رسیده، نه کسر).
     fxRate: c.differs && c.rate !== null && (effectiveMode === 'contract' || typedRate !== null || c.pct > 0) ? String(c.rate) : null,
     transferFeePct: c.pct > 0 ? String(c.pct) : null,
+    transferFeeBy: c.pct > 0 ? feeBy : null,
   }));
 
   const set = (key: number, patch: Partial<Row>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
@@ -246,6 +254,7 @@ export function SplitRows({
             <InputGroupAddon align="inline-end"><InputGroupText>%</InputGroupText></InputGroupAddon>
           </InputGroup>
         )}
+        {computed.some((c) => c.pct > 0) && <FeeBearerToggle value={feeBy} onChange={setFeeBy} />}
         {anyDiffers && (
           <InputGroup className="w-60" dir="ltr">
             <InputGroupAddon><InputGroupText className="num">1 {contractCode} =</InputGroupText></InputGroupAddon>
@@ -266,7 +275,7 @@ export function SplitRows({
             net: `${money(totalNet)} ${contractCode}`,
             rate: `1 ${contractCode} = ${money(byDeduction.rate)} ${entryCode}`,
           })}
-          {typedRate === null && ` ${t('(مبلغِ کل ÷ یوروی رسیده)')}`}
+          {typedRate === null && base.some((b) => b.landed) && ` ${t('(مبلغِ کل ÷ یوروی رسیده)')}`}
         </FieldDescription>
       )}
       <FieldDescription className={Math.abs(left) > 0.01 ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-400'}>
